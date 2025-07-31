@@ -1,0 +1,204 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!-- 
+    Microsoft ResX Schema 
+    
+    Version 2.0
+    
+    The primary goals of this format is to allow a simple XML format 
+    that is mostly human readable. The generation and parsing of the 
+    various data types are done through the TypeConverter classes 
+    associated with the data types.
+    
+    Example:
+    
+    ... ado.net/XML headers & schema ...
+    <resheader name="resmimetype">text/microsoft-resx</resheader>
+    <resheader name="version">2.0</resheader>
+    <resheader name="reader">System.Resources.ResXResourceReader, System.Windows.Forms, ...</resheader>
+    <resheader name="writer">System.Resources.ResXResourceWriter, System.Windows.Forms, ...</resheader>
+    <data name="Name1"><value>this is my long string</value><comment>this is a comment</comment></data>
+    <data name="Color1" type="System.Drawing.Color, System.Drawing">Blue</data>
+    <data name="Bitmap1" mimetype="application/x-microsoft.net.object.binary.base64">
+        <value>[base64 mime encoded serialized .NET Framework object]</value>
+    </data>
+    <data name="Icon1" type="System.Drawing.Icon, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
+        <value>[base64 mime encoded string representing a byte array form of the .NET Framework object]</value>
+        <comment>This is a comment</comment>
+    </data>
+                
+    There are any number of "resheader" rows that contain simple 
+    name/value pairs.
+    
+    Each data row contains a name, and value. The row also contains a 
+    type or mimetype. Type corresponds to a .NET class that support 
+    text/value conversion through the TypeConverter architecture. 
+    Classes that don't support this are serialized and stored with the 
+    mimetype set.
+    
+    The mimetype is used for serialized objects, and tells the 
+    ResXResourceReader how to depersist the object. This is currently not 
+    extensible. For a given mimetype the value must be set accordingly:
+    
+    Note - application/x-microsoft.net.object.binary.base64 is the format 
+    that the ResXResourceWriter will generate, however the reader can 
+    read any of the formats listed below.
+    
+    mimetype: application/x-microsoft.net.object.binary.base64
+    value   : The object must be serialized with 
+            : System.Runtime.Serialization.Formatters.Binary.BinaryFormatter
+            : and then encoded with base64 encoding.
+    
+    mimetype: application/x-microsoft.net.object.soap.base64
+    value   : The object must be serialized with 
+            : System.Runtime.Serialization.Formatters.Soap.SoapFormatter
+            : and then encoded with base64 encoding.
+
+    mimetype: application/x-microsoft.net.object.bytearray.base64
+    value   : The object must be serialized into a byte array 
+            : using a System.ComponentModel.TypeConverter
+            : and then encoded with base64 encoding.
+    -->
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Appointment Does not exist" xml:space="preserve">
+    <value>لا يوجد بيانات مسبقة</value>
+  </data>
+  <data name="AppointmentExist" xml:space="preserve">
+    <value>لا يمكن تسجيل الاجازة - يوجد حجز في هذه الفترة</value>
+  </data>
+  <data name="CreateClinicFirst" xml:space="preserve">
+    <value> لا توجد بيانات عيادة .. الرجاء إنشاء العيادة أولاً</value>
+  </data>
+  <data name="CreateDoctorProfileFirst" xml:space="preserve">
+    <value>الرجاء إنشاء ملف تعريف الطبيب أولا</value>
+  </data>
+  <data name="DataNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بيانات</value>
+  </data>
+  <data name="EmailAlreadyRegisted" xml:space="preserve">
+    <value>تم تسجيل البريد الالكتروني بالفعل</value>
+  </data>
+  <data name="EmailNotRegisted" xml:space="preserve">
+    <value>البريد الإلكتروني غير مسجل</value>
+  </data>
+  <data name="ImageExtensionError" xml:space="preserve">
+    <value>امتداد الصورة غير صحيح ، يرجى تحميل الصورة باستخدام jpg ، png ، jpeg</value>
+  </data>
+  <data name="ImageSizeError" xml:space="preserve">
+    <value>يجب أن يكون حجم الصورة أقل من أو يساوي 5 ميغا بايت</value>
+  </data>
+  <data name="IncorrectPassword.pleaseTryAgain" xml:space="preserve">
+    <value>كلمة المرور غير صحيحة.برجاء المحاولة مرة اخري</value>
+  </data>
+  <data name="InternalServerError" xml:space="preserve">
+    <value>خطأ فى السرفير برجاء المحاوله مره اخرى </value>
+  </data>
+  <data name="InvalidPassword" xml:space="preserve">
+    <value>رمز مرور خاطئ</value>
+  </data>
+  <data name="InvalidPhoneOrPassword" xml:space="preserve">
+    <value>رقم الهاتف أو كلمة المرور غير صحيحة</value>
+  </data>
+  <data name="InvalidScheduleTimes" xml:space="preserve">
+    <value>المواعيد غير صحيحة</value>
+  </data>
+  <data name="NoData" xml:space="preserve">
+    <value>لا توجد بيانات لعرضها</value>
+  </data>
+  <data name="NotVerified" xml:space="preserve">
+    <value>لم يتم التحقق</value>
+  </data>
+  <data name="PhoneAlreadyRegisted" xml:space="preserve">
+    <value>تم تسجيل الهاتف بالفعل</value>
+  </data>
+  <data name="PhoneAndEmailAlreadyRegisted" xml:space="preserve">
+    <value>تم تسجيل الهاتف والبريد الإلكتروني بالفعل</value>
+  </data>
+  <data name="PhoneIsNotRegisteredPleaseCreateNewAccount" xml:space="preserve">
+    <value>الرقم غير مسجل.برجاء انشاء حساب جديد</value>
+  </data>
+  <data name="PositiveCityId" xml:space="preserve">
+    <value>يجب أن يكون معرف المدينة رقمًا موجبًا</value>
+  </data>
+  <data name="SchedualOverlap" xml:space="preserve">
+    <value>هناك تداخل فى المواعيد برجاء مراجعه المواعيد</value>
+  </data>
+  <data name="UplaodCertificateImage" xml:space="preserve">
+    <value>يجب رفع صوره الشهاده</value>
+  </data>
+  <data name="UploadClinicLogo" xml:space="preserve">
+    <value>يجب رفع صوره للعياده</value>
+  </data>
+  <data name="UploadDocumentImage" xml:space="preserve">
+    <value>يجب رفع صوره المستند المطلوب</value>
+  </data>
+  <data name="UploadImage" xml:space="preserve">
+    <value>يجب رفع صوره </value>
+  </data>
+  <data name="UploadProfileImage" xml:space="preserve">
+    <value>يجب رفع صوره للبروفيل</value>
+  </data>
+  <data name="UserIdInvalid" xml:space="preserve">
+    <value>معرف المستخدم غير صالح</value>
+  </data>
+  <data name="VerificationMessage" xml:space="preserve">
+    <value>مرحبا بك في تطبيق سلامتك كود التفعيل </value>
+  </data>
+</root>

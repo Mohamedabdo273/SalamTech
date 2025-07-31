@@ -1,0 +1,1010 @@
+﻿using AutoMapper;
+using SalamTech.Core.Entities;
+using SalamTech.Core.Infrastructure;
+using SalamTech.DTO;
+using SalamTech.Repositroy.Base;
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+using Localization;
+using Helper.Secuirty;
+using SalamTech.BLL.Validation;
+using System.Linq;
+using SalamTech.BLL.BaseReponse;
+using Localization;
+using SalamTech.BLL.Enums;
+
+namespace SalamTech.BLL
+{
+    public class UserBLL : BaseBLL, IUserBLL
+    {
+
+
+        private IRepository<Patient> _patRepository;
+        private readonly IMapper _mapper;
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly IPasswordHasher _passwordHasher;
+        private IRepository<Notifications> _notificationsRepository;
+        /// <summary>
+        /// Change Log 
+        /// </summary>
+        private IRepository<Doctor> _doctorRepository;
+        private IRepository<User> _userRepository;
+        private IRepository<UserTypes> _userTypesRepository;
+        private IRepository<ChangeLog> _changeLogRepository;
+        private IRepository<ChangeLog_Details> _ChangeLog_DetailsRepository;
+        private IRepository<DoctorCertificate> _doctorCertificateRepository;
+        private IRepository<DoctorSubSpecialist> _doctorSubSpecialistRepository;
+        private IRepository<DoctorDocument> _doctorDocumentRepository;
+        private IRepository<HealthEntity> _healthEntityRepository;
+        private IRepository<HealthEntityDoctor> _healthEntityDoctorRepository;
+        private IRepository<DoctorWorkingDayTime> _doctorWorkingDayTimeRepository;
+        private IRepository<Specialist> _SpecialistRepository;
+        private IRepository<SeniorityLevel> _seniorityLevelRepository;
+        private IRepository<LegalDocumentType> _legalDocumentTypeRepository;
+        private IRepository<Area> _areaRepository;
+        private IRepository<City> _cityRepository;
+        private IRepository<Country> _countryRepository;
+        private IRepository<Service> _serviceRepository;
+        private IRepository<Insurance_Companies> _insurance_CompaniesRepository;
+        private IRepository<HealthEntityPhone> _healthEntityPhoneRepository;
+        private IRepository<HealthEntityService> _healthEntityServiceRepository;
+        private IRepository<HealthEntityGallery> _healthEntityGalleryRepository;
+        private IRepository<Poly_info> _Poly_infoRepository;
+        private IRepository<Poly_owner> _Poly_ownerRepository;
+        private IRepository<HealthEntityFeatures> _healthEntityFeaturesRepository;
+        private IRepository<features> _featuresRepository;
+        private IRepository<HealthEntity_InsuranceCompanies> _healthEntity_InsuranceCompaniesRepository;
+        private IRepository<DoctorResponses> _doctorResponseRepository;
+        private IRepository<Patient> _PatientRepository;
+        private IRepository<PatientSymptoms> _patientSymptomsRepository;
+
+        private IRepository<HealthEntityVideos> _healthEntityVideosRepository;
+        private IRepository<Doctor_Videos> _doctor_VideosRepository;
+        private IRepository<LabOwner> _labOwnerRepository;
+        /// <summary>
+        /// End Change Log
+        /// </summary>
+
+        public UserBLL(
+            ///Change Log
+            IRepository<User> userRepository,
+            IRepository<UserTypes> userTypesRepository,
+            IRepository<Doctor> doctorRepository,
+            IRepository<ChangeLog> changeLogRepository,
+            IRepository<ChangeLog_Details> ChangeLog_DetailsRepository,
+            IRepository<DoctorCertificate> doctorCertificateRepository,
+            IRepository<DoctorSubSpecialist> doctorSubSpecialistRepository,
+            IRepository<DoctorDocument> doctorDocumentRepository,
+            IRepository<HealthEntity> healthEntityRepository,
+            IRepository<HealthEntityDoctor> healthEntityDoctorRepository,
+            IRepository<DoctorWorkingDayTime> doctorWorkingDayTimeRepository,
+            IRepository<Specialist> SpecialistRepository,
+            IRepository<SeniorityLevel> seniorityLevelRepository,
+            IRepository<LegalDocumentType> legalDocumentTypeRepository,
+            IRepository<Area> areaRepository,
+            IRepository<City> cityRepository,
+            IRepository<Country> countryRepository,
+            IRepository<Service> serviceRepository,
+         IRepository<Insurance_Companies> insurance_CompaniesRepository,
+         IRepository<HealthEntityGallery> healthEntityGalleryRepository,
+        IRepository<HealthEntity_InsuranceCompanies> healthEntity_InsuranceCompaniesRepository,
+         IRepository<features> featuresRepository,
+         IRepository<HealthEntityFeatures> healthEntityFeaturesRepository,
+            IRepository<HealthEntityPhone> healthEntityPhoneRepository,
+            IRepository<HealthEntityService> healthEntityServiceRepository,
+            IRepository<Poly_info> Poly_infoRepository,
+            IRepository<Poly_owner> Poly_ownerRepository,
+              IRepository<HealthEntityVideos> healthEntityVideosRepository,
+         IRepository<Doctor_Videos> doctor_VideosRepository,
+                  IRepository<DoctorResponses> doctorResponseRepository,
+         IRepository<Patient> patientRepository,
+         IRepository<PatientSymptoms> patientSymptomsRepository,
+        /// End Change Log
+        IMapper mapper, IUnitOfWork unitOfWork,
+             IRepository<Patient> patRepository,
+            IPasswordHasher passwordHasher,
+            IRepository<Notifications> notificationsRepository,
+            IRepository<LabOwner>labOwnerRepository) : base(mapper)
+        {
+            ///Change Log
+            _userRepository = userRepository;
+
+            _doctorRepository = doctorRepository;
+            _changeLogRepository = changeLogRepository;
+            _ChangeLog_DetailsRepository = ChangeLog_DetailsRepository;
+            _doctorCertificateRepository = doctorCertificateRepository;
+            _doctorSubSpecialistRepository = doctorSubSpecialistRepository;
+            _doctorDocumentRepository = doctorDocumentRepository;
+            _healthEntityRepository = healthEntityRepository;
+            _healthEntityDoctorRepository = healthEntityDoctorRepository;
+            _doctorWorkingDayTimeRepository = doctorWorkingDayTimeRepository;
+            _SpecialistRepository = SpecialistRepository;
+            _seniorityLevelRepository = seniorityLevelRepository;
+            _legalDocumentTypeRepository = legalDocumentTypeRepository;
+            _areaRepository = areaRepository;
+            _cityRepository = cityRepository;
+            _countryRepository = countryRepository;
+            _serviceRepository = serviceRepository;
+            _insurance_CompaniesRepository = insurance_CompaniesRepository;
+            _healthEntityGalleryRepository = healthEntityGalleryRepository;
+            _healthEntity_InsuranceCompaniesRepository = healthEntity_InsuranceCompaniesRepository;
+            /// End Change Log
+            _mapper = mapper;
+            _patRepository = patRepository;
+            _unitOfWork = unitOfWork;
+            _passwordHasher = passwordHasher;
+            _notificationsRepository = notificationsRepository;
+            _healthEntityServiceRepository = healthEntityServiceRepository;
+            _healthEntityPhoneRepository = healthEntityPhoneRepository;
+            _Poly_infoRepository = Poly_infoRepository;
+            _Poly_ownerRepository = Poly_ownerRepository;
+            _healthEntityFeaturesRepository = healthEntityFeaturesRepository;
+            _featuresRepository = featuresRepository;
+            _healthEntityVideosRepository = healthEntityVideosRepository;
+            _doctorResponseRepository = doctorResponseRepository;
+            _PatientRepository = patientRepository;
+            _patientSymptomsRepository = patientSymptomsRepository;
+            _doctor_VideosRepository = doctor_VideosRepository;
+            _userTypesRepository = userTypesRepository;
+            _labOwnerRepository = labOwnerRepository;
+        }
+
+        public async Task<IResponse<GetUserDto>> Login(UserLoginDto userLoginDto, string lang)
+        {
+            //ErrorMessage.Culture = new System.Globalization.CultureInfo("ar-EG");
+            var response = new Response<GetUserDto>();
+            var existUser = await _userRepository.GetAsync(us => us.Phone == userLoginDto.Phone && us.UserTypeId == userLoginDto.UserTypeId && us.Inactive == false);
+            if (existUser != null)
+            {
+                var verifyPass = _passwordHasher.VerifyHashedPassword(userLoginDto.Password, existUser.Password);
+                if (verifyPass)
+                {
+                    if (existUser.IsVerified)
+                    {
+                        response.Data = _mapper.Map<GetUserDto>(existUser);
+                        if (userLoginDto.UserTypeId == 2)
+                        {
+                            var doc = await _doctorRepository.GetAsync(a => a.UserId == existUser.Id);
+                            if (doc != null)
+                            {
+
+                                //  var doctor = existUser.Doctors.FirstOrDefault();
+                                response.Data.Image = doc.Image;
+                                response.Data.ProfileStatus = doc.ProfileStatus;
+                                response.Data.Name = doc.FullName.Replace('*', ' ');
+                                response.Data.NameAR = doc.FullNameAr.Replace('*', ' ');
+                            }
+                            else
+                            {
+                                response.Data.ProfileStatus = 0;
+                            }
+
+
+
+
+
+                        }
+                        else if (userLoginDto.UserTypeId == 3)
+                        {
+                            // var p = _patRepository.Where(a => a.UserId == existUser.Id).FirstOrDefault();
+                            var p = await _patRepository.GetAsync(a => a.UserId == existUser.Id);
+                            if (p != null)
+                            {
+                                response.Data.Image = p.Image;
+                                response.Data.ProfileStatus = p.ProfileStatus;
+                                response.Data.Name = p.FullName.Replace('*', ' ');
+                                response.Data.NameAR = p.FullNameAr.Replace('*', ' ');
+                            }
+                        }
+                        else if (userLoginDto.UserTypeId == 4)
+                        {
+                            // var p = _patRepository.Where(a => a.UserId == existUser.Id).FirstOrDefault();
+                            var owner = await _Poly_ownerRepository.GetAsync(a => a.UserID == existUser.Id);
+                            if (owner != null)
+                            {
+                                response.Data.OwnerID = owner.Id;
+                                var info = await _Poly_infoRepository.GetAsync(a => a.OwnerID == owner.Id);
+                                if (info != null)
+                                {
+                                    response.Data.InfoID = info.Id;
+                                    response.Data.ProfileStatus = 2;
+                                    response.Data.Name = info.Name;
+                                    response.Data.NameAR = info.NameAr;
+                                }
+                                else
+                                {
+                                    response.Data.ProfileStatus = 1;
+
+                                }
+                            }
+                        }
+                        else if (userLoginDto.UserTypeId == 5) 
+                        {
+                             var labOwner = await _labOwnerRepository.GetAsync(lo => lo.UserId == existUser.Id);
+                            if (labOwner != null)
+                            {
+                                 response.Data = _mapper.Map<GetUserDto>(existUser);
+                                response.Data.LabOwner = new LabOwnerDto
+                                {
+                                    LabId = labOwner.LabId,
+                                    BranchId = labOwner.BranchId,
+                                    RoleId = labOwner.RoleId
+                                };
+                                response.Data.ProfileStatus = 4; 
+
+                            }
+                        }
+                        else if (userLoginDto.UserTypeId == 6)  
+                        {
+                            var radiologyOwner = await _labOwnerRepository.GetAsync(ro => ro.UserId == existUser.Id);
+                            if (radiologyOwner != null)
+                            {
+                                response.Data = _mapper.Map<GetUserDto>(existUser);
+                                response.Data.LabOwner = new LabOwnerDto
+                                {
+                                    LabId = radiologyOwner.LabId,
+                                    BranchId = radiologyOwner.BranchId,
+                                    RoleId = radiologyOwner.RoleId
+                                };
+                                response.Data.ProfileStatus = 4;  
+                            }
+                        }
+
+                        existUser.FCM = userLoginDto.FCM;
+                        _unitOfWork.Commit();
+                        return response;
+                    }
+                    else
+                    {
+                        response.Success = false;
+                        response.MessageCode = 404;
+                        response.Message = ErrorMessage.NotVerified;
+                        return response;
+                    }
+                }
+                else
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.IncorrectPassword_pleaseTryAgain;
+                    return response;
+                }
+
+
+
+            }
+            else
+            {
+
+                response.Success = false;
+                response.MessageCode = 404;
+                response.Message = ErrorMessage.PhoneIsNotRegisteredPleaseCreateNewAccount;
+                return response;
+            }
+        }
+
+        ///-------------------------------------------------------------------------------------------------
+        /// <summary>   Creates a new User. </summary>
+        ///
+        /// <param name="userDto">  The user dto. </param>
+        ///
+        /// <returns>   Created User. </returns>
+        ///-------------------------------------------------------------------------------------------------
+
+        public async Task<IResponse<GetUserDto>> Create(CreateUserDto userDto, bool IsVerified)
+        {
+            var response = new Response<GetUserDto>();
+            var checkuser = await CheckUniquessUser(userDto);
+            var user = _userRepository.Where(a => a.Phone == userDto.Phone && a.UserTypeId == userDto.UserTypeId
+                                       && a.Inactive == false).FirstOrDefault();
+            if (user == null)
+            {
+                var validator = new CreateUserDtoValidation();
+                var result = validator.Validate(userDto);
+                if (result.IsValid)
+                {
+                    try
+                    {
+                        userDto.Password = _passwordHasher.HashPassword(userDto.Password);
+
+                        var userEntity = _mapper.Map<User>(userDto);
+                        userEntity.IsVerified = IsVerified;
+                        userEntity.Inactive = false;
+                        var createUser = await _userRepository.AddAsync(userEntity);
+                        _unitOfWork.Commit();
+
+                        response.Data = _mapper.Map<GetUserDto>(createUser.Entity);
+
+                    }
+                    catch (Exception ex)
+                    {
+
+                        response.Message = ErrorMessage.InternalServerError;
+                        response.Success = false;
+                        response.MessageCode = 500; ;
+                    }
+
+
+                }
+                else
+                {
+                    string errorMessages = string.Join(",", result.Errors.Select(s => s.ErrorMessage).ToArray());
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = errorMessages;
+                }
+            }
+            else
+            {
+                user.IsVerified
+                    = IsVerified;
+                _unitOfWork.Commit();
+                response.Data = _mapper.Map<GetUserDto>(user);
+            }
+            //else if (checkuser.Success && checkuser.Data != null && isVerified)
+            //{
+            //    var userEntity = await _userRepository.GetAsync(doc => doc.Id == checkuser.Data.Id);
+            //    userDto.Password = _passwordHasher.HashPassword(userDto.Password);
+            //    userEntity = _mapper.Map(userDto, userEntity);
+            //    userEntity.IsVerified = true;
+
+            //    _unitOfWork.Commit();
+            //    response.Data = _mapper.Map<GetUserDto>(userEntity);
+            //    response.Success = true;
+            //}
+
+            //else
+            //{
+            //    response.Message = checkuser.Message;
+            //    response.Success = false;
+            //    response.MessageCode = checkuser.MessageCode;
+
+            //}
+            return response;
+        }
+        public async Task<IResponse<GetUserDto>> CreateUserByCs(CreateUserByCSDto createUserByCSDto)
+        {
+            var response = new Response<GetUserDto>();
+
+            var userDto = _mapper.Map<CreateUserDto>(createUserByCSDto);
+            var checkuser = await CheckUniquessUser(userDto);
+            if (checkuser.Success)
+            {
+                var validator = new CreateUserByCSDtoValidation();
+                //var result = validator.Validate(createUserByCSDto);
+                //if (result.IsValid)
+                //{
+                try
+                {
+                    createUserByCSDto.Password = _passwordHasher.HashPassword(createUserByCSDto.Password);
+                    var userEntity = _mapper.Map<User>(createUserByCSDto);
+                    var createUser = await _userRepository.AddAsync(userEntity);
+                    _unitOfWork.Commit();
+
+                    response.Data = _mapper.Map<GetUserDto>(createUser.Entity);
+
+                }
+                catch (Exception ex)
+                {
+
+                    response.Message = ErrorMessage.InternalServerError;
+                    response.Success = false;
+                    response.MessageCode = 500; ;
+                }
+
+
+                //}
+                //else
+                //{
+                //    string errorMessages = string.Join(",", result.Errors.Select(s => s.ErrorMessage).ToArray());
+                //    response.Success = false;
+                //    response.MessageCode = 404;
+                //    response.Message = errorMessages;
+                //}
+            }
+            else if (checkuser.Success && checkuser.Data != null && createUserByCSDto.IsVerified)
+            {
+                var userEntity = await _userRepository.GetAsync(doc => doc.Id == checkuser.Data.Id);
+                createUserByCSDto.Password = _passwordHasher.HashPassword(createUserByCSDto.Password);
+                userEntity = _mapper.Map(createUserByCSDto, userEntity);
+                userEntity.IsVerified = true;
+
+                _unitOfWork.Commit();
+                response.Data = _mapper.Map<GetUserDto>(userEntity);
+                response.Success = true;
+            }
+
+            else
+            {
+                response.Message = checkuser.Message;
+                response.Success = true;
+                response.MessageCode = checkuser.MessageCode;
+
+            }
+            return response;
+        }
+
+        ///-------------------------------------------------------------------------------------------------
+        /// <summary>   Check User email or phone exist. </summary>
+        ///
+        /// <param name="userDto">  The user dto. </param>
+        ///
+        /// <returns>   Check uniquness for email or phone for User. </returns>
+        ///-------------------------------------------------------------------------------------------------
+        public async Task<IResponse<GetUserDto>> CheckUniquessUser(CreateUserDto userDto)
+        {
+
+            var response = new Response<GetUserDto>();
+            var validator = new CreateUserDtoValidation();
+            var result = validator.Validate(userDto);
+            if (result.IsValid)
+            {
+                var user = await _userRepository.GetAsync(us => (us.Email == userDto.Email || us.Phone == userDto.Phone) && us.UserTypeId == userDto.UserTypeId && us.Inactive == false && us.IsVerified == true);
+                string errorMessages = string.Empty;
+                if (user != null)
+                {
+
+                    if (user.Phone == userDto.Phone && user.Email == userDto.Email && user.IsVerified == true)
+                    {
+                        errorMessages = ErrorMessage.PhoneAndEmailAlreadyRegisted;
+
+
+                    }
+                    else if (user.Phone == userDto.Phone && user.IsVerified == true)
+                    {
+                        errorMessages = ErrorMessage.PhoneAlreadyRegisted;
+
+
+                    }
+                    else if (user.Email.ToLower() == userDto.Email.ToLower() && user.IsVerified == true)
+                    {
+                        errorMessages = ErrorMessage.EmailAlreadyRegisted;
+
+
+                    }
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = errorMessages;
+
+
+
+                }
+                else
+                {
+                    response.Data = new GetUserDto();
+
+                    response.Success = true;
+                    response.MessageCode = 200;
+                }
+            }
+            else
+            {
+                string errorMessages = string.Join(",", result.Errors.Select(s => s.ErrorMessage).ToArray());
+                response.Success = false;
+                response.MessageCode = 404;
+                response.Message = errorMessages;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<VerificationCodeDto>> SendVerification()
+        {
+            var response = new Response<VerificationCodeDto>();
+            //VerificationMessageDto verificationMessageDto = new VerificationMessageDto();
+            //verificationMessageDto.AccountId = "200001222";
+            //verificationMessageDto.Password = "Vodafone.1";
+            //verificationMessageDto.SecureHash = "4BFDB34E30CB466396CD88A2005E7113";
+            //verificationMessageDto.SMSList = new SMSList();
+            //verificationMessageDto.SMSList.SenderName = "SALAMTECH";
+            //verificationMessageDto.SMSList.ReceiverMSISDN =  GenerateVerifyCode();
+            //verificationMessageDto.SMSList.SMSText = "Phone verification code:" + verificationMessageDto.SMSList.ReceiverMSISDN.ToString();
+            //return new VerificationCodeDto() { Code = verificationMessageDto.SMSList.ReceiverMSISDN };
+            response.Data = new VerificationCodeDto();
+            response.Data.Code = GenerateVerifyCode();
+            response.Data.ReSendCounter = 900;
+            return response;
+
+        }
+
+        private int GenerateVerifyCode()
+        {
+            Random random = new Random();
+            return random.Next(1000, 9999);
+        }
+
+        public async Task<IResponse<VerificationCodeDto>> RestPassword(UserForgetPasswordDto userForgetPasswordDto)
+        {
+            var response = new Response<VerificationCodeDto>();
+            if (userForgetPasswordDto.ResetMethod == 1)
+            {
+                var existUser = await _userRepository.GetAsync(sa => sa.Email == userForgetPasswordDto.Email && sa.UserTypeId == userForgetPasswordDto.UserTypeId && sa.Inactive == false);
+                if (existUser != null)
+                {
+                    var verification = SendVerification();
+                    response.Data = new VerificationCodeDto();
+                    response.Data.Code = verification.Result.Data.Code;
+                    response.Data.ReSendCounter = 900;
+                    response.Data.UserId = existUser.Id;
+                    return response;
+                }
+                else
+                {
+
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.EmailNotRegisted;
+                }
+            }
+            else
+            {
+                var existUser = await _userRepository.GetAsync(sa => sa.Phone == userForgetPasswordDto.Phone && sa.UserTypeId == userForgetPasswordDto.UserTypeId && sa.Inactive == false);
+                if (existUser != null)
+                {
+                    var verification = SendVerification();
+                    response.Data = new VerificationCodeDto();
+                    response.Data.Code = verification.Result.Data.Code;
+                    response.Data.ReSendCounter = 900;
+                    response.Data.UserId = existUser.Id;
+                    return response;
+                }
+                else
+                {
+
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.PhoneIsNotRegisteredPleaseCreateNewAccount;
+                }
+            }
+            return response;
+        }
+
+        public async Task<IResponse<GetUserDto>> UpdateUserPassword(UserUpdatePasswordDto userUpdatePasswordDto)
+        {
+            var response = new Response<GetUserDto>();
+            try
+            {
+
+
+                var user = await _userRepository.GetByIdAsync(userUpdatePasswordDto.UserId ?? 0);
+                if (user != null)
+                {
+                    user.Password = _passwordHasher.HashPassword(userUpdatePasswordDto.Password);
+
+                    _unitOfWork.Commit();
+                    response.Data = _mapper.Map<GetUserDto>(user);
+                }
+                else
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.UserIdInvalid;
+                }
+            }
+            catch
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+
+            }
+            return response;
+
+
+        }
+        public async Task<IResponse<GetUserDto>> ChangeserPassword(UserUpdatePasswordDto userUpdatePasswordDto)
+        {
+            var response = new Response<GetUserDto>();
+            try
+            {
+
+
+                var user = await _userRepository.GetByIdAsync(userUpdatePasswordDto.UserId ?? 0);
+
+
+                var verifyPass = _passwordHasher.VerifyHashedPassword(userUpdatePasswordDto.OldPassword, user.Password);
+                if (verifyPass)
+                {
+                    if (user != null)
+                    {
+
+                        user.Password = _passwordHasher.HashPassword(userUpdatePasswordDto.Password);
+
+                        _unitOfWork.Commit();
+                        response.Data = _mapper.Map<GetUserDto>(user);
+                    }
+                    else
+                    {
+                        response.Success = false;
+                        response.MessageCode = 404;
+                        response.Message = ErrorMessage.UserIdInvalid;
+                    }
+                }
+                else
+                {
+                    _unitOfWork.Dispose();
+                    response.Success = false;
+                    response.MessageCode = 500;
+                    response.Message = ErrorMessage.IncorrectPassword_pleaseTryAgain;
+                }
+            }
+            catch
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+
+            }
+            return response;
+
+
+        }
+
+        public async Task<IResponse<PagedResultDto<GetDoctorDto>>> GetAllInActiveDoctors(PagedResultRequestDto pagedResultRequestDto, string lang)
+        {
+            var doctors = from u in _userRepository.Where(a => a.Inactive == true)
+                          join d in _doctorRepository.GetAll()
+                          on u.Id equals d.UserId
+                          where d.StatusId == 1
+                          select d;
+
+
+            int TotalCount = doctors.Count();
+
+            //var list = new List<DoctorSearchOutputDto>();
+            // var list2 = new List<DoctorSearchOutputDtoWithRelatedArea>();
+
+            var list = doctors.Skip(pagedResultRequestDto.SkipCount).Take(pagedResultRequestDto.MaxResultCount).ToList();
+            //FilteredResultRequestDto pagedDto = new FilteredResultRequestDto();
+            //pagedDto.MaxResultCount = pagedResultRequestDto.MaxResultCount;
+            //pagedDto.SkipCount = pagedResultRequestDto.SkipCount;
+            //pagedDto.Lang = lang;
+            var response = new Response<PagedResultDto<GetDoctorDto>>();
+
+            //    var result = GetPagedList<DoctorSearchAppointmentOutPutDto, PatientAppointment, string>(pagedDto, _patientAppointmentRepository, x => x.AppointmentDate.ToString(),null
+            //           , "DESC");
+            var data = _mapper.Map<List<GetDoctorDto>>(list, opts => opts.Items["Lang"] = lang);
+            var res = new PagedResultDto<GetDoctorDto>();
+
+            res.Items = data.ToList();
+            res.TotalCount = TotalCount;
+            response.Data = res;
+
+            return response;
+        }
+        public async Task<IResponse<PagedResultDto<GetUserInfoDto>>> GetAllCSUsers(PagedResultRequestDto pagedResultRequestDto)
+        {
+            FilteredResultRequestDto pagedDto = new FilteredResultRequestDto();
+            pagedDto.MaxResultCount = pagedResultRequestDto.MaxResultCount;
+            pagedDto.SkipCount = pagedResultRequestDto.SkipCount;
+            pagedDto.Lang = "en";
+            var response = new Response<PagedResultDto<GetUserInfoDto>>();
+            var result = GetPagedList<GetUserInfoDto, User, long>(pagedDto, _userRepository, x => x.Id, x => x.UserTypeId == 1);
+            response.Data = result;
+            return response;
+
+
+            // var doctorList = await _userRepository.GetAll().Where(o=>o.UserTypeId==1).ToListAsync();
+            //  var response = new Response<List<GetUserInfoDto>>();
+            //response.Data = _mapper.Map<List<GetUserInfoDto>>(doctorList);
+            //return response;
+
+        }
+
+        ///-------------------------------------------------------------------------------------------------
+        /// <summary>   Set user verified . </summary>
+        ///
+        /// <param name="userDto">  The user dto. </param>
+        ///
+        /// <returns>   GetUserDto. </returns>
+        ///-------------------------------------------------------------------------------------------------
+        public async Task<IResponse<GetUserDto>> CheckExist(ResendCodeDTO userDto)
+        {
+            var response = new Response<GetUserDto>();
+            var userEntity = await _userRepository.GetAsync(us => us.Phone == userDto.Phone && us.Inactive == false);
+            if (userEntity == null)
+            {
+
+                response.Success = false;
+                response.MessageCode = 500;
+            }
+            else
+            {
+                response.Success = true;
+                response.MessageCode = 200;
+
+            }
+            return response;
+        }
+        public async Task<IResponse<GetUserDto>> VerifyUser(CreateUserDto userDto)
+        {
+            var response = new Response<GetUserDto>();
+            var userEntity = await _userRepository.GetAsync(us => us.Phone == userDto.Phone && us.UserTypeId == userDto.UserTypeId && us.Inactive == false);
+            if (userEntity == null)
+            {
+                return await Create(userDto, true);
+            }
+            else
+            {
+                userEntity.IsVerified = true;
+                _unitOfWork.Commit();
+                response.Data = _mapper.Map<GetUserDto>(userEntity);
+                return response;
+            }
+
+        }
+
+
+        public async Task<IResponse<OperationStatues>> DeleteUser(int userId)
+        {
+            var response = new Response<OperationStatues>();
+            try
+            {
+                var outputEntity = await _userRepository.GetByIdAsync(userId);
+                outputEntity.Inactive = true;
+                _unitOfWork.Commit();
+                response.Data = new OperationStatues { Statues = true };
+                response.Success = true;
+                response.MessageCode = 200;
+                ChangeLogBLL bll = new ChangeLogBLL(_changeLogRepository, _ChangeLog_DetailsRepository, _doctorRepository, _userRepository, _doctorCertificateRepository,
+                              _doctorSubSpecialistRepository, _doctorDocumentRepository, _healthEntityRepository, _healthEntityDoctorRepository,
+                              _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
+                              _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
+                             _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+
+                bll.CreateLog(outputEntity, null, EnumChange.User, userId, userId, "", "", 0);
+
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<OperationStatues>> DoctorStatus(DoctorStatus doctorStatus, int userId)
+        {
+            var response = new Response<OperationStatues>();
+            try
+            {
+                var outputEntity = await _doctorRepository.GetAsync(s => s.UserId == userId);
+                outputEntity.StatusId = (int)doctorStatus;
+                _unitOfWork.Commit();
+
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public Task<IResponse<OperationStatues>> CheckToken()
+        {
+            throw new NotImplementedException();
+        }
+
+        public async Task<IResponse<OperationStatues>> Signout(int UserID)
+        {
+            var response = new Response<OperationStatues>();
+            try
+            {
+                var outputEntity = await _userRepository.GetAsync(a => a.Id == UserID);
+                outputEntity.FCM = null;
+                _unitOfWork.Commit();
+                response.Data = new OperationStatues { Statues = true };
+                response.Success = true;
+                response.MessageCode = 200;
+
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<NotificationDTO>> Getnotifications(int UserID)
+        {
+            var response = new Response<NotificationDTO>();
+            try
+            {
+                var patientId = GetPatientIdByUSerId(UserID);
+
+                // Count for unread notifications
+                var notificationCount = _notificationsRepository.Where(a => a.IsSeen == false && a.UserID == UserID).Count();
+
+                // Count for unread doctor responses
+                var patientSymptomIds = _patientSymptomsRepository
+                    .Where(ps => ps.PatientId == patientId)
+                    .Select(ps => ps.Id)
+                    .ToList();
+
+                var doctorResponseCount = _doctorResponseRepository
+                    .Where(dr => dr.IsNotified == true && patientSymptomIds.Contains(dr.PatientSymptomId))
+                    .Count();
+
+
+
+                // Create and populate the DTO
+                NotificationDTO notification = new NotificationDTO();
+                notification.NotificationCount = notificationCount;  // Assign the notification count
+                notification.DoctorResponseCount = doctorResponseCount;  // Assign the doctor responses count
+
+                // Set response details
+                response.Data = notification;
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+
+            return response;
+
+        }
+
+        public int GetPatientIdByUSerId(int userId)
+        {
+            var pat = _PatientRepository.Get(pat => pat.UserId == userId);
+            if (pat == null)
+                return 0;
+            else
+                return pat.Id;
+        }
+        public async Task<IResponse<OperationStatues>> UpdateNotification(int UserID)
+        {
+            var response = new Response<OperationStatues>();
+            try
+            {
+                var outputEntity = _notificationsRepository.Where(a => a.IsSeen == false && a.UserID == UserID).ToList();
+
+
+                response.Success = true;
+                response.MessageCode = 200;
+
+                outputEntity.ForEach(a => a.IsSeen = true);
+                _unitOfWork.Commit();
+
+
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+
+        }
+
+        public async Task<IResponse<PagedResultDto<GetUSerNotVerify>>> GetAllUserNotVerified(PagedResultRequestDto pagedResultRequestDto)
+        {
+            FilteredResultRequestDto pagedDto = new FilteredResultRequestDto();
+            pagedDto.MaxResultCount = pagedResultRequestDto.MaxResultCount;
+            pagedDto.SkipCount = pagedResultRequestDto.SkipCount;
+            pagedDto.Lang = "en";
+            var response = new Response<PagedResultDto<GetUSerNotVerify>>();
+            var result = GetPagedList<GetUSerNotVerify, User, long>(pagedDto, _userRepository, x => x.Id, x => x.UserTypeId == 2 && x.IsVerified == false);
+            response.Data = result;
+            return response;
+        }
+
+        public async Task<IResponse<GetUSerNotVerify>> MakeUserVerify(int userId)
+        {
+            var response = new Response<GetUSerNotVerify>();
+            try
+            {
+                var outputEntity = await _userRepository.GetByIdAsync(userId);
+                outputEntity.IsVerified = true;
+                _unitOfWork.Commit();
+                response.Data = _mapper.Map<GetUSerNotVerify>(outputEntity);
+
+
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<GetUserDto>> CreateAnonymosPatient(CreateUserDto userDto)
+        {
+            var response = new Response<GetUserDto>();
+            var checkuser = await CheckUniquessUser(userDto);
+            var user = _userRepository.Where(a => a.Phone == userDto.Phone && a.UserTypeId == userDto.UserTypeId
+                                       && a.Inactive == false).FirstOrDefault();
+            if (user == null)
+            {
+                 
+                    try
+                    {
+                        userDto.Password = _passwordHasher.HashPassword("123456");
+
+                        var userEntity = _mapper.Map<User>(userDto);
+                        userEntity.IsVerified = false;
+                        userEntity.Inactive = false;
+                        var createUser = await _userRepository.AddAsync(userEntity);
+                        _unitOfWork.Commit();
+
+
+                        var patientEntity = await _patRepository.GetAsync(doc => doc.UserId == userEntity.Id);
+                        if (patientEntity == null)
+                        {
+
+                            Patient patient = new Patient();
+                            patient.UserId = userEntity.Id;
+                            patient.Image = "";
+                            patient.ProfileStatus = 1;
+                            patient.FullName = userDto.Name;
+                            patient.FullNameAr = userDto.Name;
+
+                            var outputEntity = await _patRepository.AddAsync(patient);
+                            _unitOfWork.Commit();
+
+                        }
+
+
+
+
+
+
+
+                        response.Data = _mapper.Map<GetUserDto>(createUser.Entity);
+
+                    }
+                    catch (Exception ex)
+                    {
+
+                        response.Message = ErrorMessage.InternalServerError;
+                        response.Success = false;
+                        response.MessageCode = 500; ;
+                    }
+
+
+                 
+            }
+            else
+            {
+                user.IsVerified
+                    = false;
+                _unitOfWork.Commit();
+                response.Data = _mapper.Map<GetUserDto>(user);
+            }
+
+            return response;
+        }
+
+        public async Task<IResponse<List<GetAllUserTypesDto>>> GetAllUserTypes(string lang)
+        {
+            var response = new Response<List<GetAllUserTypesDto>>();
+            var services = await _userTypesRepository.GetAll().Where(a=>a.active==true).ToListAsync();
+
+            response.Data = _mapper.Map<List<GetAllUserTypesDto>>(services, opts => opts.Items["Lang"] = lang);
+            return response;
+        }
+    }
+}

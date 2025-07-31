@@ -1,0 +1,870 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>SalamTech.API</name>
+    </assembly>
+    <members>
+        <member name="M:SalamTech.API.Controllers.AreaController.GetAreasByCityId(System.Int32)">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+            <param name="cityId"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.AreaController.GetAllAreas">
+            <summary>
+            Set All area data For (Admin panel)
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.AreaController.GetAreaById(SalamTech.DTO.GetAreaInputDto)">
+             <summary>
+            Get area data by area Id For (Admin panel)
+             </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.AreaController.GetAllAreasPagedList(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            GetAllAreasPagedList 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="T:SalamTech.API.Controllers.BaseController">
+            <summary>
+            
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.BaseController.#ctor">
+            <summary>
+            
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.BaseController.GetUserIdFromToken">
+            <summary>
+            
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.CityController.GetCities(SalamTech.DTO.CityInputDto)">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.CityController.GetAllCities">
+            <summary>
+            Set All cities data For (Admin panel)
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.CityController.GetCityById(SalamTech.DTO.GetCityInputDto)">
+             <summary>
+            Get city data by city Id For (Admin panel)
+             </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.CityController.GetAllCitiesPagedList(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            GetAllCitiesPagedList
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorAppointmentController.SearchForDoctorAppointment(SalamTech.DTO.Appointment.DoctorSearchAppointmentInPutDto)">
+            <summary>
+            Search for Appointment 
+            </summary>
+            <param name="doctorSearchAppointmentInPutDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorAppointmentController.GetHistoryDoctorAppointment(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            Get Appointment History
+            </summary>
+            <param name="doctorSearchAppointmentInPutDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorAppointmentController.GetCurrentDoctorAppointment(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            Get Today Appointment 
+            </summary>
+            <param name="doctorSearchAppointmentInPutDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorAppointmentController.CancelAppointment(SalamTech.DTO.Appointment.CancelAppointmentDto)">
+            <summary>
+            Cancel appointment By doctor
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.#ctor(SalamTech.BLL.IDoctorBLL)">
+            <summary>
+            
+            </summary>
+            <param name="doctorBLL"></param>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.CreateDoctorClinic(SalamTech.DTO.HealthEntityDto.CreateHealthEntityDoctorDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            
+            </summary>
+            <param name="createHealthEntityDoctorDto"></param>
+            <param name="clinicLogo"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.UpdateDoctorClinic(SalamTech.DTO.HealthEntityDto.UpdateHealthEntityDoctorDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+             Update Clinic 
+            </summary>
+            <param name="updateHealthEntityDoctorDto"></param>
+            <param name="clinicLogo"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.GetDoctorClinics">
+            <summary>
+            Get doctor clinics 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.GetDoctorClinicByClinicId(SalamTech.DTO.ClinicInputDto)">
+            <summary>
+            Get clinic data by clinic Id
+            </summary>
+            <param name="clinicInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.CreateClinicGallery(SalamTech.DTO.HealthEntityDto.CreateHealthEntityGalleryDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            
+            </summary>
+            <param name="createHealthEntityGalleryDto"></param>
+            <param name="clinicGallery"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.DeleteClinicGallery(SalamTech.DTO.ClinicGalleryInputDto)">
+            <summary>
+            
+            </summary>
+            <param name="clinicGalleryInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.GetClinicGalleryByClinicId(SalamTech.DTO.ClinicInputDto)">
+            <summary>
+            Get clinic gallery by clinic id
+            </summary>
+            <param name="clinicInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.CreateDoctorClinicSchedual(SalamTech.DTO.HealthEntityDto.CreateDoctorClinicWorkingSchedualDto)">
+            <summary>
+            
+            </summary>
+            <param name="createDoctorClinicWorkingSchedualDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.UpdateDoctorClinicSchedual(SalamTech.DTO.HealthEntityDto.UpdateDoctorClinicWorkingSchedualDto)">
+            <summary>
+            Update clinic schedual
+            </summary>
+            <param name="updateDoctorClinicWorkingSchedualDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.GetClinicSchedualByClinicId(SalamTech.DTO.ClinicInputDto)">
+            <summary>
+            Get All clinic schedual by clinic id 
+            </summary>
+            <param name="clinicInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicController.GetClinicSchedualByClinicDayId(SalamTech.DTO.ClinicSchedualInputDto)">
+            <summary>
+            Get clinic day period  schedual by clinic id and day id
+            </summary>
+            <param name="clinicSchedualInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicCSController.#ctor(SalamTech.BLL.IDoctorBLL)">
+            <summary>
+            
+            </summary>
+            <param name="doctorBLL"></param>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicCSController.CreateDoctorClinicByCS(SalamTech.DTO.HealthEntityDto.CreateHealthEntityDoctorDto,Microsoft.AspNetCore.Http.IFormFile,System.Int32)">
+            <summary>
+            
+            </summary>
+            <param name="createHealthEntityDoctorDto"></param>
+            <param name="clinicLogo"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicCSController.GetDoctorClinicsByCS(System.Int32)">
+            <summary>
+            Get doctor clinics 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorClinicCSController.CreateDoctorClinicSchedualByCS(SalamTech.DTO.HealthEntityDto.CreateDoctorClinicWorkingSchedualDto,System.Int32)">
+            <summary>
+            
+            </summary>
+            <param name="createDoctorClinicWorkingSchedualDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.#ctor(SalamTech.BLL.IDoctorBLL)">
+            <summary>
+            
+            </summary>
+            <param name="doctorBLL"></param>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.GetAllDoctors(SalamTech.DTO.DoctorSearchDto)">
+            <summary>
+            
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.GetDoctorProfileByDoctorId(SalamTech.DTO.DoctorInputDto)">
+            <summary>
+            Get spcified doctor profile data by doctor id (Admin panel API)
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.CreateProfile(SalamTech.DTO.createProfileDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            Gender 1 for Male 2 Female , upload image with maximum size 5MB with extensions(jpg,png,jpeg)
+            </summary>
+            <param name="createProfileDto"></param>
+            <param name="profileImage"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.UpdateProfile(SalamTech.DTO.UpdateDoctorProfileDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            All doctor profile data can be updated while StatusId not equal 1 
+            </summary>
+            <param name="updateDoctorProfileDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.GetDoctorProfile">
+            <summary>
+            
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.CreateDoctorCertificate(SalamTech.DTO.CreateDoctorCertificateDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            
+            </summary>
+            <param name="createDoctorCertificateDto"></param>
+            <param name="certificateImage"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.UpdateDoctorCertificate(SalamTech.DTO.UpdateDoctorCertificateDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            
+            </summary>
+            <param name="updateDoctorCertificateDto"></param>
+            <param name="certificateImage"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.GetDoctorCertificate">
+            <summary>
+            
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.DeleteDoctorCertificates(SalamTech.DTO.CertificateInputDto)">
+            <summary>
+            
+            </summary>
+            <param name="certificateInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.GetDoctorCertificateByCertificateId(SalamTech.DTO.CertificateInputDto)">
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.CreateDoctorDocuments(SalamTech.DTO.CreateDoctorDocumentDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            Upload Required Legal documents (lookUp/GetLegalDocument) image  with maximum size 5MB with extensions(jpg,png,jpeg)
+            </summary>
+            <param name="doctorDocumentDto"></param>
+            <param name="document"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.GetDoctorDocuments">
+            <summary>
+            
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.GetDoctorLegalDocuments">
+            <summary>
+            
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorController.DeleteDoctorDocument(SalamTech.DTO.DocumentInputDto)">
+            <summary>
+            
+            </summary>
+            <param name="documentInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorCSController.#ctor(SalamTech.BLL.IDoctorBLL)">
+            <summary>
+            
+            </summary>
+            <param name="doctorBLL"></param>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorCSController.CreateProfile(SalamTech.DTO.createProfileByCSDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            Gender 1 for Male 2 Female , upload image with maximum size 5MB with extensions(jpg,png,jpeg)
+            </summary>
+            <param name="profileByCSDto"></param>
+            <param name="profileImage"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorCSController.UpdateDoctorCSProfile(SalamTech.DTO.UpdateDoctorCSProfileDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <param name="updateDoctorProfileDto"></param>.
+            <param name="profileImage"></param>.
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorCSController.CreateDoctorCertificate(SalamTech.DTO.CreateDoctorCertificateByCSDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            
+            </summary>
+            <param name="createDoctorCertificateByCSDto"></param>
+            <param name="certificateImage"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorCSController.CreateDoctorDocuments(SalamTech.DTO.CreateDoctorDocumentByCSDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            Upload Required Legal documents (lookUp/GetLegalDocument) image  with maximum size 5MB with extensions(jpg,png,jpeg)
+            </summary>
+            <param name="createDoctorDocumentByCSDto"></param>
+            <param name="document"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorCSController.GetDoctorDocuments(System.Int32)">
+            <summary>
+            Get doctor document By userid
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorDashboardController.#ctor(SalamTech.BLL.IDoctorDashboardBLL)">
+            <summary>
+            
+            </summary>
+            <param name="doctorDashboardBLL"></param>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorDashboardController.GetDoctorDashboard">
+            <summary>
+            
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorRateController.CreateDoctorRate(SalamTech.DTO.DoctorRate.CreateDoctorRateDto)">
+            <summary>
+            </summary>
+            <param name="createDoctorRateDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorRateController.GetDoctorRateByDoctorIdPagedList(SalamTech.DTO.DoctorRate.DoctorRatePagedList)">
+            <summary>
+            GetDoctorRateByDoctorId
+            </summary>
+            <param name="doctorRatePagedList"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorRateController.UpdateDoctorRate(SalamTech.DTO.DoctorRate.UpdateDoctorRateDto,System.Int32)">
+            <summary>
+            Only  StatueId  that can be update 
+            </summary>
+            <param name="updateDoctorRateDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorRateController.GetAllDoctorRateByDoctorIdPagedList(SalamTech.DTO.DoctorRate.DoctorRatePagedList)">
+            <summary>
+            GetAllDoctorRateByDoctorIdPagedList(byCS)
+            </summary>
+            <param name="doctorRatePagedList"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorRateController.GetAllDoctorRateByDoctorIdPagedListCS(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            GetAllDoctorRateByDoctorIdPagedList(byCS)
+            </summary>
+            <param name="doctorRatePagedList"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorSearchController.DoctorSearch(SalamTech.DTO.DoctorSearchOutput.DoctorSearchInputDto)">
+            <param name="doctorSearchInput"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorSearchController.FilteredFees">
+            <summary>
+            Get Maximum Fees and Minimum Fees 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.#ctor(SalamTech.BLL.IDoctorBLL)">
+            <summary>
+            
+            </summary>
+            <param name="doctorBLL"></param>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.CreateDoctorHomeVisitSchedual(SalamTech.DTO.HealthEntityDto.HealthEntityDoctorWorkingSchedualDto)">
+            <summary>
+            create doctor schedual for Home Visit Service
+            </summary>
+            <param name="createHealthEntityDoctorWorkingSchedualDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.CreateDoctorCallSchedual(SalamTech.DTO.HealthEntityDto.HealthEntityDoctorWorkingSchedualDto)">
+            <summary>
+            create doctor schedual for Call Service
+            </summary>
+            <param name="createHealthEntityDoctorWorkingSchedualDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.CreateDoctorVideoSchedual(SalamTech.DTO.HealthEntityDto.HealthEntityDoctorWorkingSchedualDto)">
+            <summary>
+            create doctor schedual for Video Service
+            </summary>
+            <param name="createHealthEntityDoctorWorkingSchedualDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.CreateDoctorChatSchedual(SalamTech.DTO.HealthEntityDto.HealthEntityDoctorWorkingSchedualDto)">
+            <summary>
+            create doctor schedual for Chat Service
+            </summary>
+            <param name="createHealthEntityDoctorWorkingSchedualDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.CreateDoctorServiceSchedualByServiceId(SalamTech.DTO.HealthEntityDto.CreateHealthEntityDoctorWorkingSchedualDto)">
+            <summary>
+            create doctor Service schedual By medical service id
+            </summary>
+            <param name=""></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorSchedualByServiceId(System.Int32)">
+            <summary>
+            Get  doctor service schedual by serviceId
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorHomeVisitSchedual">
+            <summary>
+            Get  doctor Home Visit schedual 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorCallAppointmentSchedual">
+            <summary>
+            Get  doctor Call Appointment schedual 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorChatAppointmentSchedual">
+            <summary>
+            Get  doctor Chat Appointment schedual 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorVideoAppointmentSchedual">
+            <summary>
+            Get  doctor Video Appointment schedual 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorServiceSchedualByServiceDayId(SalamTech.DTO.Day.DayInputDto,System.Int32)">
+            <summary>
+            Get  doctor service schedual by dayId 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorHomeVisitSchedualByDayId(SalamTech.DTO.Day.DayInputDto)">
+            <summary>
+            Get  doctor Home Visit schedual by dayId 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorCallAppointmentSchedualByDayId(SalamTech.DTO.Day.DayInputDto)">
+            <summary>
+            Get doctor Call Appointment schedual by dayId 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorChatAppointmentSchedualByDayId(SalamTech.DTO.Day.DayInputDto)">
+            <summary>
+            Get  doctor Chat Appointment schedual by dayId
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceController.GetDoctorVideoAppointmentSchedualByDayId(SalamTech.DTO.Day.DayInputDto)">
+            <summary>
+            Get  doctor Video Appointment schedual by dayId 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceCSController.#ctor(SalamTech.BLL.IDoctorBLL)">
+            <summary>
+            
+            </summary>
+            <param name="doctorBLL"></param>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceCSController.GetDoctorSchedualByServiceIdByCS(System.Int32,System.Int32)">
+            <summary>
+            Get  doctor service schedual by serviceId By Cs
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceCSController.GetDoctorServiceSchedualByServiceDayIdByCS(System.Int32,SalamTech.DTO.Day.DayInputDto,System.Int32)">
+            <summary>
+            Get  doctor service schedual by dayId By CS
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.DoctorServiceCSController.CreateDoctorServiceSchedualByServiceId(SalamTech.DTO.HealthEntityDto.CreateHealthEntityDoctorWorkingSchedualDtoByCS)">
+            <summary>
+            create doctor Service schedual By medical service id
+            </summary>
+            <param name=" createHealthEntityDoctorWorkingSchedualDtoByCS"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.HealthEntityController.#ctor(SalamTech.BLL.IHealthEntityBLL)">
+            <summary>
+            
+            </summary>
+            <param name="healthEntityBLL"></param>
+        </member>
+        <member name="M:SalamTech.API.Controllers.HealthEntityController.CreateHealthEntity(SalamTech.DTO.HealthEntityDto.CreateHealthEntityDoctorDto,SalamTech.BLL.Enums.HealthEntityTypeEnum,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            
+            </summary>
+            <param name="createHealthEntityDoctorDto"></param>
+            <param name="clinicLogo"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.LookUpController.GetDays">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.LookUpController.GetCountries">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.LookUpController.GetLegalDocument">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.LookUpController.GetDurationMedicalExamination">
+            <summary>
+            Get Medical Examination Duration 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.LookUpController.GetOccupation">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+            
+        </member>
+        <member name="M:SalamTech.API.Controllers.LookUpController.GetStatus">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+            
+        </member>
+        <member name="M:SalamTech.API.Controllers.LookUpController.GetMedicalExaminationType">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+            
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.CreateProfile(SalamTech.DTO.Patient.CreateProfileDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            Gender 1 for Male 2 Female 
+            </summary>
+            <param name="createProfileDto"></param>
+            <param name="profileImage"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.GetPatientProfileByPateintId(SalamTech.DTO.Patient.PatientInputDto)">
+            <summary>
+            Get spcified patient profile data by doctor id (Admin panel API)
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.CreatePatientMedicallInfo(SalamTech.DTO.Patient.CreatePatientMedicallInfoDto)">
+            <summary>
+            </summary>
+            <param name="patientMedicallInfoDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.GetPatient">
+            <summary>
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.GetPatientMedicalInfo">
+            <summary>
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.UpdateProfile(SalamTech.DTO.Patient.UpdatePatientProfileDto)">
+            <summary>
+            </summary>
+            <param name="updatePatientProfileDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.UpdatePatientMedicalInfo(SalamTech.DTO.Patient.UpdatePatientMedicalInfo)">
+            <summary>
+            </summary>
+            <param name="updatePatientMedicalInfo"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.CreatePatientFavoritDoctor(SalamTech.DTO.Patient.CreatePatientFavoirtDoctorDto)">
+            <summary>
+            </summary>
+            <param name="patientFavoirtDoctorDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.GetPatientFavoritDoctor">
+            <summary>
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.GetPatientDetails(System.Int32)">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.GetPatientEmrHistory(System.Int32)">
+            <summary>
+            </summary>
+            <param name="patientId"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.CreatePatientEmrDetails(SalamTech.DTO.Patient.CreatePatientEmrDetailsDto)">
+            <summary>
+            
+            </summary>
+            <param name="createPatientEmrDetailsDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.CreatePatientEmrDocument(SalamTech.DTO.Patient.CreatePatientEmrDocumentDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            
+            </summary>
+            <param name="createPatientEmrDocumentDto"></param>
+            <param name="document"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.GetPatientEmrDetails(System.Int32)">
+            <summary>
+            </summary>
+            <param name="appointmentId"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.DeletePatientDocumentEmr(SalamTech.DTO.Patient.PatientDocumentInputDto)">
+            <summary>
+            
+            </summary>
+            <param name="patientDocumentInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.DeletePatientEmrDetails(SalamTech.DTO.Patient.PatientEmrDetailsInputDto)">
+            <summary>
+            
+            </summary>
+            <param name="patientEmrDetailsInputDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientController.CreatePatientAppointment(SalamTech.DTO.Patient.CreatePatientAppointmentDto)">
+            <summary>
+            </summary>
+            <param name="createPatientAppointmentDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientCSController.GetAllPatients(SalamTech.DTO.Patient.PatienttSearch)">
+            <summary>
+            Set All Patient data For (Admin panel)
+             /// <param name="pagedResultRequestDto"></param>
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientCSController.CreateProfile(SalamTech.DTO.Patient.createPatientProfileByCSDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <summary>
+            Create Patient Profile By CS Gender 1 for Male 2 Female , upload image with maximum size 5MB with extensions(jpg,png,jpeg)
+            </summary>
+            <param name="createPatientProfileByCSDto"></param>
+            <param name="profileImage"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientCSController.UpdatePatientProfileByCS(SalamTech.DTO.Patient.UpdatePatientProfileDto,Microsoft.AspNetCore.Http.IFormFile)">
+            <param name="updatePatientProfileDto"></param>.
+            <param name="profileImage"></param>.
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientCSController.CreatePatientMedicalInfo(SalamTech.DTO.Patient.CreatePatientMedicallInfoDtoByCS)">
+            <summary>
+            
+            </summary>
+            <param name="createPatientMedicallInfoDtoByCS"></param>
+            <param name="certificateImage"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientLookUpController.GetBloodTypes">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientLookUpController.GetMedicineAllergy">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.PatientLookUpController.GetFoodAllergy">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.SeniorityLevelController.GetSeniorityLevel">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.SeniorityLevelController.GetAllSeniorityLevels">
+            <summary>
+            Get All SeniorityLevels data 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.SeniorityLevelController.GetSeniorityLevelById(System.Int32)">
+            <summary>
+            GetSeniorityLevelbyId
+            </summary>
+            <returns></returns>
+        </member>
+        <!-- Badly formed XML comment ignored for member "M:SalamTech.API.Controllers.ServicesController.CreateService(SalamTech.DTO.Services.CreateServicesDto)" -->
+        <!-- Badly formed XML comment ignored for member "M:SalamTech.API.Controllers.ServicesController.CreateServiceSpecialist(SalamTech.DTO.Services.CreateServicesSpecialistDto)" -->
+        <!-- Badly formed XML comment ignored for member "M:SalamTech.API.Controllers.ServicesController.EditService(SalamTech.DTO.Services.UpdateServicesDto)" -->
+        <member name="M:SalamTech.API.Controllers.ServicesController.GetServicesBySpecialist">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.ServicesController.GetAllServicessPagedList(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            GetAllServicessPagedList 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.ServicesController.GetServicesById(System.Int32)">
+            <summary>
+            GetServicebyId
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.ServicesController.GetServices">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="T:SalamTech.API.Controllers.SpecialistController">
+            <summary>
+            Set culture ar Or en 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.SpecialistController.GetSpecialist">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.SpecialistController.GetSubSpecialist(System.Int32)">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.SpecialistController.GetAllSpecialistsPagedList(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            GetAllSpecialistsPagedList 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.SpecialistController.GetAllSubSpecialistsPagedList(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            GetAllSubSpecialistsPagedList 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.SpecialistController.GetSpecialistById(System.Int32)">
+            <summary>
+            GetSpecialistbyId
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.UserController.CreateUser(SalamTech.DTO.CreateUserDto)">
+            <summary>
+            To create new doctor user set UserTypeId=2;To create patient set UserTypeId=3;To create CS user set UserTypeId=1
+            </summary>
+            <param name="userDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.UserController.CreateUserByCS(SalamTech.DTO.CreateUserByCSDto)">
+            <summary>
+            To create new doctor userbyCs set UserTypeId=2;To create patient set UserTypeId=3;To create CS user set UserTypeId=1
+            </summary>
+            <param name="createUserByCSDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.UserController.Register(SalamTech.DTO.CreateUserDto)">
+            <summary>
+            Checking if the phone or email already registered  or not if not it will return 4 random code  then Call CreateUser api
+            Validations: 
+            Name required ;
+            Email required and must be with email format that contains (@.); 
+            Phone required ,length must be 11  ,allow numbers only 
+            Password requird ,minimum length 6 
+            </summary>
+            <param name="userDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.UserController.Login(SalamTech.DTO.UserLoginDto)">
+            <summary>
+            Login using phone ,password and userTypeId =2 for doctor 
+            </summary>
+            <param name="userDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.UserController.ResetPassword(SalamTech.DTO.UserForgetPasswordDto)">
+            <summary>
+            Check if email registered  then sent 4 random code 
+			reset Method 
+			1 = Email
+			2 = Phone
+            </summary>
+            <param name="userForgetPasswordDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.UserController.UpdatePassword(SalamTech.DTO.UserUpdatePasswordDto)">
+            <summary>
+            Update user password 
+            </summary>
+            <param name="userUpdatePasswordDto"></param>
+            <returns></returns>
+        </member>
+        <member name="M:SalamTech.API.Controllers.UserController.GetAllCSUsers(SalamTech.DTO.PagedResultRequestDto)">
+            <summary>
+            Get All user data that UserTypeId=1 
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="T:SalamTech.API.Controllers.ValidationController">
+            <summary>
+            Set culture ar Or en 
+            </summary>
+        </member>
+        <member name="M:SalamTech.API.Controllers.ValidationController.GetImageValidation">
+            <summary>
+            Set culture ar to get arabic data ,en for english data 
+            </summary>
+        </member>
+    </members>
+</doc>

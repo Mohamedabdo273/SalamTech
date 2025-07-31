@@ -1,0 +1,1596 @@
+﻿using AutoMapper;
+using FuzzySharp;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Org.BouncyCastle.Asn1.X509.Qualified;
+using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.Enums;
+using SalamTech.BLL.Validation;
+using SalamTech.Core.Entities;
+using SalamTech.Core.Infrastructure;
+using SalamTech.DTO;
+using SalamTech.DTO.DBQueriesDto;
+using SalamTech.DTO.DoctorRate;
+using SalamTech.DTO.DoctorSearchOutput;
+using SalamTech.DTO.HealthEntityDto;
+using SalamTech.Repositroy.Base;
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Data.SqlClient;
+using System.Linq;
+using System.Linq.Expressions;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+namespace SalamTech.BLL
+{
+    public class DoctorSearchBLL : BaseBLL, IDoctorSearchBLL
+    {
+        private IRepository<Doctor> _doctorRepository;
+        private IRepository<HealthEntity> _healthEntityrepository;
+        private IRepository<DoctorWorkingDayTime> _doctorWorkingDayTimeRepository;
+        private IRepository<DoctorWorkingDay> _doctorWorkingDayRepository;
+        private IRepository<DoctorMedicalExaminationType> _doctorMedicalExaminationTypeRepository;
+        private IRepository<HealthEntityDoctor> _healthEntityDoctorRepository;
+        private IRepository<DoctorSubSpecialist> _doctorSubSpecialistRepository;
+        private IRepository<PatientAppointment> _patientAppointmentRepository;
+        private IRepository<DoctorRate> _docRateRepository;
+        private IRepository<Related_Areas> _related_AreasRepository;
+        private IRepository<Related_Spec> _related_SpecRepository;
+        private readonly IRepository<Day> _dayRepository;
+        private readonly IMemoryCache _memoryCache;
+        private IRepository<Specialist> _SpecialistRepository;
+        private IRepository<SeniorityLevel> _SeniorityLevelRepository;
+        private IRepository<DoctorVacations> _doctorVacationsRepository;
+
+        private readonly IMapper _mapper;
+        private readonly IUnitOfWork _unitOfWork;
+        public DoctorSearchBLL(IUnitOfWork unitOfWork, IMapper mapper, IRepository<Doctor> doctorRepository
+            , IRepository<DoctorWorkingDayTime> doctorWorkingDayTimeRepository
+            , IRepository<DoctorWorkingDay> doctorWorkingDayRepository
+            , IRepository<DoctorMedicalExaminationType> doctorMedicalExaminationTypeRepository
+            , IRepository<HealthEntityDoctor> healthEntityDoctorRepository
+            , IRepository<HealthEntity> healthEntityrepository
+            , IRepository<DoctorSubSpecialist> doctorSubSpecialistRepository
+            , IRepository<PatientAppointment> patientAppointmentRepository
+            , IRepository<Specialist> SpecialistRepository
+            , IRepository<DoctorRate> docRateRepository
+            , IRepository<SeniorityLevel> SeniorityLevelRepository
+            , IRepository<DoctorVacations> doctorVacationsRepository
+        , IRepository<Related_Areas> related_AreasRepository
+        , IRepository<Related_Spec> related_SpecRepository,
+            IRepository<Day> dayRepository,
+            IMemoryCache memoryCache
+
+
+
+            ) : base(mapper)
+        {
+            _unitOfWork = unitOfWork;
+            _mapper = mapper;
+            _doctorRepository = doctorRepository;
+            _doctorWorkingDayTimeRepository = doctorWorkingDayTimeRepository;
+            _doctorWorkingDayRepository = doctorWorkingDayRepository;
+            _doctorMedicalExaminationTypeRepository = doctorMedicalExaminationTypeRepository;
+            _healthEntityDoctorRepository = healthEntityDoctorRepository;
+            _healthEntityrepository = healthEntityrepository;
+            _doctorSubSpecialistRepository = doctorSubSpecialistRepository;
+            _patientAppointmentRepository = patientAppointmentRepository;
+            _docRateRepository = docRateRepository;
+            _SpecialistRepository = SpecialistRepository;
+            _related_AreasRepository = related_AreasRepository;
+            _related_SpecRepository = related_SpecRepository;
+            this._dayRepository = dayRepository;
+            this._memoryCache = memoryCache;
+            _SeniorityLevelRepository = SeniorityLevelRepository;
+            _doctorVacationsRepository = doctorVacationsRepository;
+
+        }
+        private int GetDayNo(DateTime AvalibleDate)
+        {
+            var dayNo = Convert.ToInt32(AvalibleDate.DayOfWeek) + 1;
+
+            return dayNo;
+        }
+
+        //public async Task<IResponse<PagedResultDto<DoctorSearchOutputDto>>> DoctorSearched(DoctorSearchInputDto doctorSearchInputDto, string lang)
+        //{
+        //    var response = new Response<PagedResultDto<DoctorSearchOutputDto>>();
+        //    try
+        //    {
+
+
+        //        // var dayNo = 0;
+
+        //        //if(doctorSearchInputDto.AvalibleDate==null)
+        //        //    doctorSearchInputDto.AvalibleDate=DateTime.Now;
+
+        //        //dayNo = GetDayNo(doctorSearchInputDto.AvalibleDate.Value);
+
+        //        //var vacsDoc = (from vac in _doctorVacationsRepository.Where
+        //        //           (a => a.FromDate <= doctorSearchInputDto.AvalibleDate
+        //        //           && a.ToDate >= doctorSearchInputDto.AvalibleDate && a.ClinicID == null
+        //        //           )
+        //        //               select vac.DoctorID
+
+        //        //           ).ToList();
+
+        //        //var vacsClinic = (from vac in _doctorVacationsRepository.Where
+        //        //          (a => a.FromDate <= doctorSearchInputDto.AvalibleDate
+        //        //          && a.ToDate >= doctorSearchInputDto.AvalibleDate  && a.ClinicID != null
+        //        //          )
+        //        //               select vac.ClinicID
+
+        //        //          ).ToList();
+
+        //        var Search2 = from d in _doctorRepository.Where(doc => doc.StatusId == 1 && (doctorSearchInputDto.DoctorName == null || doctorSearchInputDto.DoctorName == "" || doc.FullName.Replace("أ", "ا").Replace("*", "").Replace(" ", "")
+        //        .Replace("ي", "ى")
+        //        .Replace("ة", "ه")
+        //        .Replace("إ", "ا")
+        //        .Contains(doctorSearchInputDto.DoctorName.Replace("أ", "ا").Replace("*", "").Replace("ي", "ى")
+        //            .Replace(" ", "")
+        //            .Replace("ة", "ه")
+        //            .Replace("إ", "ا")) || doc.NickNameAr.Replace("أ", "ا").Replace("*", "").Replace("ي", "ى")
+        //        .Replace(" ", "")
+        //        .Replace("ة", "ه")
+        //        .Replace("إ", "ا")
+        //        .Contains(doctorSearchInputDto.DoctorName.Replace("أ", "ا").Replace("*", "").Replace("ي", "ى")
+        //            .Replace(" ", "")
+        //            .Replace("ة", "ه")
+        //            .Replace("إ", "ا")) || doc.NickName.Replace("أ", "ا").Replace("*", "").Replace("ي", "ى")
+        //        .Replace(" ", "")
+        //        .Replace("ة", "ه")
+        //        .Replace("إ", "ا")
+        //        .Contains(doctorSearchInputDto.DoctorName.Replace("أ", "ا").Replace("*", "").Replace("ي", "ى")
+        //            .Replace(" ", "")
+        //            .Replace("ة", "ه")
+        //            .Replace("إ", "ا")) || doc.FullNameAr.Replace("أ", "ا").Replace("*", "").Replace("ي", "ى")
+        //        .Replace(" ", "")
+        //        .Replace("ة", "ه")
+        //        .Replace("إ", "ا")
+        //        .Contains(doctorSearchInputDto.DoctorName.Replace("أ", "ا").Replace("*", "").Replace("ي", "ى")
+        //            .Replace(" ", "")
+        //            .Replace("ة", "ه")
+        //            .Replace("إ", "ا")) || doctorSearchInputDto.DoctorName == null || doctorSearchInputDto.DoctorName == "") && (doc.SeniorityLevelId == doctorSearchInputDto.SeniortyLevelId || doctorSearchInputDto.SeniortyLevelId == null || doctorSearchInputDto.SeniortyLevelId == (int?)0) && ((int?)doc.GenderId == doctorSearchInputDto.GenderId || doctorSearchInputDto.GenderId == null || doctorSearchInputDto.GenderId == (int?)0))
+        //                      join hd in _healthEntityDoctorRepository.GetAll()
+        //         on d.Id equals hd.DoctorId
+        //                      join h in _healthEntityrepository.GetAll().Where(a => a.IsApproved != false)
+
+
+
+        //                      .Where(a => a.CityId == doctorSearchInputDto.CityId ||
+        //               doctorSearchInputDto.CityId == null || doctorSearchInputDto.CityId == 0)
+
+
+
+
+        //                  on hd.HealthEntityId equals h.Id
+        //                      //join vac_C in _doctorVacationsRepository.GetAll().Where(v => v.FromDate <= doctorSearchInputDto.AvalibleDate.Value.Date
+        //                      // && v.ToDate >= doctorSearchInputDto.AvalibleDate.Value.Date
+        //                      // )on hd.Id equals vac_C.ClinicID into Cvacs
+        //                      //from vac_C2 in Cvacs.DefaultIfEmpty()
+
+        //                      join Med in _doctorMedicalExaminationTypeRepository.Where(t => t.MedicalExaminationTypeId == doctorSearchInputDto.MedicalExaminationTypeId || doctorSearchInputDto.MedicalExaminationTypeId == 0 || doctorSearchInputDto.MedicalExaminationTypeId == null)
+        //                      on d.Id equals Med.DoctorId
+
+
+        //                      join s in _doctorSubSpecialistRepository.Where(a => doctorSearchInputDto.SubSpecialistId.Contains(a.SubSpecialistId) ||
+        //                                           doctorSearchInputDto.SubSpecialistId == null || doctorSearchInputDto.SubSpecialistId.Count == 0)
+        //                                            on d.Id equals s.DoctorId
+
+        //                      //join vac in _doctorVacationsRepository.GetAll().Where(v => v.FromDate <= doctorSearchInputDto.AvalibleDate.Value.Date
+        //                      // && v.ToDate >= doctorSearchInputDto.AvalibleDate.Value.Date && v.ClinicID==null
+        //                      // ) on d.Id equals vac.DoctorID into Dvacs
+        //                      //from Docvacs in Dvacs.DefaultIfEmpty()
+
+        //                      join Dday in _doctorWorkingDayRepository.GetAll()
+        //                      on new { MedicalID = Med.Id, HealthEntityID = hd.Id } equals new { MedicalID = Dday.DoctorMedicalExaminationTypeId.Value, HealthEntityID = Dday.HealthEntityDoctorId.Value }
+        //                      join DdayTime in _doctorWorkingDayTimeRepository.Where(a => a.Inactive == false &&
+        //                      (doctorSearchInputDto.FeesFrom == null || a.Fees >= doctorSearchInputDto.FeesFrom)
+        //                      && (a.Fees <= doctorSearchInputDto.FeesTo || (doctorSearchInputDto.FeesTo == null || doctorSearchInputDto.FeesFrom == null))
+        //                                                 )
+
+        //                      on Dday.Id equals DdayTime.DoctorWorkingDayId
+        //                      join spec in _related_SpecRepository.GetAll().
+        //                     Where(a => a.MainSpecID == doctorSearchInputDto.SpecialistId
+        //                     || doctorSearchInputDto.SpecialistId == 0
+        //                     || doctorSearchInputDto.SpecialistId == null
+        //                     )
+        //                     on d.SpecialistId equals spec.RelatedSpecID
+
+        //                      //orderby ar.SubAreaOrder
+        //                      select new
+        //                      {
+        //                          d,
+        //                          h,
+        //                          // s,
+        //                          //Med,
+        //                          //Dday,
+        //                          spec,
+        //                          area = new Related_Areas()
+        //                          {
+        //                              Id = 0,
+        //                              MainAreaID = 0,
+        //                              SubAreaID = 0,
+        //                              SubAreaOrder = 0
+        //                          }
+
+
+        //                      };
+
+
+        //        if (doctorSearchInputDto.AreaId != null && doctorSearchInputDto.AreaId != 0
+        //            && (doctorSearchInputDto.DoctorName == "" && doctorSearchInputDto.DoctorName == null))
+        //        {
+        //            Search2 = (from s in Search2
+        //                       join ar in _related_AreasRepository.Where(a => a.MainAreaID == doctorSearchInputDto.AreaId.Value)
+
+        // //  relatedAreas
+        // on s.h.AreaId equals ar.SubAreaID
+        //                       orderby ar.SubAreaOrder
+
+        //                       select new
+        //                       {
+        //                           d = s.d,
+        //                           h = s.h,
+        //                           //s=s.s,
+        //                           //  Med = s.Med,
+        //                           //Dday = s.Dday,
+        //                           spec = s.spec,
+        //                           area = ar
+
+
+        //                       }).OrderBy(a => a.area.SubAreaOrder);
+
+
+        //        }
+        //        else
+        //        {
+        //            if (doctorSearchInputDto.AreaId != null && doctorSearchInputDto.AreaId != 0)
+        //                Search2 = Search2.Where(a => a.h.AreaId == doctorSearchInputDto.AreaId);
+        //        }
+
+        //        Search2 = Search2.Distinct();
+
+
+
+
+        //        var list = new List<DoctorSearchOutputDto>();
+        //        // var list2 = new List<DoctorSearchOutputDtoWithRelatedArea>();
+        //        Search2 = Search2.OrderBy(a => a.spec.OrderId).ThenBy(a => a.area.SubAreaOrder).ThenByDescending(a => a.d.SeniorityLevelId);
+        //        Search2 = Search2.Skip(doctorSearchInputDto.SkipCount).Take(doctorSearchInputDto.MaxResultCount);
+        //        int TotalCount = Search2.Select(a => a.h.Id).Distinct().Count();
+        //        foreach (var item in Search2)
+        //        {
+        //            var exist = list.Where(a => a.ClinicId == item.h.Id).ToList();
+        //            if (exist == null || exist.Count == 0)
+        //            {
+        //                var output = new DoctorSearchOutputDtoWithRelatedArea();
+        //                var filterMax = doctorSearchInputDto.FeesTo == 0 ? 10000 : doctorSearchInputDto.FeesTo;
+        //                var clinicDTO = _mapper.Map<GetDoctorClinicDto>(item.h, opts => opts.Items["Lang"] = lang);
+        //                output.clinicDto = clinicDTO;
+        //                output.GenderID = item.d.GenderId;
+        //                output.ClinicId = item.h.Id;
+        //                output.DoctorId = item.d.Id;
+        //                //output.SubSpecID = item.s.SubSpecialistId;
+        //                output.DoctorName = lang == "en" ? item.d.FullName.Replace("*", " ") : item.d.FullNameAr.Replace("*", " ");
+        //                output.SeniortyLevelName = lang == "en" ? item.d?.SeniorityLevel?.Name : item.d?.SeniorityLevel?.NameAr;
+        //                output.SpecialistName = lang == "en" ? item.d?.Specialist?.Name : item.d?.Specialist?.NameAr;
+        //                output.SpecialityId = item.d.Specialist.Id;
+        //                output.NickName = lang == "en" ? item.d?.NickName : item.d?.NickNameAr;
+        //                output.Image = item.d.Image;
+        //                //if (relatedAreas.Count > 0)
+        //                //   output.AreaOrder = relatedAreas.Where(a=>a.SubAreaID== item.h. AreaId.Value).FirstOrDefault().SubAreaOrder;
+
+        //                List<MedicalExamationTypeDto> medicalExamationTypeDtos = new List<MedicalExamationTypeDto>();
+        //                var meds = _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == item.d.Id).GroupBy(a => new { id = a.MedicalExaminationTypeId, name = lang == "en" ? a.MedicalExaminationType.Name : a.MedicalExaminationType.NameAr, image = a.MedicalExaminationType.Image }).Select(a => new MedicalExamationTypeDto { Id = a.Key.id, Name = a.Key.name, Image = a.Key.image }).ToList();
+        //                output.SubSpecialistName =
+        //                     lang == "en" ?
+        //                    _doctorSubSpecialistRepository.Where(a => a.DoctorId == item.d.Id).Select(a => a.SubSpecialist.Name).ToList()
+        //               :
+        //                     _doctorSubSpecialistRepository.Where(a => a.DoctorId == item.d.Id).Select(a => a.SubSpecialist.NameAr).ToList();
+
+        //                output.MedicalExamationTypes = meds;
+        //                var Sub_spec = _doctorSubSpecialistRepository.Where(a => a.DoctorId == item.d.Id).GroupBy(a => new { id = a.SubSpecialistId, name = lang == "en" ? a.SubSpecialist.Name : a.SubSpecialist.NameAr }).Select(a => new Sub_SpecialistList { Id = a.Key.id, Name = a.Key.name }).ToList();
+
+
+        //                output.Sub_SpecialistList = Sub_spec;
+        //                var Schedules = _doctorWorkingDayRepository.Where(a => a.HealthEntityDoctor.DoctorId == item.d.Id && a.HealthEntityDoctor.HealthEntityId == item.h.Id && a.DoctorWorkingDayTimes.Count > 0).Select(a => a.DoctorWorkingDayTimes.Where(a => (a.Fees >= doctorSearchInputDto.FeesFrom || doctorSearchInputDto.FeesFrom == null) && (a.Fees <= filterMax || filterMax == null))).FirstOrDefault();
+        //                //if (doctorSearchInputDto.AvalibleDate.HasValue)
+        //                //{
+        //                //if (doctorSearchInputDto.AvalibleDate.Value.Date == DateTime.Now.Date)
+        //                //{
+        //                //    Schedules = Schedules.Where(a => a.TimeTo > DateTime.Now.TimeOfDay);
+        //                //}
+        //                Schedules = Schedules.OrderBy(a => a.TimeFrom);
+        //                if (Schedules.Count() > 0)
+
+        //                {
+
+        //                    int MaxPatients = 0;
+        //                    int RemainPatients = 0;
+        //                    bool IsfullyBooked = true;
+        //                    decimal MaxFees = 0;
+        //                    decimal MinFees = 0;
+        //                    foreach (var sch in Schedules)
+        //                    {
+
+        //                        if (sch.Fees > MaxFees)
+        //                            MaxFees = sch.Fees;
+        //                        if (MinFees == 0)
+        //                            MinFees = sch.Fees;
+        //                        else
+        //                        if (sch.Fees < MinFees)
+        //                            MinFees = sch.Fees;
+        //                        int PeriodMaxPatients = 0;
+        //                        //bool PeriodIsfullyBooked = true;
+        //                        var schDet = _doctorWorkingDayTimeRepository.FindByInclude(a => a.Id == sch.Id, ss => ss.DurationMedicalExamination).FirstOrDefault();
+        //                        //if (output.AvailableFrom == "" || output.AvailableFrom == null)
+        //                        //{
+        //                        //    output.AvailableFrom = doctorSearchInputDto.AvalibleDate.Value.Date.ToString("yyyy-MM-dd") + " " + Schedules.ToList()[0].TimeTo.ToString();
+
+        //                        //}
+        //                        output.FeesFrom = schDet.Fees;
+        //                        output.FeesTo = schDet.Fees;
+        //                        if (sch.MaxNoOfPatients == null || sch.MaxNoOfPatients == 0)
+        //                        {
+        //                            var interval = schDet.DurationMedicalExamination?.Duration;
+        //                            var periodMin = (schDet.TimeTo - schDet.TimeFrom).TotalMinutes;
+        //                            MaxPatients += (int)periodMin / interval ?? (int)periodMin;
+        //                            PeriodMaxPatients = (int)periodMin / interval ?? (int)periodMin;
+        //                        }
+        //                        else
+        //                        {
+        //                            MaxPatients += schDet.MaxNoOfPatients ?? 0;
+        //                            PeriodMaxPatients = schDet.MaxNoOfPatients ?? 0;
+        //                        }
+        //                        //var PeriodBooked = _patientAppointmentRepository.Where(a => a.DoctorWorkingDayTimeId == schDet.Id && a.IsCancel == false && a.AppointmentDate.Date == doctorSearchInputDto.AvalibleDate.Value.Date).Count();
+        //                        //if (PeriodBooked >= PeriodMaxPatients)
+        //                        //{
+        //                        //    PeriodIsfullyBooked = true;
+        //                        //}
+        //                        //else
+        //                        //{
+        //                        //    PeriodIsfullyBooked = false;
+        //                        //    IsfullyBooked = false;
+        //                        //    RemainPatients += (PeriodMaxPatients - PeriodBooked);
+        //                        //}
+        //                    }
+        //                    //  output.IsFullyBooked = IsfullyBooked;
+        //                    //output.RemainBooked = RemainPatients;
+        //                    var RateList = _docRateRepository.GetAll().Where(a => a.DoctorId == item.d.Id).ToList();
+        //                    if (RateList.Count > 0)
+        //                    {
+        //                        output.Rate = Convert.ToDecimal(RateList.Average(a => a.Rate));
+        //                        output.RateCount = RateList.Count;
+        //                    }
+        //                    else
+        //                    {
+        //                        output.Rate = 5;
+        //                        output.RateCount = 0;
+        //                    }
+
+        //                    output.FeesFrom = MinFees;
+        //                    output.FeesTo = MaxFees;
+        //                }
+
+
+        //                list.Add(output);
+        //            }
+        //            // }
+
+        //        }
+
+        //        response.Data = new PagedResultDto<DoctorSearchOutputDto>();
+        //        response.Data.Items = list.Distinct().ToList();
+        //        //    response.Data.TotalCount = list.Count();
+
+        //        response.Data.TotalCount = TotalCount;
+
+        //    }
+        //    catch (Exception ex)
+        //    {
+
+        //        response.Success = false;
+        //        response.Message = ex.Message + "-" + ex.StackTrace;
+        //    }
+
+        //    return response;
+
+        //}
+
+        /// <summary>
+        /// ////////////////////////////////////////////////////////////////////////////
+        /// </summary>
+        /// <param name="name"></param>
+        /// <returns></returns>
+        //   public async Task<IResponse<PagedResultDto<DoctorSearchOutputDto>>> DoctorSearched(DoctorSearchInputDto input, string lang)
+        //   {
+        //       var response = new Response<PagedResultDto<DoctorSearchOutputDto>>();
+        //       if (input.SpecialistId == 0) input.SpecialistId = null;
+        //       if (input.CityId == 0) input.CityId = null;
+        //       if (input.AreaId == 0) input.AreaId = null;
+        //       if (input.GenderId == 0) input.GenderId = null;
+        //       if (input.SeniortyLevelId == 0) input.SeniortyLevelId = null;
+        //       if (input.MedicalExaminationTypeId == 0) input.MedicalExaminationTypeId = null;
+
+        //       try
+        //       {
+        //           var cleanedName = NormalizeName(input.DoctorName);
+        //           var mainSpecialistId = input.SpecialistId ?? 0;
+        //           List<int> validSpecIds = new List<int>();
+        //           if (input.SpecialistId.HasValue)
+        //           {
+        //               validSpecIds = _related_SpecRepository.GetAllAsNoTracking()
+        //                   .Where(rs => rs.MainSpecID == input.SpecialistId.Value || rs.RelatedSpecID == input.SpecialistId.Value)
+        //                   .Select(rs => rs.RelatedSpecID)
+        //                   .Distinct()
+        //                   .ToList();
+        //               validSpecIds.Add(input.SpecialistId.Value);
+        //           }
+        //           var doctorsQuery = from doc in _doctorRepository.GetAllAsNoTracking()
+        //                              where doc.StatusId == 1 &&
+        //                                    (string.IsNullOrWhiteSpace(input.DoctorName) ||
+        //                                     doc.FullName.Contains(cleanedName) ||
+        //                                     doc.NickNameAr.Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                                         .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي").Replace(" ", "")
+        //                                         .Contains(cleanedName) ||
+        //                                     doc.NickName.Contains(input.DoctorName) ||
+        //                                     doc.FullNameAr.Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                                         .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي").Replace(" ", "")
+        //                                         .Contains(cleanedName)) &&
+        //                                    (!input.SeniortyLevelId.HasValue || doc.SeniorityLevelId == input.SeniortyLevelId) &&
+        //                                    (!input.GenderId.HasValue || doc.GenderId == input.GenderId) &&
+        //                                     (input.SpecialistId == null || input.SpecialistId == doc.SpecialistId ||
+        //                                      (doc.SpecialistId.HasValue && validSpecIds.Contains(doc.SpecialistId.Value))) &&
+        //                                    (input.SubSpecialistId == null || input.SubSpecialistId.Count == 0 ||
+        //                                        _doctorSubSpecialistRepository.GetAllAsNoTracking()
+        //                                            .Any(s => input.SubSpecialistId.Contains(s.SubSpecialistId) && s.DoctorId == doc.Id)) &&
+        //                                    (!input.MedicalExaminationTypeId.HasValue ||
+        //                                        _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+        //                                         .Any(m => m.DoctorId == doc.Id && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId))                                       
+        //                              select new
+        //                              {
+        //                                  doc.Id,
+        //                                  doc.FullName,
+        //                                  doc.FullNameAr,
+        //                                  doc.NickName,
+        //                                  doc.NickNameAr,
+        //                                  doc.SeniorityLevelId,
+        //                                  doc.GenderId,
+        //                                  doc.StatusId,
+        //                                  doc.SpecialistId,
+        //                                  doc.Image,
+        //                                  SpecialistName = lang == "en" ? doc.Specialist.Name : doc.Specialist.NameAr,
+        //                                  SeniortyLevelName = lang == "en" ? doc.SeniorityLevel.Name : doc.SeniorityLevel.NameAr,
+        //                              };
+        //           var topDoctorIds = await doctorsQuery
+        //                .Select(d => d.Id)
+        //                .Distinct()
+        //                .ToListAsync();
+        //           var relatedSpecs = _related_SpecRepository.GetAllAsNoTracking()
+        //               .Where(rs => input.SpecialistId == null || rs.MainSpecID == input.SpecialistId).OrderBy(x => x.Id);
+        //           var targetDate = input.AvalibleDate?.Date;
+        //           var dayNo = targetDate.HasValue ? (int)targetDate.Value.DayOfWeek : -1;
+        //           var vacsDocQuery = _doctorVacationsRepository.GetAllAsNoTracking()
+        //               .Where(a => a.FromDate <= targetDate && a.ToDate >= targetDate && a.ClinicID == null)
+        //               .Select(v => v.DoctorID);
+        //           var vacsClinicQuery = _doctorVacationsRepository.GetAllAsNoTracking()
+        //               .Where(a => a.FromDate <= targetDate && a.ToDate >= targetDate && a.ClinicID != null)
+        //               .Select(v => v.ClinicID);
+        //           doctorsQuery = doctorsQuery.Where(d => !vacsDocQuery.Contains(d.Id));
+        //           IQueryable<int> availableDoctorIdsQuery = null;
+        //           if (targetDate.HasValue)
+        //           {
+        //               availableDoctorIdsQuery = from wd in _doctorWorkingDayRepository.GetAllAsNoTracking()
+        //                                         join d in _dayRepository.GetAllAsNoTracking() on wd.DayId equals d.Id
+        //                                         where d.Id == dayNo
+        //                                             && wd.HealthEntityDoctor != null
+        //                                         select wd.HealthEntityDoctor.DoctorId;
+        //           }
+        //           var query = from d in doctorsQuery
+        //                       join h in _healthEntityDoctorRepository.GetAllAsNoTracking() on d.Id equals h.DoctorId
+        //                       where topDoctorIds.Contains(d.Id)
+        //                       && h.HealthEntity.IsApproved == true
+        //                       && (input.CityId == null || h.HealthEntity.CityId == input.CityId)
+        //                       && (!input.AreaId.HasValue || input.AreaId == 0 ||
+        //                           (h.HealthEntity.AreaId.HasValue &&
+        //                            _related_AreasRepository.GetAllAsNoTracking()
+        //                                .Where(a => a.MainAreaID == input.AreaId.Value)
+        //                                .Select(a => a.SubAreaID)
+        //                                .Contains(h.HealthEntity.AreaId.Value)))
+        //                       && !_doctorVacationsRepository.GetAllAsNoTracking()
+        //                           .Any(v => v.ClinicID == h.HealthEntityId
+        //                                  && v.FromDate <= targetDate
+        //                                  && v.ToDate >= targetDate)
+        //                       where !targetDate.HasValue || (availableDoctorIdsQuery != null && availableDoctorIdsQuery.Contains(d.Id))
+        //                       select new
+        //                       {
+        //                           d.Id,
+        //                           DoctorName = lang == "en" ? d.FullName : d.FullNameAr,
+        //                           d.GenderId,
+        //                           d.Image,
+        //                           d.SpecialistId,
+        //                           NickName = lang == "en" ? d.NickName ?? string.Empty : d.NickNameAr ?? string.Empty,
+        //                           SpecialistName = d.SpecialistName,
+        //                           SeniortyLevelName = d.SeniortyLevelName,
+        //                           ClinicId = h.HealthEntity.Id,
+        //                           h.HealthEntity.FixedFee,
+        //                           Name = lang == "en" ? h.HealthEntity.Name ?? string.Empty : h.HealthEntity.NameAr ?? string.Empty,
+        //                           Phone = h.HealthEntity.HealthEntityPhones.FirstOrDefault().Phone ?? string.Empty,
+        //                           Address = h.HealthEntity.Address ?? string.Empty,
+        //                           AreaId = h.HealthEntity.AreaId,
+        //                           AreaName = h.HealthEntity.Area != null ? h.HealthEntity.Area.Name : string.Empty,
+        //                           CityName = h.HealthEntity.City != null ? h.HealthEntity.City.Name : string.Empty,
+        //                           SubAreaName = h.HealthEntity.SubArea != null ? (lang == "en" ? h.HealthEntity.SubArea.NameEn : h.HealthEntity.SubArea.NameAr) : string.Empty,
+        //                           ClinicLatitude = h.HealthEntity.Latitude ?? string.Empty,
+        //                           ClinicLongitude = h.HealthEntity.Longitude ?? string.Empty
+        //                       };
+        //           if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
+        //           {
+        //               var doctorClinicFees = await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+        //                   .Where(t => !t.Inactive &&
+        //                               t.DoctorWorkingDay != null &&
+        //                               t.DoctorWorkingDay.HealthEntityDoctor != null)
+        //                   .GroupBy(t => new {
+        //                       t.DoctorWorkingDay.HealthEntityDoctor.DoctorId,
+        //                       t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId
+        //                   })
+        //                   .Select(g => new
+        //                   {
+        //                       g.Key.DoctorId,
+        //                       g.Key.HealthEntityId,
+        //                       MinFees = g.Min(t => t.Fees),
+        //                       MaxFees = g.Max(t => t.Fees)
+        //                   })
+        //                   .Where(x =>
+        //                  (input.FeesFrom == null || x.MinFees >= input.FeesFrom.Value) &&
+        //                  (input.FeesTo == null || x.MaxFees <= input.FeesTo.Value)
+        //                    )
+        //                   .ToListAsync();
+
+        //               var validPairs = doctorClinicFees
+        //                   .Select(x => new { x.DoctorId, x.HealthEntityId })
+        //                   .ToList();
+
+        //               var queryResult = await query.ToListAsync();
+
+        //               var filteredQuery = from item in queryResult
+        //                                   join valid in validPairs on new { item.Id, item.ClinicId } equals new { Id = valid.DoctorId, ClinicId = valid.HealthEntityId }
+        //                                   select item;
+
+        //               query = filteredQuery.AsQueryable();
+        //           }
+        //           var orderedQuery = input.SpecialistId.HasValue
+        //               ? query.OrderByDescending(x => x.SpecialistId == input.SpecialistId)
+        //               : query.OrderBy(x => x.Id);  
+        //           var result = orderedQuery
+        //               .Skip(input.SkipCount)
+        //               .Take(input.MaxResultCount)
+        //               .AsEnumerable() 
+        //               .Select(x =>
+        //               {
+        //                   decimal minFees = 0;
+        //                   decimal maxFees = 0;
+
+        //                   if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
+        //                   {
+        //                       var fees = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+        //                           .Where(t => !t.Inactive &&
+        //                                      t.DoctorWorkingDay != null &&
+        //                                      t.DoctorWorkingDay.HealthEntityDoctor != null &&
+        //                                      t.DoctorWorkingDay.HealthEntityDoctor.DoctorId == x.Id &&
+        //                                      t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == x.ClinicId)
+        //                           .Select(t => t.Fees)
+        //                           .ToList();
+        //                       if (fees.Any())
+        //                       {
+        //                           minFees = fees.Min();
+        //                           maxFees = fees.Max();
+        //                       }
+        //                   }
+        //                   return new
+        //                   {
+        //                       x.Id,
+        //                       x.ClinicId,
+        //                       x.DoctorName,
+        //                       x.GenderId,
+        //                       x.Image,
+        //                       x.NickName,
+        //                       x.SpecialistId,
+        //                       x.SpecialistName,
+        //                       x.SeniortyLevelName,
+        //                       x.Name,
+        //                       x.FixedFee,
+        //                       x.Phone,
+        //                       x.Address,
+        //                       x.AreaId,
+        //                       x.AreaName,
+        //                       x.CityName,
+        //                       x.SubAreaName,
+        //                       x.ClinicLatitude,
+        //                       x.ClinicLongitude,
+        //                       MinFees = minFees,
+        //                       MaxFees = maxFees
+        //                   };
+        //               })
+        //               .ToList();
+        //           if (input.SpecialistId.HasValue)
+        //               result = result.OrderByDescending(x => x.SpecialistId == input.SpecialistId).ToList();
+        //           else
+        //               result = result.OrderBy(x => x.Id).ToList();
+        //           var doctorIds = result.Select(x => x.Id).ToList();
+        //           var specIds = result.Select(x => x.SpecialistId ?? 0).ToList();
+        //           var doctorIdSet = new HashSet<int>(doctorIds);
+        //           var allMedTypes = await _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+        //               .Where(m => doctorIdSet.Contains(m.DoctorId) && m.MedicalExaminationType != null)
+        //               .Select(m => new
+        //               {
+        //                   m.DoctorId,
+        //                   Type = new MedicalExamationTypeDto
+        //                   {
+        //                       Id = m.MedicalExaminationType.Id,
+        //                       Name = m.MedicalExaminationType.Name ?? string.Empty,
+        //                       Image = m.MedicalExaminationType.Image ?? string.Empty
+        //                   }
+        //               })
+        //               .ToListAsync();
+        //           var specIdSet = new HashSet<int>(specIds);
+        //           var allSubSpecs = await _related_SpecRepository.GetAllAsNoTracking()
+        //               .Where(rs => specIdSet.Contains(rs.MainSpecID))
+        //               .Join(_SpecialistRepository.GetAllAsNoTracking(),
+        //                   rs => rs.RelatedSpecID,
+        //                   sp => sp.Id,
+        //                   (rs, sp) => new
+        //                   {
+        //                       MainSpecId = rs.MainSpecID,
+        //                       Sub = new Sub_SpecialistList
+        //                       {
+        //                           Id = rs.RelatedSpecID,
+        //                           Name = lang == "en"
+        //                               ? (sp.Name ?? string.Empty)
+        //                               : (sp.NameAr ?? string.Empty)
+        //                       }
+        //                   })
+        //               .ToListAsync();
+        //           var doctorRatings = await _docRateRepository.GetAllAsNoTracking()
+        //               .Where(r => doctorIdSet.Contains(r.DoctorId))
+        //               .GroupBy(r => r.DoctorId)
+        //               .Select(g => new
+        //               {
+        //                   DoctorId = g.Key,
+        //                   AverageRate = g.Average(x => x.Rate),
+        //                   RateCount = g.Count()
+        //               })
+        //               .ToListAsync();
+        //           var workingDayData = await _doctorWorkingDayRepository.GetAllAsNoTracking()
+        //               .Where(wd => wd.DayId == dayNo && wd.HealthEntityDoctor != null)
+        //               .SelectMany(wd => wd.DoctorWorkingDayTimes
+        //                   .Where(t => !t.Inactive &&
+        //                               (input.FeesFrom == null || t.Fees >= input.FeesFrom) &&
+        //                               (input.FeesTo == null || t.Fees <= input.FeesTo))
+        //                   .Select(t => new
+        //                   {
+        //                       DoctorId = wd.HealthEntityDoctor.DoctorId,
+        //                       ClinicId = wd.HealthEntityDoctor.HealthEntityId,
+        //                       t.Fees
+        //                   }))
+        //               .ToListAsync();
+        //           var doctorClinicDayKeys = result
+        //.Select(r => (DoctorId: r.Id, ClinicId: r.ClinicId))
+        //.ToHashSet();
+        //           var doctorWorkingFees = workingDayData
+        //               .Where(x => doctorClinicDayKeys.Contains((x.DoctorId, x.ClinicId)))
+        //               .GroupBy(x => (x.DoctorId, x.ClinicId))
+        //               .ToDictionary(g => g.Key, g => new
+        //               {
+        //                   MinFee = g.Min(f => f.Fees),
+        //                   MaxFee = g.Max(f => f.Fees)
+        //               });               
+        //           var finalList = result
+        //.Select(item =>
+        //{
+        //    var subSpecialists = allSubSpecs
+        //        .Where(x => x.MainSpecId == item.SpecialistId)
+        //        .Select(x => x.Sub)
+        //        .ToList();
+        //    var doctorRate = doctorRatings
+        //        .FirstOrDefault(x => x.DoctorId == item.Id);
+        //    var clinicFees = workingDayData
+        //        .Where(x => x.ClinicId == item.ClinicId)
+        //        .Select(x => x.Fees)
+        //        .ToList();
+        //    decimal minFee, maxFee;
+        //    if (!clinicFees.Any())
+        //    {
+        //        var defaultFee = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+        //            .Join(
+        //                _doctorWorkingDayRepository.GetAllAsNoTracking(),
+        //                dwt => dwt.DoctorWorkingDayId,
+        //                wd => wd.Id,
+        //                (dwt, wd) => new { dwt, wd }
+        //            )
+        //            .Where(x => x.wd.HealthEntityDoctor != null
+        //                && x.wd.HealthEntityDoctor.DoctorId == item.Id
+        //                && x.wd.HealthEntityDoctor.HealthEntityId == item.ClinicId)
+        //            .Select(x => x.dwt.Fees)
+        //            .FirstOrDefault();
+
+        //        minFee = maxFee = defaultFee;
+        //    }
+        //    else
+        //    {
+        //        minFee = clinicFees.Min();
+        //        maxFee = clinicFees.Max();
+        //    }
+        //    return new DoctorSearchOutputDto
+        //    {
+        //        DoctorId = item.Id,
+        //        GenderID = item.GenderId,
+        //        DoctorName = item.DoctorName?.Replace("*", " ") ?? string.Empty,
+        //        NickName = item.NickName?.Replace("*", " ") ?? string.Empty,
+        //        SpecialityId = item.SpecialistId ?? 0,
+        //        SpecialistName = item.SpecialistName ?? string.Empty,
+        //        SeniortyLevelName = item.SeniortyLevelName ?? string.Empty,
+        //        ClinicId = item.ClinicId,
+        //        Image = item.Image ?? string.Empty,
+        //        FeesFrom = minFee,
+        //        FeesTo = maxFee,
+        //        Rate = doctorRate != null ? Convert.ToDecimal(doctorRate.AverageRate) : 5,
+        //        IsFullyBooked = false,
+        //        MedicalExamationTypes = allMedTypes
+        //        .Where(x => x.DoctorId == item.Id && x.Type != null)
+        //        .Select(x => x.Type)
+        //        .ToList(),
+        //        Sub_SpecialistList = subSpecialists,
+        //        SubSpecialistName = subSpecialists
+        //            .Select(x => x.Name ?? string.Empty)
+        //            .ToList(),
+        //        clinicDto = new GetDoctorClinicDto
+        //        {
+        //            ClinicId = item.ClinicId,
+        //            Name = item.Name ?? string.Empty,
+        //            AreaName = item.AreaName ?? string.Empty,
+        //            Phone = item.Phone?.ToString() ?? string.Empty,
+        //            Address = item.Address ?? string.Empty,
+        //            FixedFee = item.FixedFee,
+        //            CityName = item.CityName ?? string.Empty,
+        //            SubAreaName = item.SubAreaName ?? string.Empty,
+        //            ClinicLatitude = item.ClinicLatitude ?? string.Empty,
+        //            ClinicLongitude = item.ClinicLongitude ?? string.Empty
+        //        }
+        //    };
+        //})
+        //.ToList();
+        //           response.Data = new PagedResultDto<DoctorSearchOutputDto>
+        //           {
+        //               Items = finalList,
+        //               TotalCount = result.Count
+        //           };
+
+        //       }
+        //       catch (Exception ex)
+        //       {
+        //           response.Success = false;
+        //           response.Message = ex.Message + " - " + ex.StackTrace;
+        //       }
+        //       return response;
+        //   }
+
+
+
+        public async Task<IResponse<PagedResultDto<DoctorSearchOutputDto>>> DoctorSearched(DoctorSearchInputDto input, string lang)
+        {
+            var response = new Response<PagedResultDto<DoctorSearchOutputDto>>();
+            if (input.SpecialistId == 0) input.SpecialistId = null;
+            if (input.CityId == 0) input.CityId = null;
+            if (input.AreaId == 0) input.AreaId = null;
+            if (input.GenderId == 0) input.GenderId = null;
+            if (input.SeniortyLevelId == 0) input.SeniortyLevelId = null;
+            if (input.MedicalExaminationTypeId == 0) input.MedicalExaminationTypeId = null;
+
+            try
+            {
+                var cleanedName = NormalizeName(input.DoctorName);
+                var mainSpecialistId = input.SpecialistId ?? 0;
+                List<int> validSpecIds = new List<int>();
+                if (input.SpecialistId.HasValue)
+                {
+                    validSpecIds = _related_SpecRepository.GetAllAsNoTracking()
+                        .Where(rs => rs.MainSpecID == input.SpecialistId.Value || rs.RelatedSpecID == input.SpecialistId.Value)
+                        .Select(rs => rs.RelatedSpecID)
+                        .Distinct()
+                        .ToList();
+                    validSpecIds.Add(input.SpecialistId.Value);
+                }
+                var doctorsQuery = from doc in _doctorRepository.GetAllAsNoTracking()
+                                   where doc.StatusId == 1 &&
+                                         (string.IsNullOrWhiteSpace(input.DoctorName) ||
+                                          doc.FullName.Trim().Replace(" ", "").Contains(cleanedName) ||
+                                          doc.NickNameAr.Trim().Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                              .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي").Replace(" ", "")
+                                              .Contains(cleanedName) ||
+                                          doc.NickName.Trim().Replace(" ", "").Contains(input.DoctorName) ||
+                                          doc.FullNameAr.Trim().Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                              .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي").Replace(" ", "")
+                                              .Contains(cleanedName)) &&
+                                         (!input.SeniortyLevelId.HasValue || doc.SeniorityLevelId == input.SeniortyLevelId) &&
+                                         (!input.GenderId.HasValue || doc.GenderId == input.GenderId) &&
+                                          (input.SpecialistId == null || input.SpecialistId == doc.SpecialistId ||
+                                           (doc.SpecialistId.HasValue && validSpecIds.Contains(doc.SpecialistId.Value))) &&
+                                         (input.SubSpecialistId == null || input.SubSpecialistId.Count == 0 ||
+                                             _doctorSubSpecialistRepository.GetAllAsNoTracking()
+                                                 .Any(s => input.SubSpecialistId.Contains(s.SubSpecialistId) && s.DoctorId == doc.Id)) &&
+                                         (!input.MedicalExaminationTypeId.HasValue ||
+                                             _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+                                              .Any(m => m.DoctorId == doc.Id && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId))
+                                   select new
+                                   {
+                                       doc.Id,
+                                       doc.FullName,
+                                       doc.FullNameAr,
+                                       doc.NickName,
+                                       doc.NickNameAr,
+                                       doc.SeniorityLevelId,
+                                       doc.GenderId,
+                                       doc.StatusId,
+                                       doc.SpecialistId,
+                                       doc.Image,
+                                       SpecialistName = lang == "en" ? doc.Specialist.Name : doc.Specialist.NameAr,
+                                       SeniortyLevelName = lang == "en" ? doc.SeniorityLevel.Name : doc.SeniorityLevel.NameAr,
+                                       SeniorityOrder = doc.SeniorityLevel.SeniorityOrder
+
+                                   };
+
+                if (!doctorsQuery.Any() && !string.IsNullOrWhiteSpace(input.DoctorName))
+                {
+                    var allDoctors = (await _doctorRepository.GetAllAsNoTracking()
+     .Where(d => d.StatusId == 1)
+     .Select(d => new { d.Id, d.FullName, d.NickName, d.NickNameAr, d.FullNameAr })
+     .ToListAsync()).AsEnumerable();
+
+                    var matchedIds = allDoctors
+     .SelectMany(d => new[]
+{
+    new { d.Id, Name = NormalizeName(d.FullName ?? "" )},
+    new { d.Id, Name = NormalizeName(d.NickName ?? "" )},
+    new { d.Id, Name = (d.FullNameAr ?? "").Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                            .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي").Replace(" ", "") },
+    new { d.Id, Name = (d.NickNameAr ?? "").Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                            .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي").Replace(" ", "") }
+}
+)
+     .GroupBy(x => x.Id)
+     .Select(g => new
+     {
+         Id = g.Key,
+         Score = g.Max(x => Fuzz.TokenSetRatio(cleanedName, x.Name))
+     })
+     .Where(x => x.Score >= 60)
+     .OrderByDescending(x => x.Score)
+     .Select(x => x.Id)
+     .ToList();
+
+                    if (matchedIds.Any())
+                    {
+                        doctorsQuery = _doctorRepository.GetAllAsNoTracking()
+                           .Where(d => matchedIds.Contains(d.Id)
+            && (!input.SeniortyLevelId.HasValue || d.SeniorityLevelId == input.SeniortyLevelId)
+            && (!input.GenderId.HasValue || d.GenderId == input.GenderId)
+            && (input.SpecialistId == null || input.SpecialistId == d.SpecialistId
+                || (d.SpecialistId.HasValue && validSpecIds.Contains(d.SpecialistId.Value)))
+            && (input.SubSpecialistId == null || input.SubSpecialistId.Count == 0 ||
+                _doctorSubSpecialistRepository.GetAllAsNoTracking()
+                    .Any(s => input.SubSpecialistId.Contains(s.SubSpecialistId) && s.DoctorId == d.Id))
+            && (!input.MedicalExaminationTypeId.HasValue ||
+                _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+                    .Any(m => m.DoctorId == d.Id && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId))
+)
+                            .Select(doc => new
+                            {
+                                doc.Id,
+                                doc.FullName,
+                                doc.FullNameAr,
+                                doc.NickName,
+                                doc.NickNameAr,
+                                doc.SeniorityLevelId,
+                                doc.GenderId,
+                                doc.StatusId,
+                                doc.SpecialistId,
+                                doc.Image,
+                                SpecialistName = lang == "en" ? doc.Specialist.Name : doc.Specialist.NameAr,
+                                SeniortyLevelName = lang == "en" ? doc.SeniorityLevel.Name : doc.SeniorityLevel.NameAr,
+                                SeniorityOrder = doc.SeniorityLevel.SeniorityOrder
+                            })
+                            ;
+                    }
+                }
+                var topDoctorIds = await doctorsQuery
+                     .Select(d => d.Id)
+                     .Distinct()
+                     .ToListAsync();
+                var relatedSpecs = _related_SpecRepository.GetAllAsNoTracking()
+                    .Where(rs => input.SpecialistId == null || rs.MainSpecID == input.SpecialistId).OrderBy(x => x.Id);
+                var targetDate = input.AvalibleDate?.Date;
+                var dayNo = targetDate.HasValue ? (int)targetDate.Value.DayOfWeek : -1;
+                var vacsDocQuery = _doctorVacationsRepository.GetAllAsNoTracking()
+                    .Where(a => a.FromDate <= targetDate && a.ToDate >= targetDate && a.ClinicID == null)
+                    .Select(v => v.DoctorID);
+                var vacsClinicQuery = _doctorVacationsRepository.GetAllAsNoTracking()
+                    .Where(a => a.FromDate <= targetDate && a.ToDate >= targetDate && a.ClinicID != null)
+                    .Select(v => v.ClinicID);
+                doctorsQuery = doctorsQuery.Where(d => !vacsDocQuery.Contains(d.Id));
+                IQueryable<int> availableDoctorIdsQuery = null;
+                if (targetDate.HasValue)
+                {
+                    availableDoctorIdsQuery = from wd in _doctorWorkingDayRepository.GetAllAsNoTracking()
+                                              join d in _dayRepository.GetAllAsNoTracking() on wd.DayId equals d.Id
+                                              where d.Id == dayNo
+                                                  && wd.HealthEntityDoctor != null
+                                              select wd.HealthEntityDoctor.DoctorId;
+                }
+                var query = from d in doctorsQuery
+                            join h in _healthEntityDoctorRepository.GetAllAsNoTracking() on d.Id equals h.DoctorId
+                            where topDoctorIds.Contains(d.Id)
+                            && h.HealthEntity.IsApproved == true
+                            && (input.CityId == null || h.HealthEntity.CityId == input.CityId)
+                            && (!input.AreaId.HasValue
+                              || h.HealthEntity.AreaId == input.AreaId)
+                            && !_doctorVacationsRepository.GetAllAsNoTracking()
+                                .Any(v => v.ClinicID == h.HealthEntityId
+                                       && v.FromDate <= targetDate
+                                       && v.ToDate >= targetDate)
+                            where !targetDate.HasValue || (availableDoctorIdsQuery != null && availableDoctorIdsQuery.Contains(d.Id))
+                            select new
+                            {
+                                d.Id,
+                                DoctorName = lang == "en" ? d.FullName : d.FullNameAr,
+                                d.GenderId,
+                                d.Image,
+                                d.SpecialistId,
+                                d.SeniorityOrder,
+                                NickName = lang == "en" ? d.NickName ?? string.Empty : d.NickNameAr ?? string.Empty,
+                                SpecialistName = d.SpecialistName,
+                                SeniortyLevelName = d.SeniortyLevelName,
+                                ClinicId = h.HealthEntity.Id,
+                                h.HealthEntity.FixedFee,
+                                Name = lang == "en" ? h.HealthEntity.Name ?? string.Empty : h.HealthEntity.NameAr ?? string.Empty,
+                                Phone = h.HealthEntity.HealthEntityPhones.FirstOrDefault().Phone ?? string.Empty,
+                                Address = h.HealthEntity.Address ?? string.Empty,
+                                AreaId = h.HealthEntity.AreaId,
+                                AreaName = h.HealthEntity.Area != null ? h.HealthEntity.Area.Name : string.Empty,
+                                CityName = h.HealthEntity.City != null ? h.HealthEntity.City.Name : string.Empty,
+                                SubAreaName = h.HealthEntity.SubArea != null ? (lang == "en" ? h.HealthEntity.SubArea.NameEn : h.HealthEntity.SubArea.NameAr) : string.Empty,
+                                ClinicLatitude = h.HealthEntity.Latitude ?? string.Empty,
+                                ClinicLongitude = h.HealthEntity.Longitude ?? string.Empty
+
+                            };
+                if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
+                {
+                    var doctorClinicFees = await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                        .Where(t => !t.Inactive &&
+                                    t.DoctorWorkingDay != null &&
+                                    t.DoctorWorkingDay.HealthEntityDoctor != null)
+                        .GroupBy(t => new
+                        {
+                            t.DoctorWorkingDay.HealthEntityDoctor.DoctorId,
+                            t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId
+                        })
+                        .Select(g => new
+                        {
+                            g.Key.DoctorId,
+                            g.Key.HealthEntityId,
+                            MinFees = g.Min(t => t.Fees),
+                            MaxFees = g.Max(t => t.Fees)
+                        })
+                        .Where(x =>
+                       (input.FeesFrom == null || x.MinFees >= input.FeesFrom.Value) &&
+                       (input.FeesTo == null || x.MaxFees <= input.FeesTo.Value)
+                         )
+                        .ToListAsync();
+
+                    var validPairs = doctorClinicFees
+                        .Select(x => new { x.DoctorId, x.HealthEntityId })
+                        .ToList();
+
+                    var queryResult = await query.ToListAsync();
+
+                    var filteredQuery = from item in queryResult
+                                        join valid in validPairs on new { item.Id, item.ClinicId } equals new { Id = valid.DoctorId, ClinicId = valid.HealthEntityId }
+                                        select item;
+
+                    query = filteredQuery.AsQueryable();
+                }
+                var orderedQuery = input.SpecialistId.HasValue
+                    ? query.OrderByDescending(x => x.SpecialistId == input.SpecialistId).
+                    ThenBy(x => x.SeniorityOrder ?? 999)
+                    : query.OrderBy(x => x.SeniorityOrder ?? 999);
+
+                var result = orderedQuery
+                    .Skip(input.SkipCount)
+                    .Take(input.MaxResultCount)
+                    .AsEnumerable()
+                    .Select(x =>
+                    {
+                        decimal minFees = 0;
+                        decimal maxFees = 0;
+
+                        if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
+                        {
+                            var fees = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                                .Where(t => !t.Inactive &&
+                                           t.DoctorWorkingDay != null &&
+                                           t.DoctorWorkingDay.HealthEntityDoctor != null &&
+                                           t.DoctorWorkingDay.HealthEntityDoctor.DoctorId == x.Id &&
+                                           t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == x.ClinicId)
+                                .Select(t => t.Fees)
+                                .ToList();
+                            if (fees.Any())
+                            {
+                                minFees = fees.Min();
+                                maxFees = fees.Max();
+                            }
+                        }
+                        return new
+                        {
+                            x.Id,
+                            x.ClinicId,
+                            x.DoctorName,
+                            x.GenderId,
+                            x.Image,
+                            x.NickName,
+                            x.SpecialistId,
+                            x.SpecialistName,
+                            x.SeniortyLevelName,
+                            x.Name,
+                            x.FixedFee,
+                            x.Phone,
+                            x.Address,
+                            x.AreaId,
+                            x.AreaName,
+                            x.CityName,
+                            x.SubAreaName,
+                            x.ClinicLatitude,
+                            x.ClinicLongitude,
+                            MinFees = minFees,
+                            MaxFees = maxFees
+                        };
+                    })
+                    .ToList();
+
+                if (input.SpecialistId.HasValue)
+                    result = result.OrderByDescending(x => x.SpecialistId == input.SpecialistId).ToList();
+                else
+                    result = result.OrderBy(x => x.Id).ToList();
+
+
+                var doctorIds = result.Select(x => x.Id).ToList();
+                var specIds = result.Select(x => x.SpecialistId ?? 0).ToList();
+                var doctorIdSet = new HashSet<int>(doctorIds);
+                var allMedTypes = await _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+                    .Where(m => doctorIdSet.Contains(m.DoctorId) && m.MedicalExaminationType != null)
+                    .Select(m => new
+                    {
+                        m.DoctorId,
+                        Type = new MedicalExamationTypeDto
+                        {
+                            Id = m.MedicalExaminationType.Id,
+                            Name = m.MedicalExaminationType.Name ?? string.Empty,
+                            Image = m.MedicalExaminationType.Image ?? string.Empty
+                        }
+                    })
+                    .ToListAsync();
+                var specIdSet = new HashSet<int>(specIds);
+                var allSubSpecs = await _related_SpecRepository.GetAllAsNoTracking()
+                    .Where(rs => specIdSet.Contains(rs.MainSpecID))
+                    .Join(_SpecialistRepository.GetAllAsNoTracking(),
+                        rs => rs.RelatedSpecID,
+                        sp => sp.Id,
+                        (rs, sp) => new
+                        {
+                            MainSpecId = rs.MainSpecID,
+                            Sub = new Sub_SpecialistList
+                            {
+                                Id = rs.RelatedSpecID,
+                                Name = lang == "en"
+                                    ? (sp.Name ?? string.Empty)
+                                    : (sp.NameAr ?? string.Empty)
+                            }
+                        })
+                    .ToListAsync();
+                var doctorRatings = await _docRateRepository.GetAllAsNoTracking()
+                    .Where(r => doctorIdSet.Contains(r.DoctorId))
+                    .GroupBy(r => r.DoctorId)
+                    .Select(g => new
+                    {
+                        DoctorId = g.Key,
+                        AverageRate = g.Average(x => x.Rate),
+                        RateCount = g.Count()
+                    })
+                    .ToListAsync();
+                var workingDayData = await _doctorWorkingDayRepository.GetAllAsNoTracking()
+                    .Where(wd => wd.DayId == dayNo && wd.HealthEntityDoctor != null)
+                    .SelectMany(wd => wd.DoctorWorkingDayTimes
+                        .Where(t => !t.Inactive &&
+                                    (input.FeesFrom == null || t.Fees >= input.FeesFrom) &&
+                                    (input.FeesTo == null || t.Fees <= input.FeesTo))
+                        .Select(t => new
+                        {
+                            DoctorId = wd.HealthEntityDoctor.DoctorId,
+                            ClinicId = wd.HealthEntityDoctor.HealthEntityId,
+                            t.Fees
+                        }))
+                    .ToListAsync();
+                var doctorClinicDayKeys = result
+     .Select(r => (DoctorId: r.Id, ClinicId: r.ClinicId))
+     .ToHashSet();
+                var doctorWorkingFees = workingDayData
+                    .Where(x => doctorClinicDayKeys.Contains((x.DoctorId, x.ClinicId)))
+                    .GroupBy(x => (x.DoctorId, x.ClinicId))
+                    .ToDictionary(g => g.Key, g => new
+                    {
+                        MinFee = g.Min(f => f.Fees),
+                        MaxFee = g.Max(f => f.Fees)
+                    });
+                var finalList = result
+     .Select(item =>
+     {
+         var subSpecialists = allSubSpecs
+             .Where(x => x.MainSpecId == item.SpecialistId)
+             .Select(x => x.Sub)
+             .ToList();
+         var doctorRate = doctorRatings
+             .FirstOrDefault(x => x.DoctorId == item.Id);
+         var clinicFees = workingDayData
+             .Where(x => x.ClinicId == item.ClinicId)
+             .Select(x => x.Fees)
+             .ToList();
+         decimal minFee, maxFee;
+         if (!clinicFees.Any())
+         {
+             var defaultFee = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                 .Join(
+                     _doctorWorkingDayRepository.GetAllAsNoTracking(),
+                     dwt => dwt.DoctorWorkingDayId,
+                     wd => wd.Id,
+                     (dwt, wd) => new { dwt, wd }
+                 )
+                 .Where(x => x.wd.HealthEntityDoctor != null
+                     && x.wd.HealthEntityDoctor.DoctorId == item.Id
+                     && x.wd.HealthEntityDoctor.HealthEntityId == item.ClinicId)
+                 .Select(x => x.dwt.Fees)
+                 .FirstOrDefault();
+
+             minFee = maxFee = defaultFee;
+         }
+         else
+         {
+             minFee = clinicFees.Min();
+             maxFee = clinicFees.Max();
+         }
+         return new DoctorSearchOutputDto
+         {
+             DoctorId = item.Id,
+             GenderID = item.GenderId,
+             DoctorName = item.DoctorName?.Replace("*", " ") ?? string.Empty,
+             NickName = item.NickName?.Replace("*", " ") ?? string.Empty,
+             SpecialityId = item.SpecialistId ?? 0,
+             SpecialistName = item.SpecialistName ?? string.Empty,
+             SeniortyLevelName = item.SeniortyLevelName ?? string.Empty,
+             ClinicId = item.ClinicId,
+             Image = item.Image ?? string.Empty,
+             FeesFrom = minFee,
+             FeesTo = maxFee,
+             Rate = doctorRate != null ? Convert.ToDecimal(doctorRate.AverageRate) : 5,
+             IsFullyBooked = false,
+             MedicalExamationTypes = allMedTypes
+             .Where(x => x.DoctorId == item.Id && x.Type != null)
+             .Select(x => x.Type)
+             .ToList(),
+             Sub_SpecialistList = subSpecialists,
+             SubSpecialistName = subSpecialists
+                 .Select(x => x.Name ?? string.Empty)
+                 .ToList(),
+             clinicDto = new GetDoctorClinicDto
+             {
+                 ClinicId = item.ClinicId,
+                 Name = item.Name ?? string.Empty,
+                 AreaName = item.AreaName ?? string.Empty,
+                 Phone = item.Phone?.ToString() ?? string.Empty,
+                 Address = item.Address ?? string.Empty,
+                 FixedFee = item.FixedFee,
+                 CityName = item.CityName ?? string.Empty,
+                 SubAreaName = item.SubAreaName ?? string.Empty,
+                 ClinicLatitude = item.ClinicLatitude ?? string.Empty,
+                 ClinicLongitude = item.ClinicLongitude ?? string.Empty
+             }
+         };
+     })
+     .ToList();
+                response.Data = new PagedResultDto<DoctorSearchOutputDto>
+                {
+                    Items = finalList,
+                    TotalCount = result.Count
+                };
+
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.Message = ex.Message + " - " + ex.StackTrace;
+            }
+            return response;
+        }
+        private string NormalizeName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return "";
+
+            name = name.Trim();
+
+            if (Regex.IsMatch(name, @"\p{IsArabic}"))
+            {
+               
+                name = name
+                    .Replace("أ", "ا")
+                    .Replace("إ", "ا")
+                    .Replace("آ", "ا")
+                    .Replace("ى", "ي")
+                    .Replace("ة", "ه")
+                    .Replace("ؤ", "و")
+                    .Replace("ئ", "ي");
+
+
+                name = Regex.Replace(name, @"(^ال|\sال)", match =>
+                {
+                    return match.Value.StartsWith(" ") ? " " : "";
+                });
+
+            }
+            else
+            {
+                
+                name = name.ToUpper();
+            }
+
+          
+            name = Regex.Replace(name, @"\s+", "*");
+
+            return name;
+        }
+
+        public async Task<IResponse<PagedResultDto<DoctorSearchOutputDto>>> DoctorSearched3(DoctorSearchInputDto3 doctorSearchInputDto, string lang)
+        {
+            var response = new Response<PagedResultDto<DoctorSearchOutputDto>>();
+            try
+            {
+
+                if (!doctorSearchInputDto.MedicalExaminationTypeId.HasValue)
+                    doctorSearchInputDto.MedicalExaminationTypeId = 1;
+
+                var Search2 = from d in _doctorRepository.Where(doc => doc.StatusId == 1)
+                                  // && spec .Contains(doc.SpecialistId.Value))
+                              join spec in _related_SpecRepository.
+                              Where(a => a.MainSpecID == doctorSearchInputDto.SpecialistId
+                              )
+                              on d.SpecialistId equals spec.RelatedSpecID
+
+
+
+                              join hd in _healthEntityDoctorRepository.GetAll()
+                              on d.Id equals hd.DoctorId
+                              join h in _healthEntityrepository.GetAll().Where(a => a.IsApproved != false)
+
+
+
+                               .Where(a => a.CityId == doctorSearchInputDto.CityId)
+                          //   
+
+
+
+                          on hd.HealthEntityId equals h.Id
+                              //join vac_C in _doctorVacationsRepository.GetAll().Where(v => v.FromDate <= doctorSearchInputDto.AvalibleDate.Value.Date
+                              // && v.ToDate >= doctorSearchInputDto.AvalibleDate.Value.Date
+                              // )on hd.Id equals vac_C.ClinicID into Cvacs
+                              //from vac_C2 in Cvacs.DefaultIfEmpty()
+
+                              join Med in _doctorMedicalExaminationTypeRepository.Where
+                              (t => t.MedicalExaminationTypeId == doctorSearchInputDto.MedicalExaminationTypeId)
+                              on d.Id equals Med.DoctorId
+
+
+                              join area in _related_AreasRepository.Where(a => a.MainAreaID ==
+                              doctorSearchInputDto.AreaId || doctorSearchInputDto.AreaId == null)
+                              on h.AreaId equals area.SubAreaID
+
+                              //orderby ar.SubAreaOrder
+                              select new
+                              {
+                                  d,
+                                  h,
+                                  spec,
+                                  area
+                                  //Med,
+
+
+
+                              };
+
+                Search2 = Search2.Distinct();
+
+
+                int TotalCount = Search2.Count();
+
+                var list = new List<DoctorSearchOutputDto>();
+                // var list2 = new List<DoctorSearchOutputDtoWithRelatedArea>();
+                Search2 = Search2.OrderBy(a => a.spec.OrderId).ThenBy(a => a.area.SubAreaOrder).
+                    ThenByDescending(a => a.d.SeniorityLevelId);
+                Search2 = Search2.Skip(doctorSearchInputDto.SkipCount).Take(doctorSearchInputDto.MaxResultCount);
+                foreach (var item in Search2)
+                {
+
+                    var output = new DoctorSearchOutputDtoWithRelatedArea();
+                    // var filterMax = doctorSearchInputDto.FeesTo == 0 ? 10000 : doctorSearchInputDto.FeesTo;
+                    var clinicDTO = _mapper.Map<GetDoctorClinicDto>(item.h, opts => opts.Items["Lang"] = lang);
+                    output.clinicDto = clinicDTO;
+                    output.GenderID = item.d.GenderId;
+                    output.ClinicId = item.h.Id;
+                    output.DoctorId = item.d.Id;
+
+                    output.DoctorName = lang == "en" ? item.d.FullName.Replace("*", " ") : item.d.FullNameAr.Replace("*", " ");
+                    output.SeniortyLevelName = lang == "en" ? item.d?.SeniorityLevel?.Name : item.d?.SeniorityLevel?.NameAr;
+                    output.SpecialistName = lang == "en" ? item.d?.Specialist?.Name : item.d?.Specialist?.NameAr;
+                    output.Image = item.d.Image;
+                    //if (relatedAreas.Count > 0)
+                    //   output.AreaOrder = relatedAreas.Where(a=>a.SubAreaID== item.h. AreaId.Value).FirstOrDefault().SubAreaOrder;
+
+                    List<MedicalExamationTypeDto> medicalExamationTypeDtos = new List<MedicalExamationTypeDto>();
+                    var meds = _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == item.d.Id).GroupBy(a => new { id = a.MedicalExaminationTypeId, name = lang == "en" ? a.MedicalExaminationType.Name : a.MedicalExaminationType.NameAr, image = a.MedicalExaminationType.Image }).Select(a => new MedicalExamationTypeDto { Id = a.Key.id, Name = a.Key.name, Image = a.Key.image }).ToList();
+                    output.SubSpecialistName =
+                         lang == "en" ?
+                        _doctorSubSpecialistRepository.Where(a => a.DoctorId == item.d.Id).Select(a => a.SubSpecialist.Name).ToList()
+                   :
+                         _doctorSubSpecialistRepository.Where(a => a.DoctorId == item.d.Id).Select(a => a.SubSpecialist.NameAr).ToList();
+
+                    output.MedicalExamationTypes = meds;
+                    try
+                    {
+                        output.FeesFrom = output.FeesTo = _doctorWorkingDayRepository.Where(a => a.HealthEntityDoctor.DoctorId == item.d.Id && a.HealthEntityDoctor.HealthEntityId == item.h.Id).Where(a => a.DoctorWorkingDayTimes.Count > 0).FirstOrDefault().DoctorWorkingDayTimes.FirstOrDefault().Fees;
+                    }
+                    catch (Exception ex)
+                    {
+                        output.FeesFrom = output.FeesTo = 0;
+                    }
+                    var RateList = await _docRateRepository.GetAllAsNoTracking()
+                        .Where(a => a.DoctorId == item.d.Id)
+                        .ToListAsync();
+
+                    if (RateList.Any())
+                    {
+                        var totalRate = RateList.Sum(r => r.Rate);
+                        var totalReviews = RateList.Count;
+                        var averageRate = totalRate / totalReviews;
+                        output.Rate = Math.Round((decimal)averageRate, 1);
+                        output.RateCount = totalReviews;
+                    }
+                    else
+                    {
+                        output.Rate = 5;
+                        output.RateCount = 0;
+                    }
+                    //if (doctorSearchInputDto.AvalibleDate.HasValue)
+                    //{
+                    //if (doctorSearchInputDto.AvalibleDate.Value.Date == DateTime.Now.Date)
+                    //{
+                    //    Schedules = Schedules.Where(a => a.TimeTo > DateTime.Now.TimeOfDay);
+                    //}
+                    //Schedules = Schedules.OrderBy(a => a.TimeFrom);
+                    //if (Schedules.Count() > 0)
+
+                    //{
+
+                    //    int MaxPatients = 0;
+                    //    int RemainPatients = 0;
+                    //    bool IsfullyBooked = true;
+                    //    decimal MaxFees = 0;
+                    //    decimal MinFees = 0;
+                    //    foreach (var sch in Schedules)
+                    //    {
+
+                    //        if (sch.Fees > MaxFees)
+                    //            MaxFees = sch.Fees;
+                    //        if (MinFees == 0)
+                    //            MinFees = sch.Fees;
+                    //        else
+                    //        if (sch.Fees < MinFees)
+                    //            MinFees = sch.Fees;
+                    //        int PeriodMaxPatients = 0;
+                    //        //bool PeriodIsfullyBooked = true;
+                    //        var schDet = _doctorWorkingDayTimeRepository.FindByInclude(a => a.Id == sch.Id, ss => ss.DurationMedicalExamination).FirstOrDefault();
+                    //        //if (output.AvailableFrom == "" || output.AvailableFrom == null)
+                    //        //{
+                    //        //    output.AvailableFrom = doctorSearchInputDto.AvalibleDate.Value.Date.ToString("yyyy-MM-dd") + " " + Schedules.ToList()[0].TimeTo.ToString();
+
+                    //        //}
+                    //        output.FeesFrom = schDet.Fees;
+                    //        output.FeesTo = schDet.Fees;
+                    //        if (sch.MaxNoOfPatients == null || sch.MaxNoOfPatients == 0)
+                    //        {
+                    //            var interval = schDet.DurationMedicalExamination?.Duration;
+                    //            var periodMin = (schDet.TimeTo - schDet.TimeFrom).TotalMinutes;
+                    //            MaxPatients += (int)periodMin / interval ?? (int)periodMin;
+                    //            PeriodMaxPatients = (int)periodMin / interval ?? (int)periodMin;
+                    //        }
+                    //        else
+                    //        {
+                    //            MaxPatients += schDet.MaxNoOfPatients ?? 0;
+                    //            PeriodMaxPatients = schDet.MaxNoOfPatients ?? 0;
+                    //        }
+                    //        //var PeriodBooked = _patientAppointmentRepository.Where(a => a.DoctorWorkingDayTimeId == schDet.Id && a.IsCancel == false && a.AppointmentDate.Date == doctorSearchInputDto.AvalibleDate.Value.Date).Count();
+                    //        //if (PeriodBooked >= PeriodMaxPatients)
+                    //        //{
+                    //        //    PeriodIsfullyBooked = true;
+                    //        //}
+                    //        //else
+                    //        //{
+                    //        //    PeriodIsfullyBooked = false;
+                    //        //    IsfullyBooked = false;
+                    //        //    RemainPatients += (PeriodMaxPatients - PeriodBooked);
+                    //        //}
+                    //    }
+                    //    //  output.IsFullyBooked = IsfullyBooked;
+                    //    //output.RemainBooked = RemainPatients;
+                    //    var RateList = _docRateRepository.GetAll().Where(a => a.DoctorId == item.d.Id).ToList();
+                    //    if (RateList.Count > 0)
+                    //    {
+                    //        output.Rate = Convert.ToDecimal(RateList.Average(a => a.Rate));
+                    //        output.RateCount = RateList.Count;
+                    //    }
+                    //    else
+                    //    {
+                    //        output.Rate = 5;
+                    //        output.RateCount = 0;
+                    //    }
+
+                    //    output.FeesFrom = MinFees;
+                    //    output.FeesTo = MaxFees;
+                    //}
+
+
+                    list.Add(output);
+                    // }
+
+                }
+
+                response.Data = new PagedResultDto<DoctorSearchOutputDto>();
+                response.Data.Items = list;
+                //    response.Data.TotalCount = list.Count();
+
+                response.Data.TotalCount = TotalCount;
+
+            }
+            catch (Exception ex)
+            {
+
+                response.Success = false;
+                response.Message = ex.Message + "-" + ex.StackTrace;
+            }
+
+            return response;
+
+        }
+
+
+
+        public async Task<IResponse<DoctorDetailsDto>> GetDoctorDetails(DoctorDetailInputDto doctorDetailInputDto, string lang)
+        {
+
+            var response = new Response<DoctorDetailsDto>();
+            if (doctorDetailInputDto.SchedualDate != null && doctorDetailInputDto.SchedualDate < DateTime.Now.Date && doctorDetailInputDto.SchedualDate != DateTime.MinValue)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = "Wrong Date";
+                return response;
+            }
+            var outputEntity = await _doctorMedicalExaminationTypeRepository.GetAsync(sa => sa.MedicalExaminationTypeId == doctorDetailInputDto.MedicalExaminationTypeId && sa.DoctorId == doctorDetailInputDto.DoctorId
+            && (sa.Doctor.HealthEntityDoctors.Any(ss => ss.HealthEntityId == doctorDetailInputDto.ClinicId || doctorDetailInputDto.ClinicId == null)));
+            if (outputEntity == null)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = "Schedule does not exist";
+
+            }
+            else
+            {
+                response.Data = _mapper.Map<DoctorDetailsDto>(outputEntity, opts => opts.Items["Lang"] = lang);
+                var outputSchedual = outputEntity.DoctorWorkingDays.FirstOrDefault(sa => sa.Day.Name == doctorDetailInputDto.SchedualDate.DayOfWeek.ToString());
+
+                response.Data.DoctorScheduals = new List<DoctorSchedualDto>();
+                if (outputSchedual != null)
+                {
+
+                    foreach (var item in outputSchedual.DoctorWorkingDayTimes)
+                    {
+
+
+                        DoctorSchedualDto doctorSchedualDto = new DoctorSchedualDto();
+                        doctorSchedualDto.DoctorSchedualSlots = new List<DoctorSchedualSlots>();
+                        doctorSchedualDto.TimeFrom = item.TimeFrom.ToString();
+                        doctorSchedualDto.TimeTo = item.TimeTo.ToString();
+                        doctorSchedualDto.Fees = item.Fees;
+                        doctorSchedualDto.ScheduleId = item.Id;
+                        var diffTime = item.TimeTo - item.TimeFrom;
+                        double Duration = diffTime.TotalMinutes;
+                        if (item.DurationMedicalExamination != null)
+                        {
+                            if (item.DurationMedicalExamination.Duration != 0)
+                                Duration = item.DurationMedicalExamination.Duration;
+                        }
+                        var slotsCount = diffTime.TotalMinutes / Duration;
+                        for (int i = 0; i < slotsCount; i++)
+                        {
+                            DoctorSchedualSlots doctorSchedualSlot = new DoctorSchedualSlots();
+                            var addminutes = TimeSpan.FromMinutes(i * Duration);
+                            var addminutes2 = TimeSpan.FromMinutes((i * Duration) + Duration);
+                            var SlotTime = item.TimeFrom.Add(addminutes);
+                            var SlotTime2 = item.TimeFrom.Add(addminutes2);
+
+                            DateTime combinedF = doctorDetailInputDto.SchedualDate.Date.Add(SlotTime);
+                            DateTime combinedT = doctorDetailInputDto.SchedualDate.Date.Add(SlotTime2);
+                            var Appointments = await _patientAppointmentRepository.GetAsync(sa => sa.AppointmentDate >= combinedF
+                                           && sa.AppointmentDate <= combinedT && sa.DoctorId == doctorDetailInputDto.DoctorId);
+
+                            doctorSchedualSlot.SlotTime = item.TimeFrom.Add(addminutes).ToString();
+                            doctorSchedualSlot.SlotId = i + 1;
+                            if (Appointments == null)
+                                doctorSchedualDto.DoctorSchedualSlots.Add(doctorSchedualSlot);
+                        }
+
+                        response.Data.DoctorScheduals.Add(doctorSchedualDto);
+
+
+                    }
+                }
+            }
+
+
+            return response;
+
+        }
+
+        //public async Task<IResponse<List<DoctorSchedualSlots>>> GetDoctorScheduleSlots(DateTime schedualDay,int doctorId)
+        //{
+
+        //    var response = new Response<List<DoctorSchedualSlots>>();
+        //    var day = schedualDay.DayOfWeek;
+        //    var outputEntity = await _doctorWorkingDayTimeRepository.GetAsync(sa =>  sa.DoctorWorkingDay.Day.Name==day.ToString() && sa.DoctorWorkingDay.DoctorMedicalExaminationType.DoctorId==doctorId);
+        //    List<DoctorSchedualSlots> doctorSchedualSlots = new List<DoctorSchedualSlots>();
+        //    var diffTime = outputEntity.TimeFrom - outputEntity.TimeTo;
+
+
+        //    response.Data = doctorSchedualSlots;
+        //    return response;
+
+        //}
+
+        public async Task<IResponse<GetFilteredFeesDto>> FillterByFees()
+        {
+            var response = new Response<GetFilteredFeesDto>();
+            var filterFees = _doctorWorkingDayTimeRepository.GetAll().GroupBy(o => o.DurationMedicalExaminationId).Select(g => new GetFilteredFeesDto { MaximumFees = g.Max(r => r.Fees), MinimumFees = g.Min(e => e.Fees) }).FirstOrDefault();
+            response.Data = filterFees;
+            return response;
+
+        }
+
+        public Task<IResponse<List<GetDoctorProfiole>>> GetDoctorProfile(int doctorId, int healthEntityId, int medicalExaminationTypeId)
+        {
+            //var response = new Response<List<GetDoctorProfiole>>();
+            //var doctorProfile = _doctorRepository.GetAll().Where(o => o.Id == doctorId).Select(o =>new GetDoctorProfiole {DoctorName=o.FullName,SpecialistName = o.Specialist.Name,SeniorityLevelName=o.SeniorityLevel.Name,DoctorInfo=o.DoctorInfo
+            //,)} )
+            throw new NotImplementedException();
+        }
+    }
+}

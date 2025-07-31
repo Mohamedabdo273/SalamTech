@@ -1,0 +1,49 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup Label="Globals">
+    <SccProjectName>SAK</SccProjectName>
+    <SccProvider>SAK</SccProvider>
+    <SccAuxPath>SAK</SccAuxPath>
+    <SccLocalPath>SAK</SccLocalPath>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Entities\NewFolder\**" />
+    <Compile Remove="FilterBuilder\**" />
+    <EmbeddedResource Remove="Entities\NewFolder\**" />
+    <EmbeddedResource Remove="FilterBuilder\**" />
+    <EntityDeploy Remove="Entities\NewFolder\**" />
+    <EntityDeploy Remove="FilterBuilder\**" />
+    <None Remove="Entities\NewFolder\**" />
+    <None Remove="FilterBuilder\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Entities\Clinic_Package_History .cs" />
+    <Compile Remove="Entities\SalamTechContext.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    
+    <PackageReference Include="EntityFramework.DynamicFilters" Version="3.2.1" />
+    <PackageReference Include="EntityFrameworkCore.Scaffolding.Handlebars" Version="5.0.5-preview1" />
+    <PackageReference Include="FirebaseAdmin" Version="2.3.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="5.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Abstractions" Version="5.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="5.0.12">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Proxies" Version="5.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="5.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="5.0.12">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,127 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 16
+VisualStudioVersion = 16.0.31702.278
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "3 Business", "3 Business", "{9A9B0ABD-D959-4258-82BD-B02601D62F45}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "2 Service", "2 Service", "{D71FDF49-9F12-46FC-A915-42DA21B9622E}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "1 Presentation", "1 Presentation", "{A2A1A37B-AC16-4171-B0A8-CDD2DEB779B2}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "4 Persistence", "4 Persistence", "{C4204CB8-94BF-42F2-84BE-A35D2C0C7716}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "5 Domain", "5 Domain", "{56772B78-3FB7-4FCD-93E6-C8270645ADA1}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SalamTech.DTO", "SalamTech.DTO\SalamTech.DTO.csproj", "{19E5DEFB-B5B4-4D1D-913F-3E8A814795AB}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SalamTech.BLL", "SalamTech.BLL\SalamTech.BLL.csproj", "{EE3A4DE5-B1FF-44BF-919D-97ED9E8F8F98}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SalamTech.Repositroy", "SalamTech.Repositroy\SalamTech.Repositroy.csproj", "{7F314C8B-8A6C-4D3B-9459-354B97DFFDB4}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SalamTech.Core", "SalamTech.Core\SalamTech.Core.csproj", "{692CCF99-34AA-4409-86C5-EF89CC72FD3E}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SalamTech.API", "SalamTech.API\SalamTech.API.csproj", "{E7CBAB83-2263-49E2-99C4-90889EB93934}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Helper", "Helper", "{92D7F0B9-086A-40FC-8E40-0F739943F8AE}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Helper", "Helper\Helper.csproj", "{BF8A85F3-D5D8-4409-AE57-8A1F03C0A990}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SalamTech.Client", "SalamTech.Client\SalamTech.Client.csproj", "{08EC6D24-5BD7-4DD6-A0E7-B18998E23576}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Localization", "Localization\Localization.csproj", "{0B1D3B10-698D-4912-B9AD-37E2378E6428}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{19E5DEFB-B5B4-4D1D-913F-3E8A814795AB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{19E5DEFB-B5B4-4D1D-913F-3E8A814795AB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{19E5DEFB-B5B4-4D1D-913F-3E8A814795AB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{19E5DEFB-B5B4-4D1D-913F-3E8A814795AB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EE3A4DE5-B1FF-44BF-919D-97ED9E8F8F98}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EE3A4DE5-B1FF-44BF-919D-97ED9E8F8F98}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EE3A4DE5-B1FF-44BF-919D-97ED9E8F8F98}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EE3A4DE5-B1FF-44BF-919D-97ED9E8F8F98}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7F314C8B-8A6C-4D3B-9459-354B97DFFDB4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7F314C8B-8A6C-4D3B-9459-354B97DFFDB4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7F314C8B-8A6C-4D3B-9459-354B97DFFDB4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7F314C8B-8A6C-4D3B-9459-354B97DFFDB4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{692CCF99-34AA-4409-86C5-EF89CC72FD3E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{692CCF99-34AA-4409-86C5-EF89CC72FD3E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{692CCF99-34AA-4409-86C5-EF89CC72FD3E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{692CCF99-34AA-4409-86C5-EF89CC72FD3E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E7CBAB83-2263-49E2-99C4-90889EB93934}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E7CBAB83-2263-49E2-99C4-90889EB93934}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E7CBAB83-2263-49E2-99C4-90889EB93934}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E7CBAB83-2263-49E2-99C4-90889EB93934}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BF8A85F3-D5D8-4409-AE57-8A1F03C0A990}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BF8A85F3-D5D8-4409-AE57-8A1F03C0A990}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BF8A85F3-D5D8-4409-AE57-8A1F03C0A990}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BF8A85F3-D5D8-4409-AE57-8A1F03C0A990}.Release|Any CPU.Build.0 = Release|Any CPU
+		{08EC6D24-5BD7-4DD6-A0E7-B18998E23576}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{08EC6D24-5BD7-4DD6-A0E7-B18998E23576}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{08EC6D24-5BD7-4DD6-A0E7-B18998E23576}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{08EC6D24-5BD7-4DD6-A0E7-B18998E23576}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0B1D3B10-698D-4912-B9AD-37E2378E6428}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0B1D3B10-698D-4912-B9AD-37E2378E6428}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0B1D3B10-698D-4912-B9AD-37E2378E6428}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0B1D3B10-698D-4912-B9AD-37E2378E6428}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{19E5DEFB-B5B4-4D1D-913F-3E8A814795AB} = {9A9B0ABD-D959-4258-82BD-B02601D62F45}
+		{EE3A4DE5-B1FF-44BF-919D-97ED9E8F8F98} = {9A9B0ABD-D959-4258-82BD-B02601D62F45}
+		{7F314C8B-8A6C-4D3B-9459-354B97DFFDB4} = {C4204CB8-94BF-42F2-84BE-A35D2C0C7716}
+		{692CCF99-34AA-4409-86C5-EF89CC72FD3E} = {56772B78-3FB7-4FCD-93E6-C8270645ADA1}
+		{E7CBAB83-2263-49E2-99C4-90889EB93934} = {D71FDF49-9F12-46FC-A915-42DA21B9622E}
+		{BF8A85F3-D5D8-4409-AE57-8A1F03C0A990} = {92D7F0B9-086A-40FC-8E40-0F739943F8AE}
+		{08EC6D24-5BD7-4DD6-A0E7-B18998E23576} = {A2A1A37B-AC16-4171-B0A8-CDD2DEB779B2}
+		{0B1D3B10-698D-4912-B9AD-37E2378E6428} = {92D7F0B9-086A-40FC-8E40-0F739943F8AE}
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {D0F5471E-F4F0-4251-8B63-041C5F61726E}
+	EndGlobalSection
+	GlobalSection(TeamFoundationVersionControl) = preSolution
+		SccNumberOfProjects = 9
+		SccEnterpriseProvider = {4CA58AB2-18FA-4F8D-95D4-32DDF27D184C}
+		SccTeamFoundationServer = https://dev.azure.com/korashidev
+		SccLocalPath0 = .
+		SccProjectUniqueName1 = SalamTech.DTO\\SalamTech.DTO.csproj
+		SccProjectTopLevelParentUniqueName1 = SalamTech.sln
+		SccProjectName1 = SalamTech.DTO
+		SccLocalPath1 = SalamTech.DTO
+		SccProjectUniqueName2 = SalamTech.BLL\\SalamTech.BLL.csproj
+		SccProjectTopLevelParentUniqueName2 = SalamTech.sln
+		SccProjectName2 = SalamTech.BLL
+		SccLocalPath2 = SalamTech.BLL
+		SccProjectUniqueName3 = SalamTech.Repositroy\\SalamTech.Repositroy.csproj
+		SccProjectTopLevelParentUniqueName3 = SalamTech.sln
+		SccProjectName3 = SalamTech.Repositroy
+		SccLocalPath3 = SalamTech.Repositroy
+		SccProjectUniqueName4 = SalamTech.Core\\SalamTech.Core.csproj
+		SccProjectTopLevelParentUniqueName4 = SalamTech.sln
+		SccProjectName4 = SalamTech.Core
+		SccLocalPath4 = SalamTech.Core
+		SccProjectUniqueName5 = SalamTech.API\\SalamTech.API.csproj
+		SccProjectTopLevelParentUniqueName5 = SalamTech.sln
+		SccProjectName5 = SalamTech.API
+		SccLocalPath5 = SalamTech.API
+		SccProjectUniqueName6 = Helper\\Helper.csproj
+		SccProjectTopLevelParentUniqueName6 = SalamTech.sln
+		SccProjectName6 = Helper
+		SccLocalPath6 = Helper
+		SccProjectUniqueName7 = SalamTech.Client\\SalamTech.Client.csproj
+		SccProjectTopLevelParentUniqueName7 = SalamTech.sln
+		SccProjectName7 = SalamTech.Client
+		SccLocalPath7 = SalamTech.Client
+		SccProjectUniqueName8 = Localization\\Localization.csproj
+		SccProjectTopLevelParentUniqueName8 = SalamTech.sln
+		SccProjectName8 = Localization
+		SccLocalPath8 = Localization
+	EndGlobalSection
+EndGlobal

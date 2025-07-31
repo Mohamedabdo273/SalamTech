@@ -1,0 +1,250 @@
+using AutoMapper;
+using Helper.Secuirty;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpsPolicy;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
+using SalamTech.API.Mail;
+using SalamTech.API.SMS;
+using SalamTech.BLL;
+using SalamTech.BLL.Mapping;
+using SalamTech.Core.Entities;
+using SalamTech.Core.Infrastructure;
+using SalamTech.Repositroy.Base;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading.Tasks;
+using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.Localization.Routing;
+using CorePush.Google;
+using CorePush.Apple;
+using Localization;
+
+namespace SalamTech.API
+{
+    public class Startup
+    {
+        public Startup(IConfiguration configuration)
+        {
+            Configuration = configuration;
+        }
+
+        public IConfiguration Configuration { get; }
+
+        // This method gets called by the runtime. Use this method to add services to the container.
+        public void ConfigureServices(IServiceCollection services)
+        {
+            services.AddAuthentication(opt =>
+            {
+                opt.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+                opt.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+            })
+                .AddJwtBearer(options =>
+                {  
+                    options.TokenValidationParameters = new TokenValidationParameters
+                    {
+                        ValidateIssuer = true,
+                        ValidateAudience = true,
+                        ValidateLifetime = true,
+                        ValidateIssuerSigningKey = true,
+                        ValidIssuer = Configuration["Jwt:Issuer"],
+                        ValidAudience = Configuration["Jwt:Issuer"],
+                        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Configuration["Jwt:Key"])),
+                        ClockSkew = TimeSpan.Zero
+                    };
+                });
+            services.AddMvc(s => s.EnableEndpointRouting = false).AddJsonOptions(options =>
+            {
+                options.JsonSerializerOptions.PropertyNamingPolicy = null;
+                options.JsonSerializerOptions.DictionaryKeyPolicy = null;
+            }
+                );
+
+            services.AddControllers();
+            services.AddTransient<INotificationService, NotificationService>();
+            services.AddHttpClient<FcmSender>();
+            services.AddHttpClient<ApnSender>();
+
+            // Configure strongly typed settings objects
+            var appSettingsSection = Configuration.GetSection("FcmNotification");
+            services.Configure<FcmNotificationSetting>(appSettingsSection);
+            services.AddHostedService<MyScheduler>();
+
+            //var FawrySettingsSection = Configuration.GetSection("Fawry_Setting");
+            //services.Configure<Fawry_Setting>(FawrySettingsSection);
+
+
+            services.Configure<MailSettings>(Configuration.GetSection("MailSettings"));
+            services.Configure<SMSSettings>(Configuration.GetSection("SMSSettings"));
+            services.Configure<Fawry_SettingP>(Configuration.GetSection("FawryPatientSetting"));
+            services.Configure<Fawry_SettingD>(Configuration.GetSection("FawryDoctorSetting"));
+            services.Configure<Agoura_Setting>(Configuration.GetSection("AgouraSetting"));
+            services.AddTransient<IMailService, MailService>();
+            services.AddTransient<ISMSService, SMSService>();
+            services.AddScoped<ICityBLL, CityBLL>();
+            services.AddScoped<IAreaBLL, AreaBLL>();
+            services.AddScoped<IUserBLL, UserBLL>();
+            services.AddScoped<IDoctorBLL, DoctorBLL>();
+            services.AddScoped<ISpecialistBLL, SpecialistBLL>();
+            services.AddScoped<ISeniorityLevelBLL, SeniorityLevelBLL>();
+            services.AddScoped<IAppointmentBLL, AppointmentBLL>();
+            services.AddScoped<IPasswordHasher, PasswordHasher>();
+            services.AddScoped<ILookUpBLL, LookUpBLL>();
+            services.AddScoped<IUnitOfWork, UnitOfWork>();
+            services.AddScoped<IServicesBLL, ServicesBLL>();
+            services.AddScoped<IPatientBLL, PatientBLL>();
+            services.AddScoped<IDoctorSearchBLL,DoctorSearchBLL>();
+            services.AddScoped<IHealthEntityBLL, HealthEntityBLL>();
+            services.AddScoped<IDoctorRateBLL, DoctorRateBLL>();
+            services.AddScoped<IDoctorDashboardBLL, DoctorDashboardBLL>();
+            services.AddScoped<IValidationBLL, ValidationBLL>();
+            services.AddScoped<IPatientLookUpBLL, PatientLookUpBLL>();
+            services.AddScoped<IChangeLogBLL, ChangeLogBLL>();
+            services.AddScoped<IInsurance_CompaniesBLL, Insurance_CompaniesBLL>();
+            services.AddScoped<IDoctorAccountBLL, DoctorAccountBLL>();
+            services.AddScoped<IOffersBLL, OffersBLL>();
+          
+
+
+
+
+            services.AddScoped<IInsurance_CompaniesBLL, Insurance_CompaniesBLL>();
+            services.AddScoped<ICRMBLL, CRMBLL>();
+            
+
+
+
+            services.AddScoped(provider => new MapperConfiguration(cfg =>
+            {
+
+                cfg.AddProfile(new EntityToDtoMappingProfile());
+                cfg.AddProfile(new DtoToEntityMappingProfile());
+            }).CreateMapper());
+            services.AddScoped<IDbFactory, DbFactory>(s => new DbFactory(new SqlConnection(Configuration.GetConnectionString("Connectionstring"))));
+            services.AddScoped(typeof(IRepository<>), typeof(BaseRepository<>));
+
+
+            services.AddSwaggerGen(setup =>
+            {
+                setup.SwaggerDoc("v1", new OpenApiInfo { Version = "v1", Title = "SalamTech Api", Description = "Api for doctor app" });
+                var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+                var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+                setup.IncludeXmlComments(xmlPath);
+                // Include 'SecurityScheme' to use JWT Authentication
+                var jwtSecurityScheme = new OpenApiSecurityScheme
+                {
+                    Scheme = "bearer",
+                    BearerFormat = "JWT",
+                    Name = "JWT Authentication",
+                    In = ParameterLocation.Header,
+                    Type = SecuritySchemeType.Http,
+                    Description = "Put **_ONLY_** your JWT Bearer token on textbox below!",
+
+                    Reference = new OpenApiReference
+                    {
+                        Id = JwtBearerDefaults.AuthenticationScheme,
+                        Type = ReferenceType.SecurityScheme
+                    }
+                };
+
+                setup.AddSecurityDefinition(jwtSecurityScheme.Reference.Id, jwtSecurityScheme);
+
+                setup.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        { jwtSecurityScheme, Array.Empty<string>() }
+
+    });
+
+            });
+
+
+        }
+
+        // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
+        public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
+        {
+            if (env.IsDevelopment())
+            {
+                app.UseDeveloperExceptionPage();
+            }
+
+            app.UseHttpsRedirection();
+            app.UseStaticFiles();
+            app.UseRouting(); app.UseCors(x => x
+                .SetIsOriginAllowed(origin => true)
+                .AllowAnyMethod()
+                .AllowAnyHeader()
+                .AllowCredentials());
+            app.UseAuthentication();
+            app.UseAuthorization();
+            app.Use(next => context =>
+            {
+                context.Request.EnableBuffering();
+                return next(context);
+            });
+            CultureInfo cultureInfoEn = new CultureInfo("en");
+            CultureInfo cultureInfoAr = new CultureInfo("ar");
+            cultureInfoAr.DateTimeFormat = new DateTimeFormatInfo
+            {
+                ShortDatePattern = "dd/MM/yyyy"
+            };
+            cultureInfoEn.DateTimeFormat = new DateTimeFormatInfo
+            {
+                ShortDatePattern = "dd/MM/yyyy"
+            };
+
+            var requestLocalizationOptions = new RequestLocalizationOptions
+            {
+                DefaultRequestCulture = new RequestCulture("en"),
+                SupportedCultures = new[] { cultureInfoEn, cultureInfoAr },
+                SupportedUICultures = new[] { cultureInfoEn, cultureInfoAr },
+                
+               
+            };
+            var culture = new RouteDataRequestCultureProvider { RouteDataStringKey = "culture" };
+            if (culture.ToString().ToLower().Contains("ar"))
+            {
+                ErrorMessage.Culture = new System.Globalization.CultureInfo("ar-EG");
+                culture.UIRouteDataStringKey = "ar-SA";
+            }
+           else
+            {
+                ErrorMessage.Culture = new System.Globalization.CultureInfo("en-US");
+                culture.UIRouteDataStringKey = "en-US";
+            }
+            requestLocalizationOptions.AddInitialRequestCultureProvider(culture);//new RouteDataRequestCultureProvider { RouteDataStringKey = "culture" });
+
+            app.UseRequestLocalization(requestLocalizationOptions);
+            app.UseEndpoints(endpoints =>
+            {
+                endpoints.MapControllers();
+            });
+
+            app.UseSwagger();
+
+            app.UseSwaggerUI(c =>
+            {
+                c.SwaggerEndpoint("/swagger/v1/swagger.json", "SalamTech API V1");
+            });
+           
+            
+        }
+    }
+}
