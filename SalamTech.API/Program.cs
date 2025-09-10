@@ -1,4 +1,6 @@
+﻿using Helper.Secuirty;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,6 +15,18 @@ namespace SalamTech.API
     {
         public static void Main(string[] args)
         {
+            var hasher = new PasswordHasher();
+            string rawPassword = "123456";
+            string hashedPassword = hasher.HashPassword(rawPassword);
+
+            Console.WriteLine("Hashed Password:");
+            Console.WriteLine(hashedPassword);
+
+            var hasher2 = new PasswordHasher();
+            bool match = hasher2.VerifyHashedPassword("123456", "sha1:64000:18:jtn+i9OhqhGFoBb87ffzYUPne4/3nwFq:K+NQlYoWW3Ja12pO99uzQ6J/");
+
+            Console.WriteLine(match ? "Matched ✅" : "❌ Not matched");
+
             CreateHostBuilder(args).Build().Run();
         }
 

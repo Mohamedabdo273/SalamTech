@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using FuzzySharp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -959,8 +959,8 @@ namespace SalamTech.BLL
                                 Phone = h.HealthEntity.HealthEntityPhones.FirstOrDefault().Phone ?? string.Empty,
                                 Address = h.HealthEntity.Address ?? string.Empty,
                                 AreaId = h.HealthEntity.AreaId,
-                                AreaName = h.HealthEntity.Area != null ? h.HealthEntity.Area.Name : string.Empty,
-                                CityName = h.HealthEntity.City != null ? h.HealthEntity.City.Name : string.Empty,
+                                AreaName = lang == "en" ? h.HealthEntity.Area.Name : h.HealthEntity.Area.NameAr,
+                                CityName = lang == "en" ? h.HealthEntity.City.Name : h.HealthEntity.City.NameAr,
                                 SubAreaName = h.HealthEntity.SubArea != null ? (lang == "en" ? h.HealthEntity.SubArea.NameEn : h.HealthEntity.SubArea.NameAr) : string.Empty,
                                 ClinicLatitude = h.HealthEntity.Latitude ?? string.Empty,
                                 ClinicLongitude = h.HealthEntity.Longitude ?? string.Empty
@@ -1231,7 +1231,7 @@ namespace SalamTech.BLL
 
             if (Regex.IsMatch(name, @"\p{IsArabic}"))
             {
-               
+
                 name = name
                     .Replace("أ", "ا")
                     .Replace("إ", "ا")
@@ -1250,11 +1250,11 @@ namespace SalamTech.BLL
             }
             else
             {
-                
+
                 name = name.ToUpper();
             }
 
-          
+
             name = Regex.Replace(name, @"\s+", "*");
 
             return name;

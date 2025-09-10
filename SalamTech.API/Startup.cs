@@ -17,6 +17,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using SalamTech.API.Mail;
 using SalamTech.API.SMS;
+using SalamTech.API.WhatsApp;
 using SalamTech.BLL;
 using SalamTech.BLL.Mapping;
 using SalamTech.Core.Entities;
@@ -36,6 +37,9 @@ using Microsoft.AspNetCore.Localization.Routing;
 using CorePush.Google;
 using CorePush.Apple;
 using Localization;
+using SalamTech.BLL.Interfaces;
+using SalamTech.API.Configuration;
+using SalamTech.BLL.Services;
 
 namespace SalamTech.API
 {
@@ -57,7 +61,7 @@ namespace SalamTech.API
                 opt.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
             })
                 .AddJwtBearer(options =>
-                {  
+                {
                     options.TokenValidationParameters = new TokenValidationParameters
                     {
                         ValidateIssuer = true,
@@ -78,6 +82,7 @@ namespace SalamTech.API
                 );
 
             services.AddControllers();
+            services.AddHttpClient(); // Add this line for IHttpClientFactory
             services.AddTransient<INotificationService, NotificationService>();
             services.AddHttpClient<FcmSender>();
             services.AddHttpClient<ApnSender>();
@@ -93,6 +98,12 @@ namespace SalamTech.API
 
             services.Configure<MailSettings>(Configuration.GetSection("MailSettings"));
             services.Configure<SMSSettings>(Configuration.GetSection("SMSSettings"));
+            services.Configure<ZohoSettings>(Configuration.GetSection("Zoho"));
+
+            // Register WhatsApp service
+            services.Configure<WhatsApp.WhatsAppSettings>(Configuration.GetSection("WhatsAppSettings"));
+            services.AddScoped<IWhatsAppService, WhatsAppService>();
+
             services.Configure<Fawry_SettingP>(Configuration.GetSection("FawryPatientSetting"));
             services.Configure<Fawry_SettingD>(Configuration.GetSection("FawryDoctorSetting"));
             services.Configure<Agoura_Setting>(Configuration.GetSection("AgouraSetting"));
@@ -110,7 +121,7 @@ namespace SalamTech.API
             services.AddScoped<IUnitOfWork, UnitOfWork>();
             services.AddScoped<IServicesBLL, ServicesBLL>();
             services.AddScoped<IPatientBLL, PatientBLL>();
-            services.AddScoped<IDoctorSearchBLL,DoctorSearchBLL>();
+            services.AddScoped<IDoctorSearchBLL, DoctorSearchBLL>();
             services.AddScoped<IHealthEntityBLL, HealthEntityBLL>();
             services.AddScoped<IDoctorRateBLL, DoctorRateBLL>();
             services.AddScoped<IDoctorDashboardBLL, DoctorDashboardBLL>();
@@ -120,16 +131,10 @@ namespace SalamTech.API
             services.AddScoped<IInsurance_CompaniesBLL, Insurance_CompaniesBLL>();
             services.AddScoped<IDoctorAccountBLL, DoctorAccountBLL>();
             services.AddScoped<IOffersBLL, OffersBLL>();
-          
-
-
-
-
-            services.AddScoped<IInsurance_CompaniesBLL, Insurance_CompaniesBLL>();
-            services.AddScoped<ICRMBLL, CRMBLL>();
             
-
-
+            // Register Zoho CRM service with proper configuration
+            services.Configure<SalamTech.DTO.ZohoCRM.ZohoSettings>(Configuration.GetSection("Zoho"));
+            services.AddScoped<IZohoCrmService, ZohoCrmService>();
 
             services.AddScoped(provider => new MapperConfiguration(cfg =>
             {
@@ -215,8 +220,8 @@ namespace SalamTech.API
                 DefaultRequestCulture = new RequestCulture("en"),
                 SupportedCultures = new[] { cultureInfoEn, cultureInfoAr },
                 SupportedUICultures = new[] { cultureInfoEn, cultureInfoAr },
-                
-               
+
+
             };
             var culture = new RouteDataRequestCultureProvider { RouteDataStringKey = "culture" };
             if (culture.ToString().ToLower().Contains("ar"))
@@ -224,7 +229,7 @@ namespace SalamTech.API
                 ErrorMessage.Culture = new System.Globalization.CultureInfo("ar-EG");
                 culture.UIRouteDataStringKey = "ar-SA";
             }
-           else
+            else
             {
                 ErrorMessage.Culture = new System.Globalization.CultureInfo("en-US");
                 culture.UIRouteDataStringKey = "en-US";
@@ -243,8 +248,8 @@ namespace SalamTech.API
             {
                 c.SwaggerEndpoint("/swagger/v1/swagger.json", "SalamTech API V1");
             });
-           
-            
+
+
         }
     }
 }

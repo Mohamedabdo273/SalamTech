@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.Core.Entities;
 using SalamTech.Core.Infrastructure;
@@ -35,6 +35,7 @@ using SalamTech.DTO.Offers;
 using SalamTech.DTO.Fawry;
 using SalamTech.DTO.Appointment;
 using SalamTech.DTO.V_test;
+using SalamTech.DTO.Blog;
 
 namespace SalamTech.BLL
 {
@@ -42,10 +43,13 @@ namespace SalamTech.BLL
     public class LookUpBLL : ILookUpBLL
     {
         private IRepository<Specialist> _SpecialistRepository;
-        private IRepository<Doctor_Videos> _doctor_Videos;
-
+        private readonly IRepository<Doctor_Videos> _doctor_Videos;
+        private readonly IRepository<V_test> _v_testRepository; 
+        private readonly IRepository<HomeService> _HomeService;
+        private readonly IRepository<PostBlog> _postBlogRepository;
+        private readonly IRepository<PostSection> _postSectionRepository;
+        private readonly IRepository<Blog> _blogRepository;
         private IRepository<Day> _dayRepository;
-        private IRepository<V_test> _v_testRepository;
         private IRepository<SalamtakGate> _salamtakGateRepository;
         private IRepository<HealthEntity> _healthEntityRepository;
         private IRepository<DoctorSubSpecialist> _doctorSubSpecialistRepository;
@@ -75,7 +79,6 @@ namespace SalamTech.BLL
         private readonly Fawry_SettingP _fawry_SettingP;
         private readonly Fawry_SettingD _fawry_SettingD;
         private IRepository<Highlights> _highlightRepository;
-        private IRepository<Blog> _blogRepository;
 
         private IRepository<ContactUs> _contactUsRepository;
         private readonly Agoura_Setting _agoura_Setting;
@@ -107,7 +110,7 @@ namespace SalamTech.BLL
         private IRepository<HealthEntityVideos> _healthEntityVideosRepository;
         private IRepository<QandA_Answers> _qandA_AnswersRepository;
         private IRepository<Doctor_Videos> _doctor_VideosRepository;
-        private IRepository<HomeService> _HomeService;
+       
         IDoctorBLL _doctorBLL;
         public LookUpBLL(IRepository<Day> dayRepository,
             IRepository<Country> countryRepository,
@@ -159,7 +162,9 @@ namespace SalamTech.BLL
          IRepository<QandA_Answers> qandA_AnswersRepository,
          IRepository<Doctor_Videos> doctor_Videos,
          IRepository<V_test> v_testRepository,
-         IRepository<HomeService> homeService
+         IRepository<HomeService> homeService,
+         IRepository<PostBlog> postBlogRepository,
+         IRepository<PostSection> postSectionRepository
          
             )
         {
@@ -221,6 +226,8 @@ namespace SalamTech.BLL
             _doctor_Videos = doctor_Videos;
             _v_testRepository = v_testRepository; 
             _HomeService = homeService;
+            _postBlogRepository = postBlogRepository;
+            _postSectionRepository = postSectionRepository;
         }
         public async Task<IResponse<List<GetDaysDto>>> GetDays(string lang)
         {
@@ -1064,6 +1071,40 @@ namespace SalamTech.BLL
             return response;
         }
 
+        public async Task<IResponse<GetBlogDto>> GetBlogById(int blogId)
+        {
+            var response = new Response<GetBlogDto>();
+            try
+            {
+                var blog = await _blogRepository.GetByIdAsync(blogId);
+                if (blog == null || blog.inactive)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Blog not found";
+                    return response;
+                }
+
+                var blogDto = _mapper.Map<GetBlogDto>(blog);
+                
+                // Get associated links
+                var links = _Blog_LinksRefRepository
+                    .Where(l => l.BlogID == blogId)
+                    .Select(l => l.refLink)
+                    .ToList();
+                
+                blogDto.Links = links;
+                response.Data = blogDto;
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
         public async Task<IResponse<GetBlogDto>> CreateBlog(CreateBlog createBlog, string Image)
         {
             var response = new Response<GetBlogDto>();
@@ -1071,16 +1112,20 @@ namespace SalamTech.BLL
             {
                 var blog = _mapper.Map<Blog>(createBlog);
                 blog.CreatedDate = DateTime.Now;
+                blog.inactive = false;
                 blog.image = Image;
                 var outputEntity = await _blogRepository.AddAsync(blog);
 
                 _unitOfWork.Commit();
-                foreach (var item in createBlog.Links)
+                if(createBlog.Links !=null)
                 {
-                    Blog_Links link = new Blog_Links();
-                    link.BlogID = blog.id;
-                    link.refLink = item;
-                    _Blog_LinksRefRepository.Add(link);
+                    foreach (var item in createBlog.Links)
+                    {
+                        Blog_Links link = new Blog_Links();
+                        link.BlogID = blog.id;
+                        link.refLink = item;
+                        _Blog_LinksRefRepository.Add(link);
+                    }
                 }
                 _unitOfWork.Commit();
                 var data = _mapper.Map<GetBlogDto>(outputEntity.Entity);
@@ -1094,6 +1139,100 @@ namespace SalamTech.BLL
                 response.Message = ErrorMessage.InternalServerError;
             }
 
+            return response;
+        }
+
+        public async Task<IResponse<GetBlogDto>> UpdateBlog(int id,UpdateBlogDto updateBlog, string Image = null)
+        {
+            var response = new Response<GetBlogDto>();
+            try
+            {
+                var existingBlog = await _blogRepository.GetByIdAsync(id);
+                if (existingBlog == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Blog not found";
+                    return response;
+                }
+
+                // Update blog properties
+                existingBlog.id = id;
+                existingBlog.inactive = false;
+                existingBlog.Title = updateBlog.Title;
+                existingBlog.Description = updateBlog.Description;
+                existingBlog.TypeID = updateBlog.TypeID;
+                existingBlog.isVideo = updateBlog.isVideo;
+                
+                if (!string.IsNullOrEmpty(Image))
+                {
+                    existingBlog.image = Image;
+                }
+
+                _blogRepository.Update(existingBlog);
+                _unitOfWork.Commit();
+                // Update links if provided
+                if (updateBlog.Links != null && updateBlog.Links.Any())
+                {
+                    // Remove existing links
+                    var existingLinks = _Blog_LinksRefRepository.Where(l => l.BlogID == id).ToList();
+                    foreach (var link in existingLinks)
+                    {
+                        _Blog_LinksRefRepository.Delete(link);
+                    }
+
+                    // Add new links
+                    foreach (var link in updateBlog.Links)
+                    {
+                        _Blog_LinksRefRepository.Add(new Blog_Links
+                        {
+                            refLink = link
+                        });
+                    }
+                    _unitOfWork.Commit();
+                }
+
+                var updatedBlog = await _blogRepository.GetByIdAsync(id);
+                response.Data = _mapper.Map<GetBlogDto>(updatedBlog);
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<bool>> DeleteBlog(int blogId)
+        {
+            var response = new Response<bool>();
+            try
+            {
+                var existingBlog = await _blogRepository.GetByIdAsync(blogId);
+                if (existingBlog == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Blog not found";
+                    return response;
+                }
+
+                // Soft delete by setting inactive flag
+                _blogRepository.Delete(existingBlog);
+                _unitOfWork.Commit();
+
+                response.Data = true;
+                response.Message = "Blog deleted successfully";
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
             return response;
         }
 
@@ -1487,14 +1626,293 @@ namespace SalamTech.BLL
                         };
                     }
                     break;
-
-                default:
-                    throw new ArgumentException("Invalid table type");
             }
-
             return null;
         }
 
+        #region PostBlog CRUD Operations
+
+        public async Task<IResponse<PostBlogDto>> GetPostBlogById(int postId)
+        {
+            var response = new Response<PostBlogDto>();
+            try
+            {
+                var postBlog = await _postBlogRepository.GetByIdAsync(postId);
+                if (postBlog == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Post blog not found";
+                    return response;
+                }
+
+                var postBlogDto = _mapper.Map<PostBlogDto>(postBlog);
+        
+        // Get associated sections
+        var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postId);
+        postBlogDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
+        
+        response.Data = postBlogDto;
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<List<PostBlogDto>>> GetPostBlogsByBlogId(int blogId)
+        {
+            var response = new Response<List<PostBlogDto>>();
+            try
+            {
+                var postBlogs = await _postBlogRepository.GetManyAsync(p => p.BlogId == blogId);
+                var postBlogDtos = new List<PostBlogDto>();
+
+                await foreach (var postBlog in postBlogs)
+                {
+                    var postBlogDto = _mapper.Map<PostBlogDto>(postBlog);
+                    
+                    // Get associated sections
+                    var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postBlog.Id);
+                    postBlogDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
+                    
+                    postBlogDtos.Add(postBlogDto);
+                }
+
+                response.Data = postBlogDtos;
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<PostBlogDto>> CreatePostBlog(CreatePostBlogDto createPostBlog, string? imagePath = null)
+        {
+            var response = new Response<PostBlogDto>();
+            try
+            {
+                var post = _mapper.Map<PostBlog>(createPostBlog);
+                post.HeroImageUrl = imagePath; // Set the image path
+
+                await _postBlogRepository.AddAsync(post);
+                _unitOfWork.Commit();
+
+                response.Data = _mapper.Map<PostBlogDto>(post);
+                response.Success = true;
+            }
+            catch (Exception ex)
+            {
+                response.Message = ex.Message;
+                response.Success = false;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<PostBlogDto>> UpdatePostBlog(int postId, UpdatePostBlogDto updatePostBlog, string? imagePath = null)
+        {
+            var response = new Response<PostBlogDto>();
+            try
+            {
+                var post = await _postBlogRepository.GetByIdAsync(postId);
+                if (post == null)
+                {
+                    response.Message = "Post not found";
+                    return response;
+                }
+
+                _mapper.Map(updatePostBlog, post);
+
+                // Only update image path if a new one is provided
+                if (imagePath != null)
+                {
+                    post.HeroImageUrl = imagePath;
+                }
+                post.Id = postId;
+                post.BlogId = post.BlogId;
+                _postBlogRepository.Update(post);
+                _unitOfWork.Commit();
+
+                response.Data = _mapper.Map<PostBlogDto>(post);
+                response.Success = true;
+            }
+            catch (Exception ex)
+            {
+                response.Message = ex.Message;
+                response.Success = false;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<bool>> DeletePostBlog(int postId)
+        {
+            var response = new Response<bool>();
+            try
+            {
+                var postBlog = await _postBlogRepository.GetByIdAsync(postId);
+                if (postBlog == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Post blog not found";
+                    return response;
+                }
+
+                // Delete associated sections first
+                var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postId);
+                await foreach (var section in sections)
+                {
+                    _postSectionRepository.Delete(section);
+                }
+
+                // Delete the post
+                _postBlogRepository.Delete(postBlog);
+                _unitOfWork.Commit();
+
+                response.Data = true;
+                response.Message = "Post blog deleted successfully";
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        #endregion
+
+        #region PostSection CRUD Operations
+
+        public async Task<IResponse<PostSectionDto>> GetPostSectionById(int sectionId)
+        {
+            var response = new Response<PostSectionDto>();
+            try
+            {
+                var section = await _postSectionRepository.GetByIdAsync(sectionId);
+                if (section == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Post section not found";
+                    return response;
+                }
+
+                response.Data = _mapper.Map<PostSectionDto>(section);
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<List<PostSectionDto>>> GetPostSectionsByPostId(int postId)
+        {
+            var response = new Response<List<PostSectionDto>>();
+            try
+            {
+                var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postId);
+                response.Data = _mapper.Map<List<PostSectionDto>>(sections);
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<PostSectionDto>> CreatePostSection(CreatePostSectionDto createPostSection, string? imagePath = null)
+        {
+            var response = new Response<PostSectionDto>();
+            try
+            {
+                var section = _mapper.Map<PostSection>(createPostSection);
+                section.ImageUrl = imagePath;
+                
+                await _postSectionRepository.AddAsync(section);
+                _unitOfWork.Commit();
+
+                response.Data = _mapper.Map<PostSectionDto>(section);
+                response.Success = true;
+            }
+            catch (Exception ex)
+            {
+                response.Message = ex.Message;
+                response.Success = false;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<PostSectionDto>> UpdatePostSection(int sectionId, UpdatePostSectionDto updatePostSection, string? imagePath = null)
+        {
+            var response = new Response<PostSectionDto>();
+            try
+            {
+                var section = await _postSectionRepository.GetByIdAsync(sectionId);
+                if (section == null)
+                {
+                    response.Message = "Section not found";
+                    return response;
+                }
+
+                _mapper.Map(updatePostSection, section);
+
+                // Only update image path if a new one is provided
+                if (imagePath != null)
+                {
+                    section.ImageUrl = imagePath;
+                }
+                section.Id = sectionId;
+                _postSectionRepository.Update(section);
+                _unitOfWork.Commit();
+
+                response.Data = _mapper.Map<PostSectionDto>(section);
+                response.Success = true;
+            }
+            catch (Exception ex)
+            {
+                response.Message = ex.Message;
+                response.Success = false;
+            }
+            return response;
+        }
+        public async Task<IResponse<bool>> DeletePostSection(int sectionId)
+        {
+            var response = new Response<bool>();
+            try
+            {
+                var section = await _postSectionRepository.GetByIdAsync(sectionId);
+                if (section == null)
+                {
+                    response.Message = "Section not found";
+                    return response;
+                }
+
+                _postSectionRepository.Delete(section);
+                _unitOfWork.Commit ();
+
+                response.Data = true;
+                response.Success = true;
+            }
+            catch (Exception ex)
+            {
+                response.Message = ex.Message;
+                response.Success = false;
+            }
+            return response;
+        }
         public async Task<IResponse<List<GetHomeServiceDto>>> GetHomeService(string lang)
         {
             var response = new Response<List<GetHomeServiceDto>>();
@@ -1502,5 +1920,7 @@ namespace SalamTech.BLL
             response.Data = _mapper.Map<List<GetHomeServiceDto>>(days, opts => opts.Items["Lang"] = lang);
             return response;
         }
+
+        #endregion
     }
 }

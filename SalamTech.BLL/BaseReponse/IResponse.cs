@@ -1,10 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
 namespace SalamTech.BLL.BaseReponse
 {
-    public interface IResponse<T> where T : class
+    public interface IResponse<T>
     {
         public string Message { get; set; }
 

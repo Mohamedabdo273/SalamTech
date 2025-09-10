@@ -797,7 +797,6 @@ namespace SalamTech.BLL
                         response.Success = false;
                         response.MessageCode = 206;
                         response.Message = "Can not book old Dates";
-
                         return response;
                     }
                     if (patientAppointmentDto.AppointmentDate.Date == DateTime.Now.Date)

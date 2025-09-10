@@ -1,11 +1,11 @@
-﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.Text;
 
 namespace SalamTech.BLL.BaseReponse
 {
-    internal class Response<T> : IResponse<T> where T : class
+    public class Response<T> : IResponse<T>
     {
         public string Message { get; set; } = "Success";
 

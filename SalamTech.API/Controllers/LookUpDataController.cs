@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SalamTech.BLL;
@@ -29,6 +29,10 @@ using System.Linq;
 using SalamTech.DTO.Fawry;
 using SalamTech.DTO.QandA;
 using SalamTech.DTO.V_test;
+using SalamTech.DTO.Blog;
+using Microsoft.AspNetCore.Hosting;
+using System.IO;
+using System.Collections.Generic;
 
 namespace SalamTech.API.Controllers
 {
@@ -39,11 +43,13 @@ namespace SalamTech.API.Controllers
     {
         public readonly ILookUpBLL _lookUpBLL;
         public readonly IDoctorBLL _doctorBLL;
+        private readonly IWebHostEnvironment _env;
 
-        public LookUpController(ILookUpBLL lookUpBLL, IDoctorBLL doctorBLL)
+        public LookUpController(ILookUpBLL lookUpBLL, IDoctorBLL doctorBLL, IWebHostEnvironment env)
         {
             _lookUpBLL = lookUpBLL;
             _doctorBLL = doctorBLL;
+            _env = env;
 
 
 
@@ -1122,118 +1128,9 @@ namespace SalamTech.API.Controllers
         }
 
 
-        [Route("[action]")]
-
-        [HttpGet]
-        public async Task<ActionResult<GetBlogDto>> GetBlogs(SalamtakGateEnum salamtakGateEnum)
-        {
-            var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var response = await _lookUpBLL.GetBlogs(salamtakGateEnum, lang);
-            if (response != null)
-            {
-                if (response.Success)
-                {
-                    return Ok(response);
-                }
-                else
-                {
-                    return BadRequest(response);
-                }
-
-
-            }
-            else
-            {
-                return BadRequest(
-                  new BaseResponse()
-                  {
-
-                      MessageCode = StatusCodes.Status204NoContent,
-                  });
-            }
-
-        }
 
 
 
-
-
-        [Route("[action]")]
-        [HttpPost]
-        public async Task<ActionResult<GetBlogDto>> CreateSalamtakGateBlog([FromForm] CreateBlog createBlog, IFormFile? imageFile)
-        {
-
-            if (imageFile != null)
-            {
-
-                ReSizeImage reSizeImage = new Helper.ReSizeImage();
-                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
-                if (imageValidation == null)
-                {
-                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
-                    //    var folderName = Path.Combine("Images", "Highlights");
-                    var folderName = Path.Combine("wwwroot", "Images\\Highlights");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Highlights/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
-                    {
-                        imageResize.SaveAsJpeg(stream);
-
-                    }
-
-                    var response = await _lookUpBLL.CreateBlog(createBlog, dbPath);
-                    if (response != null)
-                    {
-                        if (response.Success)
-                        {
-                            return Ok(response);
-                        }
-                        else
-                        {
-                            return BadRequest(response);
-                        }
-
-                    }
-                    else
-                    {
-                        return Unauthorized(
-                          new BaseResponse()
-                          {
-
-                              MessageCode = StatusCodes.Status404NotFound,
-                          });
-                    }
-                }
-
-
-                else
-                {
-                    return BadRequest(
-                             new BaseResponse()
-                             {
-                                 Message = imageValidation,
-                                 MessageCode = StatusCodes.Status406NotAcceptable,
-                                 Sucess = false
-                             });
-                }
-
-            }
-            else
-            {
-                return BadRequest(
-                 new BaseResponse()
-                 {
-                     Message = "image required",
-                     MessageCode = StatusCodes.Status406NotAcceptable,
-                     Sucess = false
-                 });
-            }
-
-        }
 
 
 
@@ -1468,14 +1365,742 @@ namespace SalamTech.API.Controllers
             }
 
         }
+        [Route("[action]")]
 
-    }
+        [HttpGet]
+        public async Task<ActionResult<GetBlogDto>> GetBlogs(SalamtakGateEnum salamtakGateEnum)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var response = await _lookUpBLL.GetBlogs(salamtakGateEnum, lang);
+            if (response != null)
+            {
+                if (response.Success)
+                {
+                    return Ok(response);
+                }
+                else
+                {
+                    return BadRequest(response);
+                }
 
 
-    public class fawrypay_request
-    {
-        public string merchantCode { get; set; }
-        public string merchantRefNumber { get; set; }
-        public string signature { get; set; }
+            }
+            else
+            {
+                return BadRequest(
+                  new BaseResponse()
+                  {
+
+                      MessageCode = StatusCodes.Status204NoContent,
+                  });
+            }
+
+        }
+        /// <summary>
+        /// Get blog by ID
+        /// </summary>
+        [HttpGet("blogs/{blogId}")]
+        public async Task<ActionResult<GetBlogDto>> GetBlogById(int blogId)
+        {
+            var response = await _lookUpBLL.GetBlogById(blogId);
+
+            if (response.Success)
+            {
+                if (response.Data != null)
+                    return Ok(response);
+                return NotFound(response);
+            }
+
+            return BadRequest(response);
+        }
+
+
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<ActionResult<GetBlogDto>> CreateSalamtakGateBlog([FromForm] CreateBlog createBlog, IFormFile? imageFile)
+        {
+
+            if (imageFile != null)
+            {
+
+                ReSizeImage reSizeImage = new Helper.ReSizeImage();
+                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
+                if (imageValidation == null)
+                {
+                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
+                    //    var folderName = Path.Combine("Images", "Highlights");
+                    var folderName = Path.Combine("wwwroot", "Images\\Highlights");
+                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
+
+                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
+                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
+                    var fullPath = Path.Combine(pathToSave, fileName);
+                    var dbPath = Path.Combine("/Images/Highlights/", fileName);
+                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    {
+                        imageResize.SaveAsJpeg(stream);
+
+                    }
+
+                    var response = await _lookUpBLL.CreateBlog(createBlog, dbPath);
+                    if (response != null)
+                    {
+                        if (response.Success)
+                        {
+                            return Ok(response);
+                        }
+                        else
+                        {
+                            return BadRequest(response);
+                        }
+
+                    }
+                    else
+                    {
+                        return Unauthorized(
+                          new BaseResponse()
+                          {
+
+                              MessageCode = StatusCodes.Status404NotFound,
+                          });
+                    }
+                }
+
+
+                else
+                {
+                    return BadRequest(
+                             new BaseResponse()
+                             {
+                                 Message = imageValidation,
+                                 MessageCode = StatusCodes.Status406NotAcceptable,
+                                 Sucess = false
+                             });
+                }
+
+            }
+            else
+            {
+                return BadRequest(
+                 new BaseResponse()
+                 {
+                     Message = "image required",
+                     MessageCode = StatusCodes.Status406NotAcceptable,
+                     Sucess = false
+                 });
+            }
+
+        }
+
+
+        /// <summary>
+        /// Update an existing blog
+        /// </summary>
+        [HttpPut("blogs/{id}")]
+        public async Task<ActionResult<GetBlogDto>> UpdateBlog(int id, [FromForm] UpdateBlogDto updateBlog, IFormFile? imageFile)
+        {
+            string imagePath = null;
+
+            // Get the current blog to check for existing image
+            var currentBlogResponse = await _lookUpBLL.GetBlogById(id);
+            if (!currentBlogResponse.Success || currentBlogResponse.Data == null)
+            {
+                return NotFound(new BaseResponse()
+                {
+                    Message = "Blog not found",
+                    MessageCode = StatusCodes.Status404NotFound,
+                    Sucess = false
+                });
+            }
+
+            var currentImagePath = currentBlogResponse.Data.image;
+
+            if (imageFile != null)
+            {
+                ReSizeImage reSizeImage = new ReSizeImage();
+                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
+
+                if (imageValidation != null)
+                {
+                    return BadRequest(new BaseResponse()
+                    {
+                        Message = imageValidation,
+                        MessageCode = StatusCodes.Status406NotAcceptable,
+                        Sucess = false
+                    });
+                }
+
+                try
+                {
+                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
+                    var folderName = Path.Combine("wwwroot", "Images", "Highlights");
+                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
+
+                    if (!Directory.Exists(pathToSave))
+                        Directory.CreateDirectory(pathToSave);
+
+                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
+                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
+                    var fullPath = Path.Combine(pathToSave, fileName);
+                    imagePath = Path.Combine("/Images/Highlights/", fileName).Replace("\\", "/");
+
+                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    {
+                        await imageResize.SaveAsJpegAsync(stream);
+                    }
+
+                    // Delete the old image if it exists
+                    if (!string.IsNullOrEmpty(currentImagePath))
+                    {
+                        var oldImageFullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", currentImagePath.TrimStart('/'));
+                        if (System.IO.File.Exists(oldImageFullPath))
+                        {
+                            try
+                            {
+                                System.IO.File.Delete(oldImageFullPath);
+                            }
+                            catch (Exception ex)
+                            {
+                                // Log the error but don't fail the operation
+                                Console.WriteLine($"Error deleting old image: {ex.Message}");
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
+                    {
+                        Message = "Error processing image: " + ex.Message,
+                        MessageCode = StatusCodes.Status500InternalServerError,
+                        Sucess = false
+                    });
+                }
+            }
+
+            var response = await _lookUpBLL.UpdateBlog(id, updateBlog, imagePath);
+
+            if (response.Success)
+                return Ok(response);
+
+            return BadRequest(response);
+        }
+
+        /// <summary>
+        /// Delete a blog
+        /// </summary>
+        [HttpDelete("blogs/{blogId}")]
+        public async Task<IActionResult> DeleteBlog(int blogId)
+        {
+            // Get the blog first to get the image path
+            var blogResponse = await _lookUpBLL.GetBlogById(blogId);
+            if (!blogResponse.Success || blogResponse.Data == null)
+            {
+                return NotFound(new BaseResponse()
+                {
+                    Message = "Blog not found",
+                    MessageCode = StatusCodes.Status404NotFound,
+                    Sucess = false
+                });
+            }
+
+            var imagePath = blogResponse.Data.image;
+
+            // Delete the blog
+            var response = await _lookUpBLL.DeleteBlog(blogId);
+
+            if (response.Success)
+            {
+                // If blog was deleted successfully, delete the associated image
+                if (!string.IsNullOrEmpty(imagePath))
+                {
+                    var fullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", imagePath.TrimStart('/'));
+                    if (System.IO.File.Exists(fullPath))
+                    {
+                        try
+                        {
+                            System.IO.File.Delete(fullPath);
+                        }
+                        catch (Exception ex)
+                        {
+                            // Log the error but don't fail the operation
+                            Console.WriteLine($"Error deleting blog image: {ex.Message}");
+                        }
+                    }
+                }
+                return NoContent();
+            }
+
+            return BadRequest(response);
+        }
+
+        /// <summary>
+        /// Get post by ID
+        /// </summary>
+        [HttpGet("posts/{postId}")]
+        public async Task<ActionResult<PostBlogDto>> GetPostBlogById(int postId)
+        {
+            var response = await _lookUpBLL.GetPostBlogById(postId);
+
+            if (response.Success)
+            {
+                if (response.Data != null)
+                    return Ok(response);
+                return NotFound(response);
+            }
+
+            return BadRequest(response);
+        }
+
+        /// <summary>
+        /// Get all posts for a blog
+        /// </summary>
+        [HttpGet("blogs/{blogId}/posts")]
+        public async Task<ActionResult<List<PostBlogDto>>> GetPostBlogsByBlogId(int blogId)
+        {
+            var response = await _lookUpBLL.GetPostBlogsByBlogId(blogId);
+
+            if (response.Success)
+                return Ok(response);
+
+            return BadRequest(response);
+        }
+
+        /// <summary>
+        /// Create a new post
+        /// </summary>
+        [HttpPost("posts")]
+        public async Task<ActionResult<PostBlogDto>> CreatePostBlog([FromForm] CreatePostBlogDto createPostBlog, IFormFile? imageFile)
+        {
+            string imagePath = null;
+
+            if (imageFile != null)
+            {
+                ReSizeImage reSizeImage = new ReSizeImage();
+                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
+
+                if (imageValidation != null)
+                {
+                    return BadRequest(new BaseResponse()
+                    {
+                        Message = imageValidation,
+                        MessageCode = StatusCodes.Status406NotAcceptable,
+                        Sucess = false
+                    });
+                }
+
+                try
+                {
+                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
+                    var folderName = Path.Combine("wwwroot", "Images", "PostImages");
+                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
+
+                    if (!Directory.Exists(pathToSave))
+                        Directory.CreateDirectory(pathToSave);
+
+                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
+                    fileName = $"post_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
+                    var fullPath = Path.Combine(pathToSave, fileName);
+                    imagePath = Path.Combine("/Images/PostImages/", fileName).Replace("\\", "/");
+
+                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    {
+                        await imageResize.SaveAsJpegAsync(stream);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
+                    {
+                        Message = "Error processing image: " + ex.Message,
+                        MessageCode = StatusCodes.Status500InternalServerError,
+                        Sucess = false
+                    });
+                }
+            }
+
+            var response = await _lookUpBLL.CreatePostBlog(createPostBlog, imagePath);
+
+            if (response.Success)
+                return CreatedAtAction(
+                    actionName: nameof(GetPostBlogById), 
+                    controllerName: "LookUp",
+                    routeValues: new { 
+                        culture = Request.RouteValues["culture"],
+                        postId = response.Data.Id 
+                    }, 
+                    value: response);
+
+            return BadRequest(response);
+        }
+
+        [HttpPut("posts/{postId}")]
+        public async Task<ActionResult<PostBlogDto>> UpdatePostBlog(int postId, [FromForm] UpdatePostBlogDto updatePostBlog, IFormFile? imageFile)
+        {
+            if (postId != postId)
+                return BadRequest("Post ID mismatch");
+
+            string imagePath = null;
+            string oldImagePath = null;
+
+            // Get current post to check for existing image
+            var currentPostResponse = await _lookUpBLL.GetPostBlogById(postId);
+            if (currentPostResponse.Success && currentPostResponse.Data != null)
+            {
+                oldImagePath = currentPostResponse.Data.HeroImageUrl;
+            }
+
+            if (imageFile != null)
+            {
+                ReSizeImage reSizeImage = new ReSizeImage();
+                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
+
+                if (imageValidation != null)
+                {
+                    return BadRequest(new BaseResponse()
+                    {
+                        Message = imageValidation,
+                        MessageCode = StatusCodes.Status406NotAcceptable,
+                        Sucess = false
+                    });
+                }
+
+                try
+                {
+                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
+                    var folderName = Path.Combine("wwwroot", "Images", "PostImages");
+                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
+
+                    if (!Directory.Exists(pathToSave))
+                        Directory.CreateDirectory(pathToSave);
+
+                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
+                    fileName = $"post_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
+                    var fullPath = Path.Combine(pathToSave, fileName);
+                    imagePath = Path.Combine("/Images/PostImages/", fileName).Replace("\\", "/");
+
+                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    {
+                        await imageResize.SaveAsJpegAsync(stream);
+                    }
+
+                    // Delete old image if it exists
+                    if (!string.IsNullOrEmpty(oldImagePath))
+                    {
+                        var oldImageFullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", oldImagePath.TrimStart('/'));
+                        if (System.IO.File.Exists(oldImageFullPath))
+                        {
+                            try
+                            {
+                                System.IO.File.Delete(oldImageFullPath);
+                            }
+                            catch (Exception ex)
+                            {
+                                Console.WriteLine($"Error deleting old post image: {ex.Message}");
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
+                    {
+                        Message = "Error processing image: " + ex.Message,
+                        MessageCode = StatusCodes.Status500InternalServerError,
+                        Sucess = false
+                    });
+                }
+            }
+
+            var response = await _lookUpBLL.UpdatePostBlog(postId, updatePostBlog, imagePath);
+
+            if (response.Success)
+                return Ok(response);
+
+            return BadRequest(response);
+        }
+
+        [HttpDelete("posts/{postId}")]
+        public async Task<IActionResult> DeletePostBlog(int postId)
+        {
+            // Get the post first to get the image path
+            var postResponse = await _lookUpBLL.GetPostBlogById(postId);
+            if (!postResponse.Success || postResponse.Data == null)
+            {
+                return NotFound(new BaseResponse()
+                {
+                    Message = "Post not found",
+                    MessageCode = StatusCodes.Status404NotFound,
+                    Sucess = false
+                });
+            }
+
+            var imagePath = postResponse.Data.HeroImageUrl;
+
+            // Delete the post
+            var response = await _lookUpBLL.DeletePostBlog(postId);
+
+            if (response.Success)
+            {
+                // If post was deleted successfully, delete the associated image
+                if (!string.IsNullOrEmpty(imagePath))
+                {
+                    var fullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", imagePath.TrimStart('/'));
+                    if (System.IO.File.Exists(fullPath))
+                    {
+                        try
+                        {
+                            System.IO.File.Delete(fullPath);
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"Error deleting post image: {ex.Message}");
+                        }
+                    }
+                }
+                return NoContent();
+            }
+
+            return BadRequest(response);
+        }
+
+
+        /// <summary>
+        /// Get section by ID
+        /// </summary>
+        [HttpGet("sections/{sectionId}")]
+        public async Task<ActionResult<PostSectionDto>> GetPostSectionById(int sectionId)
+        {
+            var response = await _lookUpBLL.GetPostSectionById(sectionId);
+
+            if (response.Success)
+            {
+                if (response.Data != null)
+                    return Ok(response);
+                return NotFound(response);
+            }
+
+            return BadRequest(response);
+        }
+
+        /// <summary>
+        /// Get all sections for a post
+        /// </summary>
+        [HttpGet("posts/{postId}/sections")]
+        public async Task<ActionResult<List<PostSectionDto>>> GetPostSectionsByPostId(int postId)
+        {
+            var response = await _lookUpBLL.GetPostSectionsByPostId(postId);
+
+            if (response.Success)
+                return Ok(response);
+
+            return BadRequest(response);
+        }
+
+        /// <summary>
+        /// Create a new section
+        /// </summary>
+        [HttpPost("sections")]
+        public async Task<ActionResult<PostSectionDto>> CreatePostSection(
+       [FromForm] CreatePostSectionDto createPostSection,
+       IFormFile? imageFile)
+        {
+            string? imagePath = null;
+
+            if (imageFile != null)
+            {
+                var reSizeImage = new ReSizeImage();
+                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
+
+                if (imageValidation != null)
+                {
+                    return BadRequest(new BaseResponse()
+                    {
+                        Message = imageValidation,
+                        MessageCode = StatusCodes.Status406NotAcceptable,
+                        Sucess = false
+                    });
+                }
+
+                try
+                {
+                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
+                    var folderName = Path.Combine("wwwroot", "Images", "PostSections");
+                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
+
+                    if (!Directory.Exists(pathToSave))
+                        Directory.CreateDirectory(pathToSave);
+
+                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
+                    fileName = $"section_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
+                    var fullPath = Path.Combine(pathToSave, fileName);
+                    imagePath = Path.Combine("/Images/PostSections/", fileName).Replace("\\", "/");
+
+                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    {
+                        await imageResize.SaveAsJpegAsync(stream);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
+                    {
+                        Message = "Error processing image: " + ex.Message,
+                        MessageCode = StatusCodes.Status500InternalServerError,
+                        Sucess = false
+                    });
+                }
+            }
+
+            var response = await _lookUpBLL.CreatePostSection(createPostSection, imagePath);
+
+            if (response.Success)
+                return CreatedAtAction(nameof(GetPostSectionById), new { sectionId = response.Data.Id }, response);
+
+            return BadRequest(response);
+        }
+
+        [HttpPut("sections/{sectionId}")]
+        public async Task<ActionResult<PostSectionDto>> UpdatePostSection(
+            int sectionId,
+            [FromForm] UpdatePostSectionDto updatePostSection,
+            IFormFile? imageFile)
+        {
+            if (sectionId != sectionId)
+                return BadRequest("Section ID mismatch");
+
+            string? imagePath = null;
+            string? oldImagePath = null;
+
+            // Get current section to check for existing image
+            var currentSectionResponse = await _lookUpBLL.GetPostSectionById(sectionId);
+            if (currentSectionResponse.Success && currentSectionResponse.Data != null)
+            {
+                oldImagePath = currentSectionResponse.Data.ImageUrl;
+            }
+
+            if (imageFile != null)
+            {
+                var reSizeImage = new ReSizeImage();
+                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
+
+                if (imageValidation != null)
+                {
+                    return BadRequest(new BaseResponse()
+                    {
+                        Message = imageValidation,
+                        MessageCode = StatusCodes.Status406NotAcceptable,
+                        Sucess = false
+                    });
+                }
+
+                try
+                {
+                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
+                    var folderName = Path.Combine("wwwroot", "Images", "PostSections");
+                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
+
+                    if (!Directory.Exists(pathToSave))
+                        Directory.CreateDirectory(pathToSave);
+
+                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
+                    fileName = $"section_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
+                    var fullPath = Path.Combine(pathToSave, fileName);
+                    imagePath = Path.Combine("/Images/PostSections/", fileName).Replace("\\", "/");
+
+                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    {
+                        await imageResize.SaveAsJpegAsync(stream);
+                    }
+
+                    // Delete old image if it exists
+                    if (!string.IsNullOrEmpty(oldImagePath))
+                    {
+                        var oldImageFullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", oldImagePath.TrimStart('/'));
+                        if (System.IO.File.Exists(oldImageFullPath))
+                        {
+                            try
+                            {
+                                System.IO.File.Delete(oldImageFullPath);
+                            }
+                            catch (Exception ex)
+                            {
+                                Console.WriteLine($"Error deleting old section image: {ex.Message}");
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
+                    {
+                        Message = "Error processing image: " + ex.Message,
+                        MessageCode = StatusCodes.Status500InternalServerError,
+                        Sucess = false
+                    });
+                }
+            }
+
+            var response = await _lookUpBLL.UpdatePostSection(sectionId, updatePostSection, imagePath);
+
+            if (response.Success)
+                return Ok(response);
+
+            return BadRequest(response);
+        }
+
+        [HttpDelete("sections/{sectionId}")]
+        public async Task<IActionResult> DeletePostSection(int sectionId)
+        {
+            // Get the section first to get the image path
+            var sectionResponse = await _lookUpBLL.GetPostSectionById(sectionId);
+            if (!sectionResponse.Success || sectionResponse.Data == null)
+            {
+                return NotFound(new BaseResponse()
+                {
+                    Message = "Section not found",
+                    MessageCode = StatusCodes.Status404NotFound,
+                    Sucess = false
+                });
+            }
+
+            var imagePath = sectionResponse.Data.ImageUrl;
+
+            // Delete the section
+            var response = await _lookUpBLL.DeletePostSection(sectionId);
+
+            if (response.Success)
+            {
+                // If section was deleted successfully, delete the associated image
+                if (!string.IsNullOrEmpty(imagePath))
+                {
+                    var fullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", imagePath.TrimStart('/'));
+                    if (System.IO.File.Exists(fullPath))
+                    {
+                        try
+                        {
+                            System.IO.File.Delete(fullPath);
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"Error deleting section image: {ex.Message}");
+                        }
+                    }
+                }
+                return NoContent();
+            }
+
+            return BadRequest(response);
+        }
+
+
+
+
+        public class fawrypay_request
+        {
+            public string merchantCode { get; set; }
+            public string merchantRefNumber { get; set; }
+            public string signature { get; set; }
+        }
     }
 }

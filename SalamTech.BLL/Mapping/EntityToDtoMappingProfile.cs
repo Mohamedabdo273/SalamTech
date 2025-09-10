@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using SalamTech.Core.Entities;
 using SalamTech.DTO;
 using SalamTech.DTO.Appointment;
@@ -35,6 +35,7 @@ using SalamTech.DTO.CRM;
 using SalamTech.DTO.SubArea;
 using SalamTech.DTO.Features;
 using SalamTech.DTO.V_test;
+using SalamTech.DTO.Blog;
 
 namespace SalamTech.BLL.Mapping
 {
@@ -3125,19 +3126,12 @@ namespace SalamTech.BLL.Mapping
 
 
             ;
+
+
+            // Blog and Post mappings
+            CreateMap<PostBlog, PostBlogDto>();
         }
-
-
-
-
-
-
-
     }
 }
-
-
-
-
 
 

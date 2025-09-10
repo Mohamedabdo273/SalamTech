@@ -47,12 +47,9 @@ namespace SalamTech.DTO
     {
         public string Title { get; set; }
         public string Description { get; set; }
-        //public string image { get; set; }
-        public bool inactive { get; set; }
-        //public DateTime? CreatedDate { get; set; }
         public bool isVideo { get; set; }
         public int TypeID { get; set; }
-        public List<string> Links { get; set; }
+        public List<string>? Links { get; set; }
 
     }
 

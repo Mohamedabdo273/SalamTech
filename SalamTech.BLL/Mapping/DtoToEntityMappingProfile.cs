@@ -1,8 +1,9 @@
-﻿using AutoMapper;
+using AutoMapper;
 using SalamTech.Core.Entities;
 
 using SalamTech.DTO;
 using SalamTech.DTO.Appointment;
+using SalamTech.DTO.Blog;
 using SalamTech.DTO.CRM;
 using SalamTech.DTO.DoctorRate;
 using SalamTech.DTO.DoctorVacations;
@@ -193,6 +194,11 @@ namespace SalamTech.BLL.Mapping
             CreateMap<CreateActivitiesDTO, CRM_Activities>();
             CreateMap<CreateTicketsDTO, CRM_Tickets>();
             CreateMap<HealthEntityVideoDto, HealthEntityVideos>();
+
+            // Blog and Post mappings
+            CreateMap<CreatePostBlogDto, PostBlog>()
+                .ForMember(dest => dest.BlogId, opt => opt.MapFrom(src => src.BlogId)); // Map BlogId
+            CreateMap<UpdatePostBlogDto, PostBlog>();
             
         }
     }

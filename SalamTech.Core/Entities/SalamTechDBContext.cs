@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -71,10 +71,12 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<Status> Statuses { get; set; }
         public virtual DbSet<User> Users { get; set; }
         public virtual DbSet<UserType> UserTypes { get; set; }
+        public virtual DbSet<PostBlog> PostBlogs { get; set; }
+        public virtual DbSet<PostSection> PostSections { get; set; }
         public DbSet<PatientSymptomDetails> PatientSymptomDetails { get; set; }
         public DbSet<PatientSymptoms> PatientSymptoms { get; set; }
         public DbSet<Symptoms> Symptoms { get; set; }
-
+       
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
             if (!optionsBuilder.IsConfigured)
@@ -108,6 +110,12 @@ namespace SalamTech.Core.Entities
                     .OnDelete(DeleteBehavior.ClientSetNull)
                     .HasConstraintName("FK_Area_City");
             });
+
+     
+
+       
+
+
             modelBuilder.Entity<PatientSymptoms>(entity =>
             {
                 entity.ToTable("PatientSymptoms");

@@ -1,4 +1,4 @@
-﻿using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.BaseReponse;
 using SalamTech.DTO;
 using SalamTech.DTO.Day;
 using SalamTech.DTO.DurationMedicalExamination;
@@ -21,6 +21,7 @@ using SalamTech.DTO.SalamtakGate;
 using SalamTech.DTO.Offers;
 using SalamTech.DTO.Fawry;
 using SalamTech.DTO.V_test;
+using SalamTech.DTO.Blog;
 
 namespace SalamTech.BLL
 {
@@ -57,6 +58,23 @@ namespace SalamTech.BLL
         Task<IResponse<ContactUsDto>> CreateContact(CreateContactDto createContactDto);
         Task<IResponse<List<GetBlogDto>>> GetBlogs(SalamtakGateEnum salamtakGateEnum, string lang);
         Task<IResponse<GetBlogDto>> CreateBlog(CreateBlog createBlog, string Image);
+        Task<IResponse<GetBlogDto>> UpdateBlog(int id,UpdateBlogDto updateBlog, string Image = null);
+        Task<IResponse<bool>> DeleteBlog(int blogId);
+        Task<IResponse<GetBlogDto>> GetBlogById(int blogId);
+
+        // PostBlog CRUD Operations
+        Task<IResponse<PostBlogDto>> GetPostBlogById(int postId);
+        Task<IResponse<List<PostBlogDto>>> GetPostBlogsByBlogId(int blogId);
+        Task<IResponse<PostBlogDto>> CreatePostBlog(CreatePostBlogDto createPostBlog, string? imagePath = null);
+        Task<IResponse<PostBlogDto>> UpdatePostBlog(int postId, UpdatePostBlogDto updatePostBlog, string? imagePath = null);
+        Task<IResponse<bool>> DeletePostBlog(int postId);
+
+        // PostSection CRUD Operations
+        Task<IResponse<PostSectionDto>> GetPostSectionById(int sectionId);
+        Task<IResponse<List<PostSectionDto>>> GetPostSectionsByPostId(int postId);
+        Task<IResponse<PostSectionDto>> CreatePostSection(CreatePostSectionDto createPostSection, string? imagePath = null);
+        Task<IResponse<PostSectionDto>> UpdatePostSection(int sectionId, UpdatePostSectionDto updatePostSection, string? imagePath = null);
+        Task<IResponse<bool>> DeletePostSection(int sectionId);
 
         Task<IResponse<string>> GetAgoraAppID();
         Task<IResponse<GetQandADto>> CreateQandA(CreateQandADto createQandADto,int userId);

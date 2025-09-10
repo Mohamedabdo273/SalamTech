@@ -1,4 +1,4 @@
-﻿
+
 using Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using SalamTech.API.Mail;
 using SalamTech.API.SMS;
+using SalamTech.API.WhatsApp;
 using SalamTech.BLL;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.DTO;
@@ -25,6 +26,8 @@ using System.Net.Http.Headers;
 using Newtonsoft.Json;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.Logging;
+using SalamTech.DTO.WhatsAppRequest;
 namespace SalamTech.API.Controllers
 {
 
@@ -32,16 +35,27 @@ namespace SalamTech.API.Controllers
     [ApiController]
     public class UserController : BaseController
     {
-        public readonly IUserBLL _userBLL;
-        public readonly IConfiguration _config;
+        private readonly IUserBLL _userBLL;
+        private readonly IConfiguration _config;
         private readonly IMailService _mailService;
         private readonly ISMSService _sMSService;
-        public UserController(IUserBLL userBLL, IConfiguration config, IMailService mailService, ISMSService sMSService)
+        private readonly IWhatsAppService _whatsAppService;
+        private readonly ILogger<UserController> _logger;
+        
+        public UserController(
+            IUserBLL userBLL, 
+            IConfiguration config, 
+            IMailService mailService, 
+            ISMSService sMSService,
+            IWhatsAppService whatsAppService,
+            ILogger<UserController> logger)
         {
             _userBLL = userBLL;
             _config = config;
             _mailService = mailService;
             _sMSService = sMSService;
+            _whatsAppService = whatsAppService;
+            _logger = logger;
         }
         /// <summary>
         /// To create new doctor user set UserTypeId=2;To create patient set UserTypeId=3;To create CS user set UserTypeId=1
@@ -203,25 +217,20 @@ namespace SalamTech.API.Controllers
         [HttpPost]
         public async Task<ActionResult<VerificationCodeDto>> SendOTP([FromBody] ResendCodeDTO userDto)
         {
-
-
             var response = await _userBLL.CheckExist(userDto);
             if (response.Success)
             {
-
-
                 return Ok(response);
-
-
             }
             else
             {
-
                 var responseCode = await _userBLL.SendVerification();
-                var sms = new SMSRequestDto();
-
-                sms.mobiles = userDto.Phone;
-                sms.message = ErrorMessage.VerificationMessage + " " + responseCode.Data.Code;
+                var sms = new SMSRequestDto
+                {
+                    mobiles = userDto.Phone,
+                    message = ErrorMessage.VerificationMessage + " " + responseCode.Data.Code
+                };
+                
                 var result = await _sMSService.SendSMSAsync(sms);
                 if (result)
                 {
@@ -229,12 +238,65 @@ namespace SalamTech.API.Controllers
                 }
                 else
                 {
-                    return BadRequest();
+                    return BadRequest("Failed to send OTP via SMS");
                 }
             }
+        }
 
+        /// <summary>
+        /// Sends a one-time password (OTP) to the specified phone number via WhatsApp
+        /// </summary>
+        /// <param name="userDto">The user data including the phone number</param>
+        /// <returns>Verification code details</returns>
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<ActionResult<VerificationCodeDto>> SendWhatsAppOTP([FromBody] ResendCodeDTO userDto)
+        {
+            try
+            {
+                // Validate input
+                if (string.IsNullOrWhiteSpace(userDto.Phone))
+                {
+                    return BadRequest("Phone number is required");
+                }
 
+                // Check if user exists
+                var response = await _userBLL.CheckExist(userDto);
+                if (response.Success)
+                {
+                    return Ok(response);
+                }
 
+                // Generate verification code
+                var responseCode = await _userBLL.SendVerification();
+                
+                // Send OTP via WhatsApp
+                var whatsAppRequest = new WhatsAppOtpRequestDto
+                {
+                    PhoneNumber = userDto.Phone,
+                    OtpCode = responseCode.Data.Code.ToString()
+                };
+
+                var whatsAppResponse = await _whatsAppService.SendOtpAsync(whatsAppRequest);
+                if (whatsAppResponse)
+                {
+                    return Ok(new 
+                    { 
+                        Success = true, 
+                        Message = "OTP sent successfully",
+                        Code = responseCode.Data.Code,
+                        ReSendCounter = responseCode.Data.ReSendCounter
+                    });
+                }
+
+                _logger.LogError("Failed to send WhatsApp OTP to {Phone}", userDto.Phone);
+                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to send OTP via WhatsApp");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error sending WhatsApp OTP to {Phone}", userDto.Phone);
+                return StatusCode(StatusCodes.Status500InternalServerError, "An error occurred while sending OTP");
+            }
         }
         /// <summary>
         /// Checking if the phone or email already registered  or not if not it will return 4 random code  then Call CreateUser api
