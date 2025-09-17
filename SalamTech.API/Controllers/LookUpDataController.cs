@@ -1722,14 +1722,7 @@ namespace SalamTech.API.Controllers
             var response = await _lookUpBLL.CreatePostBlog(createPostBlog, imagePath);
 
             if (response.Success)
-                return CreatedAtAction(
-                    actionName: nameof(GetPostBlogById), 
-                    controllerName: "LookUp",
-                    routeValues: new { 
-                        culture = Request.RouteValues["culture"],
-                        postId = response.Data.Id 
-                    }, 
-                    value: response);
+                return CreatedAtAction(nameof(CreatePostBlog), new { culture = Request.RouteValues["culture"], sectionId = response.Data.Id }, response);
 
             return BadRequest(response);
         }
@@ -1743,7 +1736,6 @@ namespace SalamTech.API.Controllers
             string imagePath = null;
             string oldImagePath = null;
 
-            // Get current post to check for existing image
             var currentPostResponse = await _lookUpBLL.GetPostBlogById(postId);
             if (currentPostResponse.Success && currentPostResponse.Data != null)
             {
@@ -1955,7 +1947,7 @@ namespace SalamTech.API.Controllers
             var response = await _lookUpBLL.CreatePostSection(createPostSection, imagePath);
 
             if (response.Success)
-                return CreatedAtAction(nameof(GetPostSectionById), new { sectionId = response.Data.Id }, response);
+                return CreatedAtAction(nameof(GetPostSectionById), new { culture = Request.RouteValues["culture"], sectionId = response.Data.Id }, response);
 
             return BadRequest(response);
         }

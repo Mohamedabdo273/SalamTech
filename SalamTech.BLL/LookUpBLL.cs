@@ -12,10 +12,18 @@ using SalamTech.DTO.Status;
 using SalamTech.Repositroy.Base;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Localization;
 using System.Threading.Tasks;
-using System.Linq;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using AutoMapper;
+using Microsoft.EntityFrameworkCore;
+using SalamTech.Core.Entities;
+using SalamTech.DTO;
+using SalamTech.DTO.Blog;
+
 using SalamTech.DTO.AppVersion;
 using SalamTech.DTO.Ads;
 using SalamTech.DTO.NationalVacations;
@@ -27,7 +35,6 @@ using System.Net;
 using System.IO;
 using SalamTech.DTO.MailRequest;
 using SalamTech.BLL.Enums;
-using Microsoft.Extensions.Options;
 using SalamTech.DTO.QandA;
 using SalamTech.DTO.SalamtakGate;
 using System.Text.RegularExpressions;
@@ -1159,10 +1166,18 @@ namespace SalamTech.BLL
                 // Update blog properties
                 existingBlog.id = id;
                 existingBlog.inactive = false;
-                existingBlog.Title = updateBlog.Title;
-                existingBlog.Description = updateBlog.Description;
-                existingBlog.TypeID = updateBlog.TypeID;
-                existingBlog.isVideo = updateBlog.isVideo;
+                
+                // Only update properties that have values in the DTO
+                if (!string.IsNullOrWhiteSpace(updateBlog.Title))
+                    existingBlog.Title = updateBlog.Title;
+                    
+                if (!string.IsNullOrWhiteSpace(updateBlog.Description))
+                    existingBlog.Description = updateBlog.Description;
+                    
+                if (updateBlog.TypeID > 0)  // Assuming TypeID is a required field with positive values
+                    existingBlog.TypeID = updateBlog.TypeID;
+                    
+                existingBlog.isVideo = updateBlog.isVideo;  // bool is non-nullable
                 
                 if (!string.IsNullOrEmpty(Image))
                 {
@@ -1668,21 +1683,77 @@ namespace SalamTech.BLL
             var response = new Response<List<PostBlogDto>>();
             try
             {
-                var postBlogs = await _postBlogRepository.GetManyAsync(p => p.BlogId == blogId);
-                var postBlogDtos = new List<PostBlogDto>();
-
-                await foreach (var postBlog in postBlogs)
+                // Get the blog details
+                var blog = await _blogRepository.GetByIdAsync(blogId);
+                if (blog == null)
                 {
-                    var postBlogDto = _mapper.Map<PostBlogDto>(postBlog);
-                    
-                    // Get associated sections
-                    var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postBlog.Id);
-                    postBlogDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
-                    
-                    postBlogDtos.Add(postBlogDto);
+                    response.Success = false;
+                    response.Message = "Blog not found";
+                    return response;
                 }
 
-                response.Data = postBlogDtos;
+                // If NewBlog is false, create a single post with blog details if it doesn't exist
+                if (!blog.NewBlog)
+                {
+                    // Check if any posts exist for this blog
+                    var existingPosts = await _postBlogRepository.GetManyAsync(p => p.BlogId == blogId);
+                    var postsList = new List<PostBlog>();
+                    await foreach (var post in existingPosts)
+                    {
+                        postsList.Add(post);
+                    }
+                    
+                    if (!postsList.Any())
+                    {
+                        var newPost = new PostBlog
+                        {
+                            Title = blog.Title,
+                            Description = blog.Description,
+                            HeroImageUrl = blog.image,
+                            BlogId = blog.id
+                        };
+                        
+                        await _postBlogRepository.AddAsync(newPost);
+                        _unitOfWork.Commit();
+                        
+                        // Map the newly created post to DTO
+                        var postBlogDto = _mapper.Map<PostBlogDto>(newPost);
+                        postBlogDto.Sections = new List<PostSectionDto>();
+                        response.Data = new List<PostBlogDto> { postBlogDto };
+                    }
+                    else
+                    {
+                        // Return existing posts
+                        var postDtos = new List<PostBlogDto>();
+                        await foreach (var post in existingPosts)
+                        {
+                            var postDto = _mapper.Map<PostBlogDto>(post);
+                            var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == post.Id);
+                            postDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
+                            postDtos.Add(postDto);
+                        }
+                        response.Data = postDtos;
+                    }
+                }
+                else
+                {
+                    // If NewBlog is true, get the actual posts
+                    var postBlogs = await _postBlogRepository.GetManyAsync(p => p.BlogId == blogId);
+                    var postBlogDtos = new List<PostBlogDto>();
+
+                    await foreach (var postBlog in postBlogs)
+                    {
+                        var postBlogDto = _mapper.Map<PostBlogDto>(postBlog);
+                        
+                        // Get associated sections
+                        var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postBlog.Id);
+                        postBlogDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
+                        
+                        postBlogDtos.Add(postBlogDto);
+                    }
+
+                    response.Data = postBlogDtos;
+                }
             }
             catch (Exception ex)
             {
@@ -1869,12 +1940,12 @@ namespace SalamTech.BLL
 
                 _mapper.Map(updatePostSection, section);
 
-                // Only update image path if a new one is provided
                 if (imagePath != null)
                 {
                     section.ImageUrl = imagePath;
                 }
                 section.Id = sectionId;
+                section.PostId = section.PostId;
                 _postSectionRepository.Update(section);
                 _unitOfWork.Commit();
 

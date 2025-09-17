@@ -86,8 +86,6 @@ namespace SalamTech.BLL
               item.doctorDto = doctor;
                 item.HealthEntityDTO = health;
             }
-
-
             response.Data = offersDTOs;
             return response;
         }
@@ -108,8 +106,6 @@ namespace SalamTech.BLL
             offersDTOs.doctorDto = doctor;
             offersDTOs.HealthEntityDTO = health;
             
-
-
             response.Data = offersDTOs;
             return response;
         }

@@ -14,12 +14,12 @@ namespace SalamTech.DTO.Blog
     {
         public string SubTitle { get; set; } = string.Empty;
         public string Paragraph { get; set; } = string.Empty;
-        public int Order { get; set; }
         public int PostId { get; set; }
     }
 
-    public class UpdatePostSectionDto : CreatePostSectionDto
+    public class UpdatePostSectionDto 
     {
-
+        public string SubTitle { get; set; } = string.Empty;
+        public string Paragraph { get; set; } = string.Empty;
     }
 }

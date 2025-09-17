@@ -11,6 +11,7 @@ namespace SalamTech.DTO.Blog
         public bool Inactive { get; set; }
         public DateTime? CreatedDate { get; set; }
         public bool IsVideo { get; set; }
+        public bool NewBlog { get; set; }
         public int TypeId { get; set; }
     }
 
@@ -20,6 +21,7 @@ namespace SalamTech.DTO.Blog
         public string Description { get; set; }
         public string Image { get; set; }
         public bool IsVideo { get; set; }
+        public bool NewBlog { get; set; }
         public int TypeId { get; set; }
     }
 

@@ -14,6 +14,7 @@ namespace SalamTech.Core.Entities
         public bool inactive { get; set; }
         public DateTime? CreatedDate { get; set; }
         public bool isVideo { get; set; }
+        public bool NewBlog { get; set; } =false;
         public int TypeID { get; set; }
         public virtual ICollection<PostBlog> Posts { get; set; }
 

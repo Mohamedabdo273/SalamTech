@@ -1,4 +1,4 @@
-using AutoMapper;
+﻿using AutoMapper;
 using SalamTech.Core.Entities;
 using SalamTech.DTO;
 using SalamTech.DTO.Appointment;
@@ -3130,6 +3130,8 @@ namespace SalamTech.BLL.Mapping
 
             // Blog and Post mappings
             CreateMap<PostBlog, PostBlogDto>();
+            // Entity → DTO
+            CreateMap<PostSection, PostSectionDto>();
         }
     }
 }

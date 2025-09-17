@@ -12,7 +12,7 @@ namespace SalamTech.Core.Entities
             HealthEntityOffers = new HashSet<HealthEntity_Offers>();
         }
         public int id { get; set; }
-      public int? SpecID { get; set; }
+         public int? SpecID { get; set; }
         public string NameEn { get; set; }
         public string DecriptionEn { get; set; }
         public string image { get; set; }       

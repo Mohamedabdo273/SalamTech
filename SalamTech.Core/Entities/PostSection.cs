@@ -12,6 +12,6 @@ namespace SalamTech.Core.Entities
         public string SubTitle { get; set; } = string.Empty;
         public string Paragraph { get; set; } = string.Empty;
         public string? ImageUrl { get; set; }
-        public int Order { get; set; }
+        public int? Order { get; set; }
     }
 }
