@@ -12,5 +12,6 @@ namespace SalamTech.BLL.Interfaces
         Task<bool> DeleteDoctorsBulkAsync(IEnumerable<string> doctorIds);
         Task<bool> DeleteFirstNDoctorsAsync(int count);
         Task<IEnumerable<ZohoDoctorDto>> GetDoctorsFromZohoAsync();
+        Task<int> ImportUsersFromZohoAsync();
     }
 }

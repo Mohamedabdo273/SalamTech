@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using SalamTech.Core.Entities;
 using SalamTech.Core.Infrastructure;
 using SalamTech.DTO;
@@ -446,31 +446,24 @@ namespace SalamTech.BLL
                 string errorMessages = string.Empty;
                 if (user != null)
                 {
+                    var existingEmail = user.Email ?? string.Empty;
+                    var inputEmail = userDto.Email ?? string.Empty;
 
-                    if (user.Phone == userDto.Phone && user.Email == userDto.Email && user.IsVerified == true)
+                    if (user.IsVerified == true && user.Phone == userDto.Phone && string.Equals(existingEmail, inputEmail, StringComparison.OrdinalIgnoreCase))
                     {
                         errorMessages = ErrorMessage.PhoneAndEmailAlreadyRegisted;
-
-
                     }
-                    else if (user.Phone == userDto.Phone && user.IsVerified == true)
+                    else if (user.IsVerified == true && user.Phone == userDto.Phone)
                     {
                         errorMessages = ErrorMessage.PhoneAlreadyRegisted;
-
-
                     }
-                    else if (user.Email.ToLower() == userDto.Email.ToLower() && user.IsVerified == true)
+                    else if (user.IsVerified == true && !string.IsNullOrEmpty(inputEmail) && string.Equals(existingEmail, inputEmail, StringComparison.OrdinalIgnoreCase))
                     {
                         errorMessages = ErrorMessage.EmailAlreadyRegisted;
-
-
                     }
                     response.Success = false;
                     response.MessageCode = 404;
                     response.Message = errorMessages;
-
-
-
                 }
                 else
                 {

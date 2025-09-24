@@ -40,6 +40,7 @@ using Localization;
 using SalamTech.BLL.Interfaces;
 using SalamTech.API.Configuration;
 using SalamTech.BLL.Services;
+//using SalamTech.API.Background;
 
 namespace SalamTech.API
 {
@@ -135,6 +136,7 @@ namespace SalamTech.API
             // Register Zoho CRM service with proper configuration
             services.Configure<SalamTech.DTO.ZohoCRM.ZohoSettings>(Configuration.GetSection("Zoho"));
             services.AddScoped<IZohoCrmService, ZohoCrmService>();
+            //services.AddHostedService<ZohoUsersImportWorker>();
 
             services.AddScoped(provider => new MapperConfiguration(cfg =>
             {
