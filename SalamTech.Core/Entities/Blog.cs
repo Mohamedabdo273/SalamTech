@@ -16,7 +16,7 @@ namespace SalamTech.Core.Entities
         public bool isVideo { get; set; }
         public bool NewBlog { get; set; } =false;
         public int TypeID { get; set; }
-        public virtual ICollection<PostBlog> Posts { get; set; }
+        public virtual ICollection<PostSection> PostSection { get; set; }
 
 
     }

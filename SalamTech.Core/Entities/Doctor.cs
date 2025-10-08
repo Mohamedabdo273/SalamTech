@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 #nullable disable
@@ -45,6 +45,11 @@ namespace SalamTech.Core.Entities
         public DateTime? UpdatedDate { get; set; }
         public string? NickName { get; set; }
         public string? NickNameAr { get; set; }
+
+        // Zoho integration fields
+        public string ZohoId { get; set; }
+        public DateTime? ZohoLastModifiedUtc { get; set; }
+        public bool IsZohoDeleted { get; set; }
 
         public virtual Gender Gender { get; set; }
         public virtual Country Nationality { get; set; }

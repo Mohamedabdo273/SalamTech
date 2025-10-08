@@ -54,6 +54,16 @@ namespace SalamTech.Core.Infrastructure
 
             #endregion
 
+            // IntegrationState unique key
+            modelBuilder.Entity<IntegrationState>()
+                        .HasIndex(x => x.Key)
+                        .IsUnique();
+
+            // Doctor.ZohoId unique index (allow nulls but unique when not null)
+            modelBuilder.Entity<Doctor>()
+                        .HasIndex(d => d.ZohoId)
+                        .IsUnique();
+
             #region Ignore Dynamic Filter Fields
             modelBuilder.Entity<Country>().Ignore(s => s.IsDeleted);
             modelBuilder.Entity<City>().Ignore(s => s.IsDeleted);

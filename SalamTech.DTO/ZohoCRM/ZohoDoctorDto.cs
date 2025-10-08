@@ -77,9 +77,50 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("Seniority_Level_Id")]
         public int? SeniorityLevelId { get; set; }
         
-        [JsonPropertyName("Image")]
+        [JsonPropertyName("Record_Image")]
         [JsonConverter(typeof(FlexibleStringConverter))]
         public string Image { get; set; }
+        
+        // Document images (File Upload fields in Zoho)
+        // Medical License / Clinic License photos
+        [JsonPropertyName("Medical_License_or_Clinic_License_Photo1")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string MedicalLicensePhoto1 { get; set; }
+
+        [JsonPropertyName("Medical_License_or_Clinic_License_Photo2")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string MedicalLicensePhoto2 { get; set; }
+
+        [JsonPropertyName("Medical_License_or_Clinic_License_Photo3")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string MedicalLicensePhoto3 { get; set; }
+
+        [JsonPropertyName("Medical_License_or_Clinic_License_Photo4")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string MedicalLicensePhoto4 { get; set; }
+
+        // National ID photos
+        [JsonPropertyName("National_Id_Photo1")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string NationalIdPhoto1 { get; set; }
+
+        [JsonPropertyName("National_Id_Photo2")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string NationalIdPhoto2 { get; set; }
+
+        // Syndicate ID photo
+        [JsonPropertyName("Syndicate_Id_Photo")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string SyndicateIdPhoto { get; set; }
+
+        // Form and Approvel fields (two independent Zoho fields)
+        [JsonPropertyName("Form")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string Form { get; set; }
+
+        [JsonPropertyName("Approvel")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string Approval { get; set; }
         
         [JsonPropertyName("Website")]
         public string Website { get; set; }

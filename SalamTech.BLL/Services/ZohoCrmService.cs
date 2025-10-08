@@ -42,6 +42,8 @@ namespace SalamTech.BLL.Services
         private readonly IRepository<Core.Entities.User> _userRepository;
         private readonly IRepository<Specialist> _specialistRepository;
         private readonly IRepository<SeniorityLevel> _seniorityLevelRepository;
+        private readonly IRepository<DoctorDocument> _doctorDocumentRepository;
+        private readonly IRepository<LegalDocumentType> _legalDocumentTypeRepository;
         private readonly IUnitOfWork unitOfWork;
 
         private string _accessToken;
@@ -59,6 +61,8 @@ namespace SalamTech.BLL.Services
             IRepository<Core.Entities.User> userRepository,
             IRepository<Specialist> specialistRepository,
             IRepository<SeniorityLevel> seniorityLevelRepository,
+            IRepository<DoctorDocument> doctorDocumentRepository,
+            IRepository<LegalDocumentType> legalDocumentTypeRepository,
             IUnitOfWork unitOfWork
         )
         {
@@ -72,6 +76,8 @@ namespace SalamTech.BLL.Services
             _userRepository = userRepository ?? throw new ArgumentNullException(nameof(userRepository));
             _specialistRepository = specialistRepository ?? throw new ArgumentNullException(nameof(specialistRepository));
             _seniorityLevelRepository = seniorityLevelRepository ?? throw new ArgumentNullException(nameof(seniorityLevelRepository));
+            _doctorDocumentRepository = doctorDocumentRepository ?? throw new ArgumentNullException(nameof(doctorDocumentRepository));
+            _legalDocumentTypeRepository = legalDocumentTypeRepository ?? throw new ArgumentNullException(nameof(legalDocumentTypeRepository));
             this.unitOfWork = unitOfWork;
 
             if (string.IsNullOrEmpty(_zohoSettings.AuthUrl))
@@ -79,6 +85,178 @@ namespace SalamTech.BLL.Services
 
             if (string.IsNullOrEmpty(_zohoSettings.Scope))
                 _zohoSettings.Scope = "ZohoCRM.modules.ALL,ZohoCRM.settings.ALL,ZohoCRM.users.READ";
+        }
+
+        // ===== DoctorDocument helpers (download & save from Zoho fields) =====
+        private async Task SaveDoctorDocumentsFromZohoAsync(Doctor doctor, ZohoDoctorDto c)
+        {
+            if (doctor == null || string.IsNullOrWhiteSpace(c?.Id)) return;
+
+            // Resolve LegalDocumentType IDs dynamically by name
+            int? licenseTypeId = ResolveLegalDocTypeIdByNames("License", "Clinic", "Medical");
+            int? nationalTypeId = ResolveLegalDocTypeIdByNames("National", "ID");
+            int? syndicateTypeId = ResolveLegalDocTypeIdByNames("Syndicate");
+            int? formTypeId = ResolveLegalDocTypeIdByNames("Form");
+            int? approvelTypeId = ResolveLegalDocTypeIdByNames("Approvel", "Approval");
+
+            // Medical/Clinic License (up to 4 images)
+            await TryUpsertDocAsync(doctor, c.Id, c.MedicalLicensePhoto1, licenseTypeId, 1);
+            await TryUpsertDocAsync(doctor, c.Id, c.MedicalLicensePhoto2, licenseTypeId, 2);
+            await TryUpsertDocAsync(doctor, c.Id, c.MedicalLicensePhoto3, licenseTypeId, 3);
+            await TryUpsertDocAsync(doctor, c.Id, c.MedicalLicensePhoto4, licenseTypeId, 4);
+
+            // National ID (up to 2 images)
+            await TryUpsertDocAsync(doctor, c.Id, c.NationalIdPhoto1, nationalTypeId, 1);
+            await TryUpsertDocAsync(doctor, c.Id, c.NationalIdPhoto2, nationalTypeId, 2);
+
+            // Syndicate ID (single)
+            await TryUpsertDocAsync(doctor, c.Id, c.SyndicateIdPhoto, syndicateTypeId, 1);
+
+            // Form and Approvel (singles)
+            await TryUpsertDocAsync(doctor, c.Id, c.Form, formTypeId, 1);
+            await TryUpsertDocAsync(doctor, c.Id, c.Approval, approvelTypeId, 1);
+        }
+
+        private int? ResolveLegalDocTypeIdByNames(params string[] names)
+        {
+            try
+            {
+                if (names == null || names.Length == 0) return null;
+                // Materialize to memory to allow StringComparison in .Contains()
+                var all = _legalDocumentTypeRepository.GetAll().ToList();
+                var item = all.FirstOrDefault(t =>
+                    names.Any(n => (!string.IsNullOrWhiteSpace(t.Name) && t.Name.Contains(n, StringComparison.OrdinalIgnoreCase)) ||
+                                   (!string.IsNullOrWhiteSpace(t.NameAr) && t.NameAr.Contains(n, StringComparison.OrdinalIgnoreCase))));
+                return item?.Id;
+            }
+            catch { return null; }
+        }
+
+        // === NEW: Upsert لكل مستند بدل التخطي لو موجود
+        private async Task TryUpsertDocAsync(Doctor doctor, string contactId, object zohoFieldValue, int? legalTypeId, int order)
+        {
+            if (legalTypeId == null || doctor == null || string.IsNullOrWhiteSpace(contactId) || zohoFieldValue == null) return;
+
+            var newPath = await TryDownloadFromFieldAsync(contactId, zohoFieldValue);
+            if (string.IsNullOrWhiteSpace(newPath)) return;
+
+            var exists = await _doctorDocumentRepository
+                .Where(d => d.DoctorId == doctor.Id && d.LegalDocumentTypeId == legalTypeId && d.DocumentOrder == order)
+                .FirstOrDefaultAsync();
+
+            if (exists == null)
+            {
+                var doc = new DoctorDocument
+                {
+                    DoctorId = doctor.Id,
+                    LegalDocumentTypeId = legalTypeId.Value,
+                    DocumentOrder = order,
+                    DocumentUrl = newPath,
+                    CrreatedDate = DateTime.UtcNow
+                };
+                await _doctorDocumentRepository.AddAsync(doc);
+            }
+            else
+            {
+                try
+                {
+                    var oldPhysical = GetPhysicalPathFromDbUrl(exists.DocumentUrl, Path.Combine("wwwroot", "Images", "Doctor", "Document"));
+                    if (!string.IsNullOrWhiteSpace(oldPhysical) && File.Exists(oldPhysical) &&
+                        !string.Equals(exists.DocumentUrl, newPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(oldPhysical);
+                    }
+                }
+                catch { /* ignore */ }
+
+                exists.DocumentUrl = newPath;
+                exists.CrreatedDate = DateTime.UtcNow; // لو عندك ModifiedDate استخدمه هنا
+            }
+        }
+
+        private async Task<string> TryDownloadFromFieldAsync(string recordId, object fieldValue)
+        {
+            if (fieldValue == null) return null;
+            var ids = ExtractZohoImageIds(fieldValue);
+            string savedPath = null;
+            if (!string.IsNullOrWhiteSpace(ids.fieldsAttachmentId))
+                savedPath = await DownloadAndSaveFieldAttachmentDocAsync(recordId, ids.fieldsAttachmentId);
+            if (string.IsNullOrWhiteSpace(savedPath) && !string.IsNullOrWhiteSpace(ids.fileId))
+                savedPath = await DownloadAndSaveFileByFileIdDocAsync(ids.fileId);
+            return savedPath;
+        }
+
+        // Document-specific downloaders (store under wwwroot/Images/Doctor/Document)
+        private async Task<string> DownloadAndSaveFieldAttachmentDocAsync(string recordId, string fieldsAttachmentId)
+        {
+            using var client = await GetAuthenticatedHttpClientAsync();
+            var url = BuildApiUrl($"{DoctorsEndpoint}/{recordId}/actions/download_fields_attachment?fields_attachment_id={Uri.EscapeDataString(fieldsAttachmentId)}");
+            var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            if (!resp.IsSuccessStatusCode)
+                return null;
+
+            var mediaType = resp.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(mediaType) || !mediaType.StartsWith("image/") || mediaType.Contains("svg"))
+                return null;
+
+            var ext = GuessImageExtension(mediaType);
+            await using var stream = await resp.Content.ReadAsStreamAsync();
+            Image image;
+            try { image = Image.Load(stream); } catch { return null; }
+
+            image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(700, 700) }));
+
+            var folderName = Path.Combine("wwwroot", "Images", "Doctor", "Document");
+            var pathToSave = Path.Combine(ResolveWebRootBasePath(), folderName);
+            Directory.CreateDirectory(pathToSave);
+
+            var fileName = Guid.NewGuid().ToString() + ext;
+            var fullPath = Path.Combine(pathToSave, fileName);
+            var dbPath = "/Images/Doctor/Document/" + fileName;
+
+            await using (var fs = new FileStream(fullPath, FileMode.Create))
+            {
+                if (string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase)) image.SaveAsPng(fs);
+                else image.SaveAsJpeg(fs);
+            }
+
+            return dbPath.Replace("\\", "/");
+        }
+
+        private async Task<string> DownloadAndSaveFileByFileIdDocAsync(string fileId)
+        {
+            using var client = await GetAuthenticatedHttpClientAsync();
+            var url = BuildApiUrl($"files?id={Uri.EscapeDataString(fileId)}");
+            var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            if (!resp.IsSuccessStatusCode)
+                return null;
+
+            var mediaType = resp.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(mediaType) || !mediaType.StartsWith("image/") || mediaType.Contains("svg"))
+                return null;
+
+            var ext = GuessImageExtension(mediaType);
+            await using var stream = await resp.Content.ReadAsStreamAsync();
+            Image image;
+            try { image = Image.Load(stream); } catch { return null; }
+
+            image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(700, 700) }));
+
+            var folderName = Path.Combine("wwwroot", "Images", "Doctor", "Document");
+            var pathToSave = Path.Combine(ResolveWebRootBasePath(), folderName);
+            Directory.CreateDirectory(pathToSave);
+
+            var fileName = Guid.NewGuid().ToString() + ext;
+            var fullPath = Path.Combine(pathToSave, fileName);
+            var dbPath = "/Images/Doctor/Document/" + fileName;
+
+            await using (var fs = new FileStream(fullPath, FileMode.Create))
+            {
+                if (string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase)) image.SaveAsPng(fs);
+                else image.SaveAsJpeg(fs);
+            }
+
+            return dbPath.Replace("\\", "/");
         }
 
         // ===================== Auth =====================
@@ -365,13 +543,12 @@ namespace SalamTech.BLL.Services
         {
             using var client = await GetAuthenticatedHttpClientAsync();
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-
             var doctors = new List<ZohoDoctorDto>();
             string pageToken = null;
             bool moreRecords = true;
 
-            // حقل Image (File Upload)
-            var fields = "id,Doctor_Name,First_Name,Last_Name,FullName,FullNameAr,Mobile,Phone,Phone_Number,Email,Password,GenderName,Seniority_Level,SpecialityName,National_ID2,Syndicate_ID,License_Number,BirthDay,Description,Doctor_Stage,Salutation,Last_Activity_Time,Image";
+            // حقل Image (File Upload) + وثائق الطبيب
+            var fields = "id,Doctor_Name,First_Name,Last_Name,FullName,FullNameAr,Mobile,Phone,Phone_Number,Email,Password,GenderName,Seniority_Level,SpecialityName,National_ID2,Syndicate_ID,License_Number,BirthDay,Description,Doctor_Stage,Salutation,Last_Activity_Time,Record_Image,Medical_License_or_Clinic_License_Photo1,Medical_License_or_Clinic_License_Photo2,Medical_License_or_Clinic_License_Photo3,Medical_License_or_Clinic_License_Photo4,National_Id_Photo1,National_Id_Photo2,Syndicate_Id_Photo,Form,Approvel";
 
             try
             {
@@ -418,7 +595,6 @@ namespace SalamTech.BLL.Services
                 throw;
             }
         }
-
         public async Task<bool> DeleteFirstNDoctorsAsync(int count)
         {
             if (count <= 0)
@@ -477,18 +653,6 @@ namespace SalamTech.BLL.Services
         }
 
         // ===================== Helpers (mapping/status) =====================
-        private string GetSalutation(int? genderId) =>
-            genderId == 1 ? "Mr." : genderId == 2 ? "Ms." : "Dr.";
-
-        private string GetStatusName(int statusId) =>
-            statusId switch
-            {
-                1 => "Active",
-                2 => "Inactive",
-                3 => "Pending",
-                4 => "Suspended",
-                _ => "Active"
-            };
 
         private string GetDoctorStage(int profileStatus) =>
             profileStatus switch
@@ -558,185 +722,436 @@ namespace SalamTech.BLL.Services
         // ===================== Import Users/Doctors =====================
         public async Task<int> ImportUsersFromZohoAsync()
         {
-            try
+            _logger.LogInformation("Zoho import (bootstrap/upsert) started...");
+
+            var contacts = await GetDoctorsFromZohoAsync();
+            int upserts = 0, skipped = 0, processed = 0;
+
+            foreach (var c in contacts)
             {
-                _logger.LogInformation("Starting Zoho users import...");
-                var contacts = await GetDoctorsFromZohoAsync();
+                try
+                 {
+                    var zohoId = c.Id == null ? null : c.Id.Trim();
+                    var phone = NormalizePhone(FirstNonEmpty(c.Mobile, c.Phone, c.PhoneNumber));
+                    var email = string.IsNullOrWhiteSpace(c.Email) ? null : c.Email.Trim();
 
-                int added = 0;
-                int skipped = 0;
-                int doctorsAdded = 0;
+                    // (1) طابق بالـ ZohoId أولاً
+                    Doctor doctor = null;
+                    if (!string.IsNullOrWhiteSpace(zohoId))
+                        doctor = await _doctorRepository.GetAsync(d => d.ZohoId == zohoId);
 
-                foreach (var c in contacts)
-                {
-                    var phoneRaw = !string.IsNullOrWhiteSpace(c.Mobile)
-                        ? c.Mobile
-                        : (!string.IsNullOrWhiteSpace(c.Phone) ? c.Phone : c.PhoneNumber);
-                    var phone = NormalizePhone(phoneRaw);
-                    if (string.IsNullOrWhiteSpace(phone))
+                    SalamTech.Core.Entities.User user = null;
+
+                    if (doctor != null)
                     {
-                        skipped++;
-                        continue;
-                    }
-
-                    var existingUser = await _userRepository.GetAsync(u => u.Phone == phone && u.Inactive == false);
-                    if (existingUser != null)
-                    {
-                        skipped++;
-                        continue;
-                    }
-
-                    var nameCandidate = FirstNonEmpty(
-                        c.DoctorName,
-                        c.FullName,
-                        c.FullNameAlt,
-                        ($"{c.FirstName} {c.LastName}").Trim());
-
-                    var email = c.Email;
-                    var password = string.IsNullOrWhiteSpace(c.Password) ? GenerateTempPassword(8) : c.Password;
-
-                    var userDto = new DTO.CreateUserDto
-                    {
-                        Phone = phone,
-                        Email = email,
-                        Name = string.IsNullOrWhiteSpace(nameCandidate) ? phone : nameCandidate,
-                        Password = password,
-                        UserTypeId = 2
-                    };
-
-                    var resp = await _userBLL.Create(userDto, true);
-                    if (resp != null && (resp.Success || resp.Data != null))
-                    {
-                        added++;
-                        var createdUserId = resp.Data != null ? resp.Data.Id : (existingUser?.Id ?? 0);
-                        if (createdUserId > 0)
-                        {
-                            var existingDoctor = await _doctorRepository.GetAsync(d => d.UserId == createdUserId);
-                            if (existingDoctor == null)
-                            {
-                                var genderId = MapGenderId(FirstNonEmpty(c.GenderNameAlt, c.GenderName));
-                                var seniorityId = await ResolveSeniorityLevelIdAsync(c.SeniorityLevel);
-                                var specialistId = await ResolveSpecialistIdAsync(FirstNonEmpty(c.SpecialityName, c.SpecializationName));
-
-                                var doctorEntity = new Doctor
-                                {
-                                    UserId = createdUserId,
-                                    Code = Guid.NewGuid().ToString(),
-                                    FullName = FirstNonEmpty(c.FullName, c.FullNameAlt, nameCandidate)?.Replace(' ', '*'),
-                                    FullNameAr = FirstNonEmpty(c.FullNameAr, c.FullNameArAlt)?.Replace(' ', '*'),
-                                    GenderId = genderId > 0 ? genderId : 1,
-                                    Birthday = c.BirthDay ?? c.Birthday,
-                                    SpecialistId = specialistId,
-                                    SeniorityLevelId = seniorityId,
-                                    NationalityId = (c.NationalityId > 0 ? c.NationalityId : 1),
-                                    NationalId = FirstNonEmpty(c.NationalId2, c.NationalId),
-                                    SyndicateId = FirstNonEmpty(c.SyndicateId2, c.SyndicateId),
-                                    LicenseNumber = c.LicenseNumber,
-                                    StatusId = 1,
-                                    ProfileStatus = 4,
-                                    CreatedDate = DateTime.UtcNow
-                                };
-
-                                // ====== 1) File Upload field: Image ======
-                                if (string.IsNullOrWhiteSpace(doctorEntity.Image) && !string.IsNullOrWhiteSpace(c.Id))
-                                {
-                                    try
-                                    {
-                                        var ids = ExtractZohoImageIds(c.Image);
-                                        string savedPath = null;
-
-                                        if (!string.IsNullOrWhiteSpace(ids.fieldsAttachmentId))
-                                        {
-                                            savedPath = await DownloadAndSaveFieldAttachmentAsync(c.Id, ids.fieldsAttachmentId);
-                                        }
-                                        else if (!string.IsNullOrWhiteSpace(ids.fileId))
-                                        {
-                                            savedPath = await DownloadAndSaveFileByFileIdAsync(ids.fileId);
-                                        }
-
-                                        if (!string.IsNullOrWhiteSpace(savedPath))
-                                            doctorEntity.Image = savedPath;
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        _logger.LogWarning(ex, "Failed to download File Upload (Image) for Contact {ContactId}", c.Id);
-                                    }
-                                }
-
-                                // ====== 2) Attachments tab ======
-                                if (string.IsNullOrWhiteSpace(doctorEntity.Image) && !string.IsNullOrWhiteSpace(c.Id))
-                                {
-                                    try
-                                    {
-                                        var attachmentId = await GetFirstAttachmentIdAsync(c.Id);
-                                        if (!string.IsNullOrWhiteSpace(attachmentId))
-                                        {
-                                            var savedPath = await DownloadAndSaveAttachmentAsync(c.Id, attachmentId);
-                                            if (!string.IsNullOrWhiteSpace(savedPath))
-                                                doctorEntity.Image = savedPath;
-                                        }
-                                    }
-                                    catch (Exception attEx)
-                                    {
-                                        _logger.LogWarning(attEx, "Failed to fetch/save attachment image for Zoho Contact {ContactId}", c.Id);
-                                    }
-                                }
-
-                                // ====== 3) Photo endpoint ======
-                                if (string.IsNullOrWhiteSpace(doctorEntity.Image) && !string.IsNullOrWhiteSpace(c.Id))
-                                {
-                                    try
-                                    {
-                                        var savedPath = await DownloadContactPhotoAsync(c.Id);
-                                        if (!string.IsNullOrWhiteSpace(savedPath))
-                                            doctorEntity.Image = savedPath;
-                                    }
-                                    catch (Exception photoEx)
-                                    {
-                                        _logger.LogWarning(photoEx, "Failed to download contact photo for Zoho Contact {ContactId}", c.Id);
-                                    }
-                                }
-
-                                // ====== 4) Legacy URL in Image field (rare) ======
-                                if (string.IsNullOrWhiteSpace(doctorEntity.Image) && c.Image is string imgStr && LooksLikeHttpUrl(imgStr))
-                                {
-                                    try
-                                    {
-                                        var savedPath = await DownloadAndSaveProfileImageAsync(imgStr);
-                                        if (!string.IsNullOrWhiteSpace(savedPath))
-                                            doctorEntity.Image = savedPath;
-                                    }
-                                    catch (Exception imgEx)
-                                    {
-                                        _logger.LogWarning(imgEx, "Failed to download/save doctor image from Zoho for phone {Phone}", phone);
-                                    }
-                                }
-
-                                // ====== Default placeholder ======
-                                if (string.IsNullOrWhiteSpace(doctorEntity.Image))
-                                    doctorEntity.Image = await GetOrCreateDefaultProfileImageAsync();
-
-                                await _doctorRepository.AddAsync(doctorEntity);
-                                unitOfWork.Commit();
-                                doctorsAdded++;
-                            }
-                        }
+                        // ربط مباشر موجود
+                        user = await _userRepository.GetByIdAsync(doctor.UserId);
                     }
                     else
                     {
-                        skipped++;
-                        _logger.LogWarning("Failed to create user for phone {Phone}. Message: {Message}", phone, resp?.Message);
-                    }
-                }
+                        // (2) fallback: Email ثم Phone
+                        if (!string.IsNullOrWhiteSpace(email))
+                            user = await _userRepository.GetAsync(u => u.Email == email && !u.Inactive);
 
-                _logger.LogInformation("Zoho import finished. Users Added: {Added}, Doctors Added: {DoctorsAdded}, Skipped: {Skipped}", added, doctorsAdded, skipped);
-                return added;
+                        if (user == null && !string.IsNullOrWhiteSpace(phone))
+                            user = await _userRepository.GetAsync(u => u.Phone == phone && !u.Inactive);
+
+                        // (2.5) لو مفيش User مطابق، حاول تمسك Doctor موجود بدون ZohoId
+                        Doctor probableDoctor = null;
+
+                        if (user == null)
+                        {
+                            // 2.5.1 NationalId / License / Syndicate
+                            var natIdZoho = FirstNonEmpty(c.NationalId2, c.NationalId);
+                            if (!string.IsNullOrWhiteSpace(natIdZoho))
+                                probableDoctor = await _doctorRepository.GetAsync(d => d.NationalId == natIdZoho && (d.ZohoId == null || d.ZohoId == ""));
+
+                            if (probableDoctor == null && !string.IsNullOrWhiteSpace(c.LicenseNumber))
+                                probableDoctor = await _doctorRepository.GetAsync(d => d.LicenseNumber == c.LicenseNumber && (d.ZohoId == null || d.ZohoId == ""));
+
+                            if (probableDoctor == null && !string.IsNullOrWhiteSpace(c.SyndicateId))
+                                probableDoctor = await _doctorRepository.GetAsync(d => d.SyndicateId == c.SyndicateId && (d.ZohoId == null || d.ZohoId == ""));
+
+                            // 2.5.2 FullName + Birthday (لو متاحين)
+                            if (probableDoctor == null)
+                            {
+                                var fullName = FirstNonEmpty(c.FullName, c.FullNameAlt, c.DoctorName);
+                                var birthday = c.BirthDay ?? c.Birthday;
+                                if (!string.IsNullOrWhiteSpace(fullName) && birthday.HasValue)
+                                {
+                                    var norm = fullName.Replace(' ', '*'); // نفس أسلوب التخزين عندك
+                                    probableDoctor = await _doctorRepository.GetAsync(d =>
+                                        d.FullName == norm && d.Birthday == birthday && (d.ZohoId == null || d.ZohoId == ""));
+                                }
+                            }
+
+                            // 2.5.3 (اختياري) ربط غير مباشر عبر User.Email/Phone
+                            if (probableDoctor == null && !string.IsNullOrWhiteSpace(email))
+                                probableDoctor = await _doctorRepository.GetAsync(d => d.User.Email == email && !d.User.Inactive && (d.ZohoId == null || d.ZohoId == ""));
+
+                            if (probableDoctor == null && !string.IsNullOrWhiteSpace(phone))
+                                probableDoctor = await _doctorRepository.GetAsync(d => d.User.Phone == phone && !d.User.Inactive && (d.ZohoId == null || d.ZohoId == ""));
+
+                            if (probableDoctor != null)
+                            {
+                                // اربط ZohoId بالدكتور الموجود، وحدّث بيانات اليوزر المرتبط
+                                if (string.IsNullOrWhiteSpace(probableDoctor.ZohoId) && !string.IsNullOrWhiteSpace(zohoId))
+                                    probableDoctor.ZohoId = zohoId;
+
+                                var existingUser = await _userRepository.GetByIdAsync(probableDoctor.UserId);
+                                if (existingUser != null)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(phone) && existingUser.Phone != phone)
+                                        existingUser.Phone = phone;
+
+                                    if (!string.IsNullOrWhiteSpace(email))
+                                    {
+                                        bool emailDifferent = string.IsNullOrWhiteSpace(existingUser.Email) ||
+                                                              !string.Equals(existingUser.Email, email, StringComparison.OrdinalIgnoreCase);
+                                        if (emailDifferent)
+                                        {
+                                            var emailOwner = await _userRepository.GetAsync(u => u.Email == email && !u.Inactive && u.Id != existingUser.Id);
+                                            if (emailOwner == null)
+                                                existingUser.Email = email;
+                                        }
+                                    }
+                                }
+
+                                doctor = probableDoctor;
+                                user = existingUser;
+                            }
+                        }
+
+                        // (3) لسه مفيش User/Doctor مطابقين → أنشئهم
+                        if (user == null && doctor == null)
+                        {
+                            // مستخدم جديد
+                            var pwd = string.IsNullOrWhiteSpace(c.Password) ? GenerateTempPassword(8) : c.Password;
+                            var name = FirstNonEmpty(c.DoctorName, c.FullName, c.FullNameAlt, ($"{c.FirstName} {c.LastName}").Trim());
+
+                            var createResp = await _userBLL.Create(new DTO.CreateUserDto
+                            {
+                                Phone = phone,
+                                Email = email,
+                                Name = string.IsNullOrWhiteSpace(name) ? (phone ?? email ?? "User") : name,
+                                Password = pwd,
+                                UserTypeId = 2
+                            }, true);
+
+                            if (createResp == null || !createResp.Success || createResp.Data == null)
+                            {
+                                skipped++;
+                                continue;
+                            }
+
+                            var createdUser = await _userRepository.GetByIdAsync(createResp.Data.Id);
+                            if (createdUser == null)
+                            {
+                                _logger.LogWarning("Created user not found in repository. Id={Id}", createResp.Data.Id);
+                                skipped++;
+                                continue;
+                            }
+                            user = createdUser;
+
+                            int mappedGender = MapGenderId(FirstNonEmpty(c.GenderNameAlt, c.GenderName));
+                            if (mappedGender <= 0) mappedGender = 1;
+
+                            doctor = new Doctor
+                            {
+                                UserId = user.Id,
+                                Code = Guid.NewGuid().ToString(),
+                                FullName = FirstNonEmpty(c.FullName, c.FullNameAlt, name)?.Replace(' ', '*'),
+                                FullNameAr = FirstNonEmpty(c.FullNameAr, c.FullNameArAlt)?.Replace(' ', '*'),
+                                GenderId = mappedGender,
+                                Birthday = c.BirthDay ?? c.Birthday,
+                                SpecialistId = await ResolveSpecialistIdAsync(FirstNonEmpty(c.SpecialityName, c.SpecializationName)),
+                                SeniorityLevelId = await ResolveSeniorityLevelIdAsync(c.SeniorityLevel),
+                                NationalityId = (c.NationalityId > 0 ? c.NationalityId : 1),
+                                NationalId = FirstNonEmpty(c.NationalId2, c.NationalId),
+                                SyndicateId = FirstNonEmpty(c.SyndicateId2, c.SyndicateId),
+                                LicenseNumber = c.LicenseNumber,
+                                StatusId = 1,
+                                ProfileStatus = 4,
+                                CreatedDate = DateTime.UtcNow,
+                                ZohoId = zohoId,
+                                IsZohoDeleted = false
+                            };
+                            if (string.IsNullOrWhiteSpace(doctor.Image) && !string.IsNullOrWhiteSpace(c.Id))
+                            {
+                                try
+                                {
+                                    var ids = ExtractZohoImageIds(c.Image);
+                                    string savedPath = null;
+
+                                    if (!string.IsNullOrWhiteSpace(ids.fieldsAttachmentId))
+                                    {
+                                        savedPath = await DownloadAndSaveFieldAttachmentAsync(c.Id, ids.fieldsAttachmentId);
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(ids.fileId))
+                                    {
+                                        savedPath = await DownloadAndSaveFileByFileIdAsync(ids.fileId);
+                                    }
+
+                                    if (!string.IsNullOrWhiteSpace(savedPath))
+                                        doctor.Image = savedPath;
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogWarning(ex, "Failed to download File Upload (Image) for Contact {ContactId}", c.Id);
+                                }
+                            }
+
+                            // ====== 2) Attachments tab ======
+                            if (string.IsNullOrWhiteSpace(doctor.Image) && !string.IsNullOrWhiteSpace(c.Id))
+                            {
+                                try
+                                {
+                                    var attachmentId = await GetFirstAttachmentIdAsync(c.Id);
+                                    if (!string.IsNullOrWhiteSpace(attachmentId))
+                                    {
+                                        var savedPath = await DownloadAndSaveAttachmentAsync(c.Id, attachmentId);
+                                        if (!string.IsNullOrWhiteSpace(savedPath))
+                                            doctor.Image = savedPath;
+                                    }
+                                }
+                                catch (Exception attEx)
+                                {
+                                    _logger.LogWarning(attEx, "Failed to fetch/save attachment image for Zoho Contact {ContactId}", c.Id);
+                                }
+                            }
+
+                            // ====== 3) Photo endpoint ======
+                            if (string.IsNullOrWhiteSpace(doctor.Image) && !string.IsNullOrWhiteSpace(c.Id))
+                            {
+                                try
+                                {
+                                    var savedPath = await DownloadContactPhotoAsync(c.Id);
+                                    if (!string.IsNullOrWhiteSpace(savedPath))
+                                        doctor.Image = savedPath;
+                                }
+                                catch (Exception photoEx)
+                                {
+                                    _logger.LogWarning(photoEx, "Failed to download contact photo for Zoho Contact {ContactId}", c.Id);
+                                }
+                            }
+
+                            // ====== 4) Legacy URL in Image field (rare) ======
+                            if (string.IsNullOrWhiteSpace(doctor.Image) && c.Image is string imgUrl2 && LooksLikeHttpUrl(imgUrl2))
+                            {
+                                try
+                                {
+                                    var savedPath = await DownloadAndSaveProfileImageAsync(imgUrl2);
+                                    if (!string.IsNullOrWhiteSpace(savedPath))
+                                        doctor.Image = savedPath;
+                                }
+                                catch (Exception imgEx)
+                                {
+                                    _logger.LogWarning(imgEx, "Failed to download/save doctor image from Zoho for phone {Phone}", phone);
+                                }
+                            }
+
+                            if (string.IsNullOrWhiteSpace(doctor.Image))
+                                doctor.Image = await GetOrCreateDefaultProfileImageAsync();
+
+                            await _doctorRepository.AddAsync(doctor);
+                        }
+                        else if (user != null && doctor == null)
+                        {
+                            // عندك User قديم → أنشئ Doctor مرتبط
+                            doctor = new Doctor
+                            {
+                                UserId = user.Id,
+                                Code = Guid.NewGuid().ToString(),
+                                StatusId = 1,
+                                ProfileStatus = 4,
+                                CreatedDate = DateTime.UtcNow
+                            };
+                            // Ensure Image is never NULL to satisfy DB constraint
+                            if (string.IsNullOrWhiteSpace(doctor.Image))
+                                doctor.Image = await GetOrCreateDefaultProfileImageAsync();
+
+                            await _doctorRepository.AddAsync(doctor);
+
+                            // اربط ZohoId الآن لو موجود
+                            if (!string.IsNullOrWhiteSpace(zohoId))
+                                doctor.ZohoId = zohoId;
+                        }
+                    }
+
+                    // safeguard
+                    if (doctor == null)
+                    {
+                        _logger.LogWarning("Doctor is null after processing Zoho contact {ZohoId}", zohoId);
+                        skipped++;
+                        continue;
+                    }
+
+                    // (4) تحديثات User
+                    if (!string.IsNullOrWhiteSpace(phone) && user != null && user.Phone != phone)
+                        user.Phone = phone;
+
+                    if (!string.IsNullOrWhiteSpace(email) && user != null)
+                    {
+                        bool emailDifferent = string.IsNullOrWhiteSpace(user.Email) ||
+                                              !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase);
+                        if (emailDifferent)
+                        {
+                            var emailOwner = await _userRepository.GetAsync(u => u.Email == email && !u.Inactive && u.Id != user.Id);
+                            if (emailOwner == null)
+                                user.Email = email;
+                        }
+                    }
+
+                    var nameCandidate = FirstNonEmpty(c.DoctorName, c.FullName, c.FullNameAlt, ($"{c.FirstName} {c.LastName}").Trim());
+                    if (!string.IsNullOrWhiteSpace(nameCandidate) && user != null && user.Name != nameCandidate)
+                        user.Name = nameCandidate;
+
+                    // (5) تحديثات Doctor
+                    var fullNameUpd = FirstNonEmpty(c.FullName, c.FullNameAlt, nameCandidate);
+                    if (!string.IsNullOrWhiteSpace(fullNameUpd))
+                        doctor.FullName = fullNameUpd.Replace(' ', '*');
+
+                    var fullNameArUpd = FirstNonEmpty(c.FullNameAr, c.FullNameArAlt);
+                    if (!string.IsNullOrWhiteSpace(fullNameArUpd))
+                        doctor.FullNameAr = fullNameArUpd.Replace(' ', '*');
+
+                    int mappedGender2 = MapGenderId(FirstNonEmpty(c.GenderNameAlt, c.GenderName));
+                    if (mappedGender2 > 0) doctor.GenderId = mappedGender2;
+
+                    var seniorityId = await ResolveSeniorityLevelIdAsync(c.SeniorityLevel);
+                    if (seniorityId.HasValue) doctor.SeniorityLevelId = seniorityId.Value;
+
+                    var specialistId = await ResolveSpecialistIdAsync(FirstNonEmpty(c.SpecialityName, c.SpecializationName));
+                    if (specialistId.HasValue) doctor.SpecialistId = specialistId.Value;
+
+                    var natIdFinal = FirstNonEmpty(c.NationalId2, c.NationalId);
+                    if (!string.IsNullOrWhiteSpace(natIdFinal)) doctor.NationalId = natIdFinal;
+
+                    var syndIdFinal = FirstNonEmpty(c.SyndicateId2, c.SyndicateId);
+                    if (!string.IsNullOrWhiteSpace(syndIdFinal)) doctor.SyndicateId = syndIdFinal;
+
+                    if (!string.IsNullOrWhiteSpace(c.LicenseNumber)) doctor.LicenseNumber = c.LicenseNumber;
+
+                    if (!string.IsNullOrWhiteSpace(zohoId)) doctor.ZohoId = zohoId;
+
+                    doctor.IsZohoDeleted = false;
+                    doctor.ZohoLastModifiedUtc = DateTime.UtcNow;
+
+                    // محاولات جلب صورة لو فاضية فقط (منطقك القديم)
+                    if (string.IsNullOrWhiteSpace(doctor.Image) && !string.IsNullOrWhiteSpace(c.Id))
+                    {
+                        try
+                        {
+                            var ids = ExtractZohoImageIds(c.Image);
+                            string savedPath = null;
+
+                            if (!string.IsNullOrWhiteSpace(ids.fieldsAttachmentId))
+                            {
+                                savedPath = await DownloadAndSaveFieldAttachmentAsync(c.Id, ids.fieldsAttachmentId);
+                            }
+                            else if (!string.IsNullOrWhiteSpace(ids.fileId))
+                            {
+                                savedPath = await DownloadAndSaveFileByFileIdAsync(ids.fileId);
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(savedPath))
+                                doctor.Image = savedPath;
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "Failed to download File Upload (Image) for Contact {ContactId}", c.Id);
+                        }
+                    }
+
+                    // ====== 2) Attachments tab ======
+                    if (string.IsNullOrWhiteSpace(doctor.Image) && !string.IsNullOrWhiteSpace(c.Id))
+                    {
+                        try
+                        {
+                            var attachmentId = await GetFirstAttachmentIdAsync(c.Id);
+                            if (!string.IsNullOrWhiteSpace(attachmentId))
+                            {
+                                var savedPath = await DownloadAndSaveAttachmentAsync(c.Id, attachmentId);
+                                if (!string.IsNullOrWhiteSpace(savedPath))
+                                    doctor.Image = savedPath;
+                            }
+                        }
+                        catch (Exception attEx)
+                        {
+                            _logger.LogWarning(attEx, "Failed to fetch/save attachment image for Zoho Contact {ContactId}", c.Id);
+                        }
+                    }
+
+                    // ====== 3) Photo endpoint ======
+                    if (string.IsNullOrWhiteSpace(doctor.Image) && !string.IsNullOrWhiteSpace(c.Id))
+                    {
+                        try
+                        {
+                            var savedPath = await DownloadContactPhotoAsync(c.Id);
+                            if (!string.IsNullOrWhiteSpace(savedPath))
+                                doctor.Image = savedPath;
+                        }
+                        catch (Exception photoEx)
+                        {
+                            _logger.LogWarning(photoEx, "Failed to download contact photo for Zoho Contact {ContactId}", c.Id);
+                        }
+                    }
+
+                    // ====== 4) Legacy URL in Image field (rare) ======
+                    if (string.IsNullOrWhiteSpace(doctor.Image) && c.Image is string imgUrl3 && LooksLikeHttpUrl(imgUrl3))
+                    {
+                        try
+                        {
+                            var savedPath = await DownloadAndSaveProfileImageAsync(imgUrl3);
+                            if (!string.IsNullOrWhiteSpace(savedPath))
+                                doctor.Image = savedPath;
+                        }
+                        catch (Exception imgEx)
+                        {
+                            _logger.LogWarning(imgEx, "Failed to download/save doctor image from Zoho for phone {Phone}", phone);
+                        }
+                    }
+
+                    if (string.IsNullOrWhiteSpace(doctor.Image))
+                        doctor.Image = await GetOrCreateDefaultProfileImageAsync();
+
+                    // === NEW: تحديث صورة البروفايل في كل مرور (Forced refresh للأحدث من Zoho)
+                    var newProfile = await TryDownloadBestProfileImageAsync(c);
+                    if (!string.IsNullOrWhiteSpace(newProfile))
+                    {
+                        try
+                        {
+                            var oldPhysical = GetPhysicalPathFromDbUrl(doctor.Image, Path.Combine("wwwroot", "Images", "Doctor", "Profile"));
+                            if (!string.IsNullOrWhiteSpace(oldPhysical) && File.Exists(oldPhysical) &&
+                                !string.Equals(doctor.Image, newProfile, StringComparison.OrdinalIgnoreCase))
+                            {
+                                File.Delete(oldPhysical);
+                            }
+                        }
+                        catch { /* ignore */ }
+                        doctor.Image = newProfile;
+                    }
+
+                    // === NEW: Upsert لكل مستندات DoctorDocument في كل مرور
+                    await SaveDoctorDocumentsFromZohoAsync(doctor, c);
+
+                    processed++;
+                    unitOfWork.Commit();
+
+                    upserts++;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Skipped a contact due to error");
+                    skipped++;
+                }
             }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error importing users from Zoho");
-                throw;
-            }
+
+            // كومِت نهائي
+            unitOfWork.Commit();
+
+            _logger.LogInformation("Zoho import finished. Upserts={Upserts}, Skipped={Skipped}", upserts, skipped);
+            return upserts;
         }
 
         private string NormalizePhone(string input)
@@ -1156,6 +1571,54 @@ namespace SalamTech.BLL.Services
             {
                 return null;
             }
+        }
+
+        // === NEW: أفضل مصدر لصورة البروفايل (للتحديث القسري كل مرور)
+        private async Task<string> TryDownloadBestProfileImageAsync(ZohoDoctorDto c)
+        {
+            if (string.IsNullOrWhiteSpace(c?.Id)) return null;
+
+            var ids = ExtractZohoImageIds(c.Image);
+            if (!string.IsNullOrWhiteSpace(ids.fieldsAttachmentId))
+            {
+                var p = await DownloadAndSaveFieldAttachmentAsync(c.Id, ids.fieldsAttachmentId);
+                if (!string.IsNullOrWhiteSpace(p)) return p;
+            }
+            if (!string.IsNullOrWhiteSpace(ids.fileId))
+            {
+                var p = await DownloadAndSaveFileByFileIdAsync(ids.fileId);
+                if (!string.IsNullOrWhiteSpace(p)) return p;
+            }
+
+            var attId = await GetFirstAttachmentIdAsync(c.Id);
+            if (!string.IsNullOrWhiteSpace(attId))
+            {
+                var p = await DownloadAndSaveAttachmentAsync(c.Id, attId);
+                if (!string.IsNullOrWhiteSpace(p)) return p;
+            }
+
+            {
+                var p = await DownloadContactPhotoAsync(c.Id);
+                if (!string.IsNullOrWhiteSpace(p)) return p;
+            }
+
+            var url = c.Image as string;
+            if (!string.IsNullOrWhiteSpace(url) && LooksLikeHttpUrl(url))
+            {
+                var p = await DownloadAndSaveProfileImageAsync(url);
+                if (!string.IsNullOrWhiteSpace(p)) return p;
+            }
+
+            return null;
+        }
+
+        // === NEW: تحويل URL DB لمسار فعلي على السيرفر
+        private string GetPhysicalPathFromDbUrl(string dbUrl, string defaultFolder)
+        {
+            var baseRoot = ResolveWebRootBasePath();
+            if (!string.IsNullOrWhiteSpace(dbUrl) && dbUrl.StartsWith("/"))
+                return Path.Combine(baseRoot, "wwwroot", dbUrl.TrimStart('/'));
+            return Path.Combine(baseRoot, defaultFolder);
         }
     }
 }

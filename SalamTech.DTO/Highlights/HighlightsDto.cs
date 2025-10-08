@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Text;
+using SalamTech.DTO.Blog;
 
 namespace SalamTech.DTO
 {
@@ -41,6 +42,7 @@ namespace SalamTech.DTO
         public bool isVideo { get; set; }
         public int TypeID { get; set; }
         public List<string> Links { get; set; }
+        public List<PostSectionDto> Sections { get; set; }
 
     }
     public class CreateBlog

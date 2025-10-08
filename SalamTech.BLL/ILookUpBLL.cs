@@ -62,16 +62,9 @@ namespace SalamTech.BLL
         Task<IResponse<bool>> DeleteBlog(int blogId);
         Task<IResponse<GetBlogDto>> GetBlogById(int blogId);
 
-        // PostBlog CRUD Operations
-        Task<IResponse<PostBlogDto>> GetPostBlogById(int postId);
-        Task<IResponse<List<PostBlogDto>>> GetPostBlogsByBlogId(int blogId);
-        Task<IResponse<PostBlogDto>> CreatePostBlog(CreatePostBlogDto createPostBlog, string? imagePath = null);
-        Task<IResponse<PostBlogDto>> UpdatePostBlog(int postId, UpdatePostBlogDto updatePostBlog, string? imagePath = null);
-        Task<IResponse<bool>> DeletePostBlog(int postId);
-
         // PostSection CRUD Operations
         Task<IResponse<PostSectionDto>> GetPostSectionById(int sectionId);
-        Task<IResponse<List<PostSectionDto>>> GetPostSectionsByPostId(int postId);
+        Task<IResponse<List<PostSectionDto>>> GetPostSectionsByBlogId(int postId);
         Task<IResponse<PostSectionDto>> CreatePostSection(CreatePostSectionDto createPostSection, string? imagePath = null);
         Task<IResponse<PostSectionDto>> UpdatePostSection(int sectionId, UpdatePostSectionDto updatePostSection, string? imagePath = null);
         Task<IResponse<bool>> DeletePostSection(int sectionId);

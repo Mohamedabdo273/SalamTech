@@ -14,7 +14,7 @@ namespace SalamTech.Core.Entities
         public string DocumentUrl { get; set; }
         public DateTime? CrreatedDate { get; set; }
 
-        public virtual Doctor Doctor { get; set; }
+        public virtual Doctor Doctor { get; set; }  
         public virtual LegalDocumentType LegalDocumentType { get; set; }
     }
 }

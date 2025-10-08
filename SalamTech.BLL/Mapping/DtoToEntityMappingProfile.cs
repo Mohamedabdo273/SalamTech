@@ -195,13 +195,6 @@ namespace SalamTech.BLL.Mapping
             CreateMap<CreateTicketsDTO, CRM_Tickets>();
             CreateMap<HealthEntityVideoDto, HealthEntityVideos>();
 
-            // Blog and Post mappings
-            CreateMap<CreatePostBlogDto, PostBlog>()
-                .ForMember(dest => dest.BlogId, opt => opt.MapFrom(src => src.BlogId)); 
-            CreateMap<UpdatePostBlogDto, PostBlog>()
-                 .ForAllMembers(opts => opts.Condition((src, dest, srcMember) =>
-                    srcMember != null &&
-                    (!(srcMember is string str) || !string.IsNullOrEmpty(str)))); ;
             CreateMap<CreatePostSectionDto, PostSection>();
             CreateMap<UpdatePostSectionDto, PostSection>()
                 .ForAllMembers(opts => opts.Condition((src, dest, srcMember) => 

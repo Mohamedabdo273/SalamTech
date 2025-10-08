@@ -53,7 +53,6 @@ namespace SalamTech.BLL
         private readonly IRepository<Doctor_Videos> _doctor_Videos;
         private readonly IRepository<V_test> _v_testRepository; 
         private readonly IRepository<HomeService> _HomeService;
-        private readonly IRepository<PostBlog> _postBlogRepository;
         private readonly IRepository<PostSection> _postSectionRepository;
         private readonly IRepository<Blog> _blogRepository;
         private IRepository<Day> _dayRepository;
@@ -170,7 +169,6 @@ namespace SalamTech.BLL
          IRepository<Doctor_Videos> doctor_Videos,
          IRepository<V_test> v_testRepository,
          IRepository<HomeService> homeService,
-         IRepository<PostBlog> postBlogRepository,
          IRepository<PostSection> postSectionRepository
          
             )
@@ -233,7 +231,6 @@ namespace SalamTech.BLL
             _doctor_Videos = doctor_Videos;
             _v_testRepository = v_testRepository; 
             _HomeService = homeService;
-            _postBlogRepository = postBlogRepository;
             _postSectionRepository = postSectionRepository;
         }
         public async Task<IResponse<List<GetDaysDto>>> GetDays(string lang)
@@ -1054,18 +1051,18 @@ namespace SalamTech.BLL
 
                 //var result = regex.Replace("Some!D#Text_With%Special$Character", string.Empty);
 
-                foreach (var item in dto)
-                {
-                    item.Description = Regex.Replace(item.Description, @"[^\u0600-\u06FF]+ ", " ").Replace("\n", "").Replace("\r", "").Replace("\u000b", "");
+                //foreach (var item in dto)
+                //{
+                //    item.Description = Regex.Replace(item.Description, @"[^\u0600-\u06FF]+ ", " ").Replace("\n", "").Replace("\r", "").Replace("\u000b", "");
 
-                    item.Links = _Blog_LinksRefRepository.Where(a => a.BlogID == item.id).Select(a => a.refLink).ToList();
-                }
-                var docVideos = _doctor_Videos.GetAll();
-                foreach (var item in docVideos)
-                {
-                    GetBlogDto blog = new GetBlogDto() { id = item.Id, Description = "", TypeID = 4, inactive = false, Title = "", image = item.VideoURL, Links = new List<string>() { item.VideoURL }, isVideo = true };
-                    dto.Add(blog);
-                }
+                //    item.Links = _Blog_LinksRefRepository.Where(a => a.BlogID == item.id).Select(a => a.refLink).ToList();
+                //}
+                //var docVideos = _doctor_Videos.GetAll();
+                //foreach (var item in docVideos)
+                //{
+                //    GetBlogDto blog = new GetBlogDto() { id = item.Id, Description = "", TypeID = 4, inactive = false, Title = "", image = item.VideoURL, Links = new List<string>() { item.VideoURL }, isVideo = true };
+                //    dto.Add(blog);
+                //}
                 response.Data = dto;
 
             }
@@ -1101,6 +1098,14 @@ namespace SalamTech.BLL
                     .ToList();
                 
                 blogDto.Links = links;
+
+                // Get blog post sections
+                var sections = _postSectionRepository
+                    .Where(s => s.BlogId == blogId)
+                    .OrderBy(s => s.Order)
+                    .ToList();
+
+                blogDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
                 response.Data = blogDto;
             }
             catch (Exception ex)
@@ -1646,218 +1651,7 @@ namespace SalamTech.BLL
         }
 
         #region PostBlog CRUD Operations
-
-        public async Task<IResponse<PostBlogDto>> GetPostBlogById(int postId)
-        {
-            var response = new Response<PostBlogDto>();
-            try
-            {
-                var postBlog = await _postBlogRepository.GetByIdAsync(postId);
-                if (postBlog == null)
-                {
-                    response.Success = false;
-                    response.MessageCode = 404;
-                    response.Message = "Post blog not found";
-                    return response;
-                }
-
-                var postBlogDto = _mapper.Map<PostBlogDto>(postBlog);
-        
-        // Get associated sections
-        var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postId);
-        postBlogDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
-        
-        response.Data = postBlogDto;
-            }
-            catch (Exception ex)
-            {
-                response.Success = false;
-                response.MessageCode = 500;
-                response.Message = ErrorMessage.InternalServerError;
-            }
-            return response;
-        }
-
-        public async Task<IResponse<List<PostBlogDto>>> GetPostBlogsByBlogId(int blogId)
-        {
-            var response = new Response<List<PostBlogDto>>();
-            try
-            {
-                // Get the blog details
-                var blog = await _blogRepository.GetByIdAsync(blogId);
-                if (blog == null)
-                {
-                    response.Success = false;
-                    response.Message = "Blog not found";
-                    return response;
-                }
-
-                // If NewBlog is false, create a single post with blog details if it doesn't exist
-                if (!blog.NewBlog)
-                {
-                    // Check if any posts exist for this blog
-                    var existingPosts = await _postBlogRepository.GetManyAsync(p => p.BlogId == blogId);
-                    var postsList = new List<PostBlog>();
-                    await foreach (var post in existingPosts)
-                    {
-                        postsList.Add(post);
-                    }
-                    
-                    if (!postsList.Any())
-                    {
-                        var newPost = new PostBlog
-                        {
-                            Title = blog.Title,
-                            Description = blog.Description,
-                            HeroImageUrl = blog.image,
-                            BlogId = blog.id
-                        };
-                        
-                        await _postBlogRepository.AddAsync(newPost);
-                        _unitOfWork.Commit();
-                        
-                        // Map the newly created post to DTO
-                        var postBlogDto = _mapper.Map<PostBlogDto>(newPost);
-                        postBlogDto.Sections = new List<PostSectionDto>();
-                        response.Data = new List<PostBlogDto> { postBlogDto };
-                    }
-                    else
-                    {
-                        // Return existing posts
-                        var postDtos = new List<PostBlogDto>();
-                        await foreach (var post in existingPosts)
-                        {
-                            var postDto = _mapper.Map<PostBlogDto>(post);
-                            var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == post.Id);
-                            postDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
-                            postDtos.Add(postDto);
-                        }
-                        response.Data = postDtos;
-                    }
-                }
-                else
-                {
-                    // If NewBlog is true, get the actual posts
-                    var postBlogs = await _postBlogRepository.GetManyAsync(p => p.BlogId == blogId);
-                    var postBlogDtos = new List<PostBlogDto>();
-
-                    await foreach (var postBlog in postBlogs)
-                    {
-                        var postBlogDto = _mapper.Map<PostBlogDto>(postBlog);
-                        
-                        // Get associated sections
-                        var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postBlog.Id);
-                        postBlogDto.Sections = _mapper.Map<List<PostSectionDto>>(sections);
-                        
-                        postBlogDtos.Add(postBlogDto);
-                    }
-
-                    response.Data = postBlogDtos;
-                }
-            }
-            catch (Exception ex)
-            {
-                response.Success = false;
-                response.MessageCode = 500;
-                response.Message = ErrorMessage.InternalServerError;
-            }
-            return response;
-        }
-
-        public async Task<IResponse<PostBlogDto>> CreatePostBlog(CreatePostBlogDto createPostBlog, string? imagePath = null)
-        {
-            var response = new Response<PostBlogDto>();
-            try
-            {
-                var post = _mapper.Map<PostBlog>(createPostBlog);
-                post.HeroImageUrl = imagePath; // Set the image path
-
-                await _postBlogRepository.AddAsync(post);
-                _unitOfWork.Commit();
-
-                response.Data = _mapper.Map<PostBlogDto>(post);
-                response.Success = true;
-            }
-            catch (Exception ex)
-            {
-                response.Message = ex.Message;
-                response.Success = false;
-            }
-            return response;
-        }
-
-        public async Task<IResponse<PostBlogDto>> UpdatePostBlog(int postId, UpdatePostBlogDto updatePostBlog, string? imagePath = null)
-        {
-            var response = new Response<PostBlogDto>();
-            try
-            {
-                var post = await _postBlogRepository.GetByIdAsync(postId);
-                if (post == null)
-                {
-                    response.Message = "Post not found";
-                    return response;
-                }
-
-                _mapper.Map(updatePostBlog, post);
-
-                // Only update image path if a new one is provided
-                if (imagePath != null)
-                {
-                    post.HeroImageUrl = imagePath;
-                }
-                post.Id = postId;
-                post.BlogId = post.BlogId;
-                _postBlogRepository.Update(post);
-                _unitOfWork.Commit();
-
-                response.Data = _mapper.Map<PostBlogDto>(post);
-                response.Success = true;
-            }
-            catch (Exception ex)
-            {
-                response.Message = ex.Message;
-                response.Success = false;
-            }
-            return response;
-        }
-
-        public async Task<IResponse<bool>> DeletePostBlog(int postId)
-        {
-            var response = new Response<bool>();
-            try
-            {
-                var postBlog = await _postBlogRepository.GetByIdAsync(postId);
-                if (postBlog == null)
-                {
-                    response.Success = false;
-                    response.MessageCode = 404;
-                    response.Message = "Post blog not found";
-                    return response;
-                }
-
-                // Delete associated sections first
-                var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postId);
-                await foreach (var section in sections)
-                {
-                    _postSectionRepository.Delete(section);
-                }
-
-                // Delete the post
-                _postBlogRepository.Delete(postBlog);
-                _unitOfWork.Commit();
-
-                response.Data = true;
-                response.Message = "Post blog deleted successfully";
-            }
-            catch (Exception ex)
-            {
-                response.Success = false;
-                response.MessageCode = 500;
-                response.Message = ErrorMessage.InternalServerError;
-            }
-            return response;
-        }
-
+       
         #endregion
 
         #region PostSection CRUD Operations
@@ -1887,12 +1681,12 @@ namespace SalamTech.BLL
             return response;
         }
 
-        public async Task<IResponse<List<PostSectionDto>>> GetPostSectionsByPostId(int postId)
+        public async Task<IResponse<List<PostSectionDto>>> GetPostSectionsByBlogId(int BLogId)
         {
             var response = new Response<List<PostSectionDto>>();
             try
             {
-                var sections = await _postSectionRepository.GetManyAsync(s => s.PostId == postId);
+                var sections = await _postSectionRepository.GetManyAsync(s => s.BlogId == BLogId);
                 response.Data = _mapper.Map<List<PostSectionDto>>(sections);
             }
             catch (Exception ex)
@@ -1945,7 +1739,7 @@ namespace SalamTech.BLL
                     section.ImageUrl = imagePath;
                 }
                 section.Id = sectionId;
-                section.PostId = section.PostId;
+                section.BlogId = section.BlogId;
                 _postSectionRepository.Update(section);
                 _unitOfWork.Commit();
 

@@ -442,36 +442,39 @@ namespace SalamTech.BLL
             var result = validator.Validate(userDto);
             if (result.IsValid)
             {
-                var user = await _userRepository.GetAsync(us => (us.Email == userDto.Email || us.Phone == userDto.Phone) && us.UserTypeId == userDto.UserTypeId && us.Inactive == false && us.IsVerified == true);
-                string errorMessages = string.Empty;
-                if (user != null)
+                // 1) Phone must be unique (always required)
+                var userByPhone = await _userRepository.GetAsync(us => us.Phone == userDto.Phone
+                                                                      && us.UserTypeId == userDto.UserTypeId
+                                                                      && us.Inactive == false
+                                                                      && us.IsVerified == true);
+                if (userByPhone != null)
                 {
-                    var existingEmail = user.Email ?? string.Empty;
-                    var inputEmail = userDto.Email ?? string.Empty;
-
-                    if (user.IsVerified == true && user.Phone == userDto.Phone && string.Equals(existingEmail, inputEmail, StringComparison.OrdinalIgnoreCase))
-                    {
-                        errorMessages = ErrorMessage.PhoneAndEmailAlreadyRegisted;
-                    }
-                    else if (user.IsVerified == true && user.Phone == userDto.Phone)
-                    {
-                        errorMessages = ErrorMessage.PhoneAlreadyRegisted;
-                    }
-                    else if (user.IsVerified == true && !string.IsNullOrEmpty(inputEmail) && string.Equals(existingEmail, inputEmail, StringComparison.OrdinalIgnoreCase))
-                    {
-                        errorMessages = ErrorMessage.EmailAlreadyRegisted;
-                    }
                     response.Success = false;
                     response.MessageCode = 404;
-                    response.Message = errorMessages;
+                    response.Message = ErrorMessage.PhoneAlreadyRegisted;
+                    return response;
                 }
-                else
-                {
-                    response.Data = new GetUserDto();
 
-                    response.Success = true;
-                    response.MessageCode = 200;
+                // 2) Email uniqueness only when provided
+                if (!string.IsNullOrWhiteSpace(userDto.Email))
+                {
+                    var normalizedEmail = userDto.Email.Trim();
+                    var userByEmail = await _userRepository.GetAsync(us => us.Email == normalizedEmail
+                                                                            && us.UserTypeId == userDto.UserTypeId
+                                                                            && us.Inactive == false
+                                                                            && us.IsVerified == true);
+                    if (userByEmail != null)
+                    {
+                        response.Success = false;
+                        response.MessageCode = 404;
+                        response.Message = ErrorMessage.EmailAlreadyRegisted;
+                        return response;
+                    }
                 }
+
+                response.Data = new GetUserDto();
+                response.Success = true;
+                response.MessageCode = 200;
             }
             else
             {

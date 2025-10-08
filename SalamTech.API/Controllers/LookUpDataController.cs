@@ -1633,235 +1633,12 @@ namespace SalamTech.API.Controllers
 
             return BadRequest(response);
         }
-
-        /// <summary>
-        /// Get post by ID
-        /// </summary>
-        [HttpGet("posts/{postId}")]
-        public async Task<ActionResult<PostBlogDto>> GetPostBlogById(int postId)
-        {
-            var response = await _lookUpBLL.GetPostBlogById(postId);
-
-            if (response.Success)
-            {
-                if (response.Data != null)
-                    return Ok(response);
-                return NotFound(response);
-            }
-
-            return BadRequest(response);
-        }
-
-        /// <summary>
-        /// Get all posts for a blog
-        /// </summary>
-        [HttpGet("blogs/{blogId}/posts")]
-        public async Task<ActionResult<List<PostBlogDto>>> GetPostBlogsByBlogId(int blogId)
-        {
-            var response = await _lookUpBLL.GetPostBlogsByBlogId(blogId);
-
-            if (response.Success)
-                return Ok(response);
-
-            return BadRequest(response);
-        }
-
-        /// <summary>
-        /// Create a new post
-        /// </summary>
-        [HttpPost("posts")]
-        public async Task<ActionResult<PostBlogDto>> CreatePostBlog([FromForm] CreatePostBlogDto createPostBlog, IFormFile? imageFile)
-        {
-            string imagePath = null;
-
-            if (imageFile != null)
-            {
-                ReSizeImage reSizeImage = new ReSizeImage();
-                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
-
-                if (imageValidation != null)
-                {
-                    return BadRequest(new BaseResponse()
-                    {
-                        Message = imageValidation,
-                        MessageCode = StatusCodes.Status406NotAcceptable,
-                        Sucess = false
-                    });
-                }
-
-                try
-                {
-                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
-                    var folderName = Path.Combine("wwwroot", "Images", "PostImages");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    if (!Directory.Exists(pathToSave))
-                        Directory.CreateDirectory(pathToSave);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
-                    fileName = $"post_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    imagePath = Path.Combine("/Images/PostImages/", fileName).Replace("\\", "/");
-
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
-                    {
-                        await imageResize.SaveAsJpegAsync(stream);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
-                    {
-                        Message = "Error processing image: " + ex.Message,
-                        MessageCode = StatusCodes.Status500InternalServerError,
-                        Sucess = false
-                    });
-                }
-            }
-
-            var response = await _lookUpBLL.CreatePostBlog(createPostBlog, imagePath);
-
-            if (response.Success)
-                return CreatedAtAction(nameof(CreatePostBlog), new { culture = Request.RouteValues["culture"], sectionId = response.Data.Id }, response);
-
-            return BadRequest(response);
-        }
-
-        [HttpPut("posts/{postId}")]
-        public async Task<ActionResult<PostBlogDto>> UpdatePostBlog(int postId, [FromForm] UpdatePostBlogDto updatePostBlog, IFormFile? imageFile)
-        {
-            if (postId != postId)
-                return BadRequest("Post ID mismatch");
-
-            string imagePath = null;
-            string oldImagePath = null;
-
-            var currentPostResponse = await _lookUpBLL.GetPostBlogById(postId);
-            if (currentPostResponse.Success && currentPostResponse.Data != null)
-            {
-                oldImagePath = currentPostResponse.Data.HeroImageUrl;
-            }
-
-            if (imageFile != null)
-            {
-                ReSizeImage reSizeImage = new ReSizeImage();
-                var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
-
-                if (imageValidation != null)
-                {
-                    return BadRequest(new BaseResponse()
-                    {
-                        Message = imageValidation,
-                        MessageCode = StatusCodes.Status406NotAcceptable,
-                        Sucess = false
-                    });
-                }
-
-                try
-                {
-                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
-                    var folderName = Path.Combine("wwwroot", "Images", "PostImages");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    if (!Directory.Exists(pathToSave))
-                        Directory.CreateDirectory(pathToSave);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
-                    fileName = $"post_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    imagePath = Path.Combine("/Images/PostImages/", fileName).Replace("\\", "/");
-
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
-                    {
-                        await imageResize.SaveAsJpegAsync(stream);
-                    }
-
-                    // Delete old image if it exists
-                    if (!string.IsNullOrEmpty(oldImagePath))
-                    {
-                        var oldImageFullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", oldImagePath.TrimStart('/'));
-                        if (System.IO.File.Exists(oldImageFullPath))
-                        {
-                            try
-                            {
-                                System.IO.File.Delete(oldImageFullPath);
-                            }
-                            catch (Exception ex)
-                            {
-                                Console.WriteLine($"Error deleting old post image: {ex.Message}");
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
-                    {
-                        Message = "Error processing image: " + ex.Message,
-                        MessageCode = StatusCodes.Status500InternalServerError,
-                        Sucess = false
-                    });
-                }
-            }
-
-            var response = await _lookUpBLL.UpdatePostBlog(postId, updatePostBlog, imagePath);
-
-            if (response.Success)
-                return Ok(response);
-
-            return BadRequest(response);
-        }
-
-        [HttpDelete("posts/{postId}")]
-        public async Task<IActionResult> DeletePostBlog(int postId)
-        {
-            // Get the post first to get the image path
-            var postResponse = await _lookUpBLL.GetPostBlogById(postId);
-            if (!postResponse.Success || postResponse.Data == null)
-            {
-                return NotFound(new BaseResponse()
-                {
-                    Message = "Post not found",
-                    MessageCode = StatusCodes.Status404NotFound,
-                    Sucess = false
-                });
-            }
-
-            var imagePath = postResponse.Data.HeroImageUrl;
-
-            // Delete the post
-            var response = await _lookUpBLL.DeletePostBlog(postId);
-
-            if (response.Success)
-            {
-                // If post was deleted successfully, delete the associated image
-                if (!string.IsNullOrEmpty(imagePath))
-                {
-                    var fullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", imagePath.TrimStart('/'));
-                    if (System.IO.File.Exists(fullPath))
-                    {
-                        try
-                        {
-                            System.IO.File.Delete(fullPath);
-                        }
-                        catch (Exception ex)
-                        {
-                            Console.WriteLine($"Error deleting post image: {ex.Message}");
-                        }
-                    }
-                }
-                return NoContent();
-            }
-
-            return BadRequest(response);
-        }
-
-
+    
         /// <summary>
         /// Get section by ID
         /// </summary>
         [HttpGet("sections/{sectionId}")]
-        public async Task<ActionResult<PostSectionDto>> GetPostSectionById(int sectionId)
+        public async Task<ActionResult<PostSectionDto>> GetPostSectionsById(int sectionId)
         {
             var response = await _lookUpBLL.GetPostSectionById(sectionId);
 
@@ -1879,9 +1656,9 @@ namespace SalamTech.API.Controllers
         /// Get all sections for a post
         /// </summary>
         [HttpGet("posts/{postId}/sections")]
-        public async Task<ActionResult<List<PostSectionDto>>> GetPostSectionsByPostId(int postId)
+        public async Task<ActionResult<List<PostSectionDto>>> GetPostSectionsByBlogId(int BlogId)
         {
-            var response = await _lookUpBLL.GetPostSectionsByPostId(postId);
+            var response = await _lookUpBLL.GetPostSectionsByBlogId(BlogId);
 
             if (response.Success)
                 return Ok(response);
@@ -1947,7 +1724,7 @@ namespace SalamTech.API.Controllers
             var response = await _lookUpBLL.CreatePostSection(createPostSection, imagePath);
 
             if (response.Success)
-                return CreatedAtAction(nameof(GetPostSectionById), new { culture = Request.RouteValues["culture"], sectionId = response.Data.Id }, response);
+                return CreatedAtAction(nameof(GetPostSectionsByBlogId), new { culture = Request.RouteValues["culture"], sectionId = response.Data.Id }, response);
 
             return BadRequest(response);
         }
