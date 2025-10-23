@@ -1,4 +1,4 @@
-﻿using Helper;
+using Helper;
 using Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -19,7 +19,7 @@ using System.Threading.Tasks;
 
 namespace SalamTech.API.Controllers
 {
-    [Authorize]
+   // [Authorize]
     [Route("api/{culture}/[controller]")]
     [ApiController]
     public class DoctorClinicController : BaseController
@@ -65,7 +65,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Clinic/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Clinic/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -394,7 +394,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(clinicGallery.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Clinic/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Clinic/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -482,7 +482,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Clinic/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Clinic/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -813,7 +813,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(clinicGallery.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Clinic/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Clinic/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);

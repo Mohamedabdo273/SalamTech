@@ -11,7 +11,8 @@ namespace SalamTech.DTO
         public string Name { get; set; }
    
         public string NameAr { get; set; }
-        
+        public float Latitude { get; set; }
+        public float Longitude { get; set; }
         public int CityId { get; set; }
         public bool Inactive { get; set; } = false;
     }
@@ -21,6 +22,8 @@ namespace SalamTech.DTO
 
         public int Id { get; set; }
         public string Name { get; set; }
+        public float Latitude { get; set; }
+        public float Longitude { get; set; }
 
     }
 

@@ -1415,8 +1415,7 @@ namespace SalamTech.API.Controllers
         }
 
 
-        [Route("[action]")]
-        [HttpPost]
+        [HttpPost("CreateSalamtakGateBlog")]
         public async Task<ActionResult<GetBlogDto>> CreateSalamtakGateBlog([FromForm] CreateBlog createBlog, IFormFile? imageFile)
         {
 
@@ -1427,42 +1426,71 @@ namespace SalamTech.API.Controllers
                 var imageValidation = reSizeImage.CheckImageSizeExtension(imageFile.FileName, imageFile.Length);
                 if (imageValidation == null)
                 {
-                    var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
-                    //    var folderName = Path.Combine("Images", "Highlights");
-                    var folderName = Path.Combine("wwwroot", "Images\\Highlights");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Highlights/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    try
                     {
-                        imageResize.SaveAsJpeg(stream);
+                        using var readStream = imageFile.OpenReadStream();
+                        using var loadedImage = Image.Load(readStream);
+                        var imageResize = reSizeImage.ResizeImage(loadedImage, 700, 700);
 
-                    }
+                        //    var folderName = Path.Combine("Images", "Highlights");
+                        var folderName = Path.Combine("wwwroot", "Images", "Highlights");
+                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
 
-                    var response = await _lookUpBLL.CreateBlog(createBlog, dbPath);
-                    if (response != null)
-                    {
-                        if (response.Success)
+                        if (!Directory.Exists(pathToSave))
+                            Directory.CreateDirectory(pathToSave);
+
+                        var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
+                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
+                        var fullPath = Path.Combine(pathToSave, fileName);
+                        var dbPath = Path.Combine("/Images/Highlights/", fileName).Replace("\\", "/");
+                        using (var stream = new FileStream(fullPath, FileMode.Create))
                         {
-                            return Ok(response);
+                            await imageResize.SaveAsJpegAsync(stream);
+
+                        }
+
+                        var response = await _lookUpBLL.CreateBlog(createBlog, dbPath);
+                        if (response != null)
+                        {
+                            if (response.Success)
+                            {
+                                return Ok(response);
+                            }
+                            else
+                            {
+                                return BadRequest(response);
+                            }
+
                         }
                         else
                         {
-                            return BadRequest(response);
+                            return Unauthorized(
+                              new BaseResponse()
+                              {
+
+                                  MessageCode = StatusCodes.Status404NotFound,
+                              });
                         }
-
                     }
-                    else
+                    catch (SixLabors.ImageSharp.ImageFormatException)
                     {
-                        return Unauthorized(
-                          new BaseResponse()
-                          {
-
-                              MessageCode = StatusCodes.Status404NotFound,
-                          });
+                        return BadRequest(
+                             new BaseResponse()
+                             {
+                                 Message = "Invalid or corrupted image. Please upload a valid JPG/PNG/JPEG image.",
+                                 MessageCode = StatusCodes.Status406NotAcceptable,
+                                 Sucess = false
+                             });
+                    }
+                    catch (Exception ex)
+                    {
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse()
+                            {
+                                Message = "Error processing image: " + ex.Message,
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
                 }
 
@@ -1724,7 +1752,7 @@ namespace SalamTech.API.Controllers
             var response = await _lookUpBLL.CreatePostSection(createPostSection, imagePath);
 
             if (response.Success)
-                return CreatedAtAction(nameof(GetPostSectionsByBlogId), new { culture = Request.RouteValues["culture"], sectionId = response.Data.Id }, response);
+                return CreatedAtAction(nameof(GetPostSectionsById), new { culture = Request.RouteValues["culture"], sectionId = response.Data.Id }, response);
 
             return BadRequest(response);
         }

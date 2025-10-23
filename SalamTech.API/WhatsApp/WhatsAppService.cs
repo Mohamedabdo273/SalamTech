@@ -74,7 +74,6 @@ namespace SalamTech.API.WhatsApp
             return digits.StartsWith("+") ? digits : $"+{digits}";
         }
     }
-
     public class WhatsAppSettings
     {
         public string AccountSid { get; set; }

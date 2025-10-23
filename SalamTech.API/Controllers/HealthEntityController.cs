@@ -1,4 +1,4 @@
-﻿using Helper;
+using Helper;
 using Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -69,7 +69,7 @@ namespace SalamTech.API.Controllers
                         var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
                         fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                         var fullPath = Path.Combine(pathToSave, fileName);
-                        var dbPath = Path.Combine("/Images/HealthEntity/Logo/", fileName);
+                        var dbPath = Path.Combine("/wwwroot/Images/HealthEntity/Logo/", fileName);
                         using (var stream = new FileStream(fullPath, FileMode.Create))
                         {
                             imageResize.SaveAsJpeg(stream);
@@ -454,7 +454,7 @@ namespace SalamTech.API.Controllers
                         var fileName = ContentDispositionHeaderValue.Parse(ID_Front.ContentDisposition).FileName.Trim('"');
                         fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                         var fullPath = Path.Combine(pathToSave, fileName);
-                        dbPath = Path.Combine("/Images/HealthEntity/Poly_Owner/", fileName);
+                        dbPath = Path.Combine("/wwwroot/Images/HealthEntity/Poly_Owner/", fileName);
                         using (var stream = new FileStream(fullPath, FileMode.Create))
                         {
                             imageResize.SaveAsJpeg(stream);
@@ -540,7 +540,7 @@ namespace SalamTech.API.Controllers
                         var fileName = ContentDispositionHeaderValue.Parse(TaxCertificateImage.ContentDisposition).FileName.Trim('"');
                         fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                         var fullPath = Path.Combine(pathToSave, fileName);
-                        dbPath = Path.Combine("/Images/HealthEntity/Poly_Info/", fileName);
+                        dbPath = Path.Combine("/wwwroot/Images/HealthEntity/Poly_Info/", fileName);
                         using (var stream = new FileStream(fullPath, FileMode.Create))
                         {
                             imageResize.SaveAsJpeg(stream);
@@ -939,7 +939,7 @@ namespace SalamTech.API.Controllers
                         var fileName = ContentDispositionHeaderValue.Parse(TaxCertificateImage2.ContentDisposition).FileName.Trim('"');
                         fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                         var fullPath = Path.Combine(pathToSave, fileName);
-                        var dbPath = Path.Combine("/Images/HealthEntity/Poly_Info/", fileName);
+                        var dbPath = Path.Combine("/wwwroot/Images/HealthEntity/Poly_Info/", fileName);
                         using (var stream = new FileStream(fullPath, FileMode.Create))
                         {
                             imageResize.SaveAsJpeg(stream);

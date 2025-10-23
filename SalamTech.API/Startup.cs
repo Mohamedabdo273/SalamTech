@@ -1,4 +1,4 @@
-using AutoMapper;
+﻿using AutoMapper;
 using Helper.Secuirty;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -193,7 +193,18 @@ namespace SalamTech.API
             }
 
             app.UseHttpsRedirection();
-            app.UseStaticFiles();
+            app.UseStaticFiles(); 
+
+            var innerWwwroot = Path.Combine(env.WebRootPath ?? env.ContentRootPath, "wwwroot");
+            if (Directory.Exists(innerWwwroot))
+            {
+                app.UseStaticFiles(new StaticFileOptions
+                {
+                    FileProvider = new PhysicalFileProvider(innerWwwroot),
+                    RequestPath = "" // نفس الجذر
+                });
+            }
+
             app.UseRouting(); app.UseCors(x => x
                 .SetIsOriginAllowed(origin => true)
                 .AllowAnyMethod()

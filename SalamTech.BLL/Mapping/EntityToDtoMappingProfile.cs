@@ -41,9 +41,34 @@ namespace SalamTech.BLL.Mapping
 {
     public class EntityToDtoMappingProfile : Profile
     {
+        private class ImagePathConverter : IValueConverter<string, string>
+        {
+            public string Convert(string sourceMember, ResolutionContext context)
+            {
+                if (string.IsNullOrWhiteSpace(sourceMember)) return sourceMember;
+                if (sourceMember.StartsWith("/wwwroot", StringComparison.OrdinalIgnoreCase)) return sourceMember;
+                if (sourceMember.StartsWith("/Images", StringComparison.OrdinalIgnoreCase)) return "/wwwroot" + sourceMember;
+                return sourceMember;
+            }
+        }
         public EntityToDtoMappingProfile()
         {
-
+            ForAllPropertyMaps(
+                pm => pm?.DestinationMember is System.Reflection.PropertyInfo pi
+                      && pi.PropertyType == typeof(string)
+                      && (
+                          pi.Name.Equals("Image", StringComparison.OrdinalIgnoreCase) ||
+                          pi.Name.Equals("ImageUrl", StringComparison.OrdinalIgnoreCase) ||
+                          pi.Name.Equals("ImageURL", StringComparison.OrdinalIgnoreCase) ||
+                          pi.Name.Equals("DoctorImage", StringComparison.OrdinalIgnoreCase) ||
+                          pi.Name.Equals("PatientImage", StringComparison.OrdinalIgnoreCase) ||
+                          pi.Name.EndsWith("Image", StringComparison.OrdinalIgnoreCase)
+                      ),
+                (pm, cfg) =>
+                {
+                    cfg.ConvertUsing(new ImagePathConverter());
+                }
+            );
 
             #region
             CreateMap<BloodType, GetBloodTypeDto>();
@@ -638,10 +663,17 @@ namespace SalamTech.BLL.Mapping
                       var phones = new List<string>();
                       foreach (var item in src.HealthEntityPhones)
                       {
-                          var p = item.Phone.Split('-');
-                          foreach (var ph in p)
+                          if (!string.IsNullOrWhiteSpace(item.Phone))
                           {
-                              phones.Add(ph.Replace("'", "").Replace(" ", "").Trim());
+                              var p = item.Phone.Split('-');
+                              foreach (var ph in p)
+                              {
+                                  var cleaned = ph?.Replace("'", "").Replace(" ", "").Trim();
+                                  if (!string.IsNullOrEmpty(cleaned))
+                                  {
+                                      phones.Add(cleaned);
+                                  }
+                              }
                           }
                       }
 
@@ -681,10 +713,17 @@ namespace SalamTech.BLL.Mapping
                 {
                     foreach (var item in src.HealthEntityServices)
                     {
-                        if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                        var isAr = context.Options.Items.Count != 0
+                                   && context.Options.Items.ContainsKey("Lang")
+                                   && context.Options.Items["Lang"]?.ToString()?.ToLower() == "ar";
+                        if (isAr)
+                        {
                             ServiceName.Add(item.ClinicService.NameAr);
+                        }
                         else
+                        {
                             ServiceName.Add(item.ClinicService.Name);
+                        }
 
                     }
                 }

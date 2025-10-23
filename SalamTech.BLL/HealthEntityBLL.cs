@@ -1,4 +1,5 @@
-﻿using AutoMapper;
+using AutoMapper;
+using AutoMapper.QueryableExtensions;
 using Microsoft.EntityFrameworkCore;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
@@ -156,8 +157,39 @@ namespace SalamTech.BLL
             var response = new Response<List<GetHealthEntityDoctorDto>>();
             try
             {
-                var doctorClinics = _healthEntityRepository.GetAll().Where(doc => doc.HealthEntityTypeId == (int)healthEntitySearchDto.MedicalExaminationTypeId && (healthEntitySearchDto.CityId == null || doc.CityId == healthEntitySearchDto.CityId) && (healthEntitySearchDto.AreaId == null || doc.AreaId == healthEntitySearchDto.AreaId)).ToList();
+                var doctorClinics = await _healthEntityRepository
+                    .GetAllAsNoTracking()
+                    .Include(doc => doc.City)
+                    .Include(doc => doc.Area)
+                    .Include(doc => doc.SubArea)
+                    .Include(doc => doc.HealthEntityPhones)
+                    .Include(doc => doc.HealthEntityFeatures)
+                    .Include(doc => doc.HealthEntityServices)
+                        .ThenInclude(s => s.ClinicService)
+                    .Where(doc => (doc.IsApproved == true)
+                                  && doc.HealthEntityTypeId == (int)healthEntitySearchDto.MedicalExaminationTypeId
+                                  && (healthEntitySearchDto.CityId == null || doc.CityId == healthEntitySearchDto.CityId)
+                                  && (healthEntitySearchDto.AreaId == null || doc.AreaId == healthEntitySearchDto.AreaId))
+                    .ToListAsync();
+
                 response.Data = _mapper.Map<List<GetHealthEntityDoctorDto>>(doctorClinics);
+                if (response.Data != null)
+                {
+                    foreach (var item in response.Data)
+                    {
+                        if (!string.IsNullOrWhiteSpace(item.Logo))
+                        {
+                            var idx = item.Logo.IndexOf("/Images", StringComparison.OrdinalIgnoreCase);
+                            if (idx >= 0 && item.Logo.IndexOf("/wwwroot/Images", StringComparison.OrdinalIgnoreCase) < 0)
+                            {
+                                item.Logo = item.Logo.Substring(0, idx) + "/wwwroot" + item.Logo.Substring(idx);
+                            }
+                        }
+                    }
+                }
+                response.Success = true;
+                response.MessageCode = 200;
+                response.Message = "Success";
 
             }
             catch (Exception ex)
@@ -176,14 +208,27 @@ namespace SalamTech.BLL
             pagedDto.SkipCount = pagedResultRequestDto.SkipCount;
             pagedDto.Lang = lang;
             var response = new Response<PagedResultDto<GetHealthEntityDoctorDto>>();
-            var result = GetPagedList<GetHealthEntityDoctorDto, HealthEntity, long>(pagedDto, _healthEntityRepository, x => x.Id, x => ((x.HealthEntityTypeId == pagedResultRequestDto.HealthEntityTypeId))
+            var result = GetPagedList<GetHealthEntityDoctorDto, HealthEntity, long>(pagedDto, _healthEntityRepository, x => x.Id, x => ((x.IsApproved==true)&&(x.HealthEntityTypeId == pagedResultRequestDto.HealthEntityTypeId))
              && (x.CityId == pagedResultRequestDto.CityId || pagedResultRequestDto.CityId == null || pagedResultRequestDto.CityId == 0)
              && (x.AreaId == pagedResultRequestDto.AreaId || pagedResultRequestDto.AreaId == null || pagedResultRequestDto.AreaId == 0)
             && (string.IsNullOrWhiteSpace(searchByName) || (x.Name.ToLower().Contains(searchByName.Trim().ToLower()) || x.NameAr.Contains(searchByName.Trim())))
            && (string.IsNullOrWhiteSpace(searchedByAddress) || (x.Address.ToLower().Contains(searchedByAddress.Trim().ToLower()) || x.Address.Contains(searchedByAddress.Trim())))
 
            , "DESC");
-
+            if (result != null && result.Items != null)
+            {
+                foreach (var item in result.Items)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Logo))
+                    {
+                        var idx = item.Logo.IndexOf("/Images", StringComparison.OrdinalIgnoreCase);
+                        if (idx >= 0 && item.Logo.IndexOf("/wwwroot/Images", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            item.Logo = item.Logo.Substring(0, idx) + "/wwwroot" + item.Logo.Substring(idx);
+                        }
+                    }
+                }
+            }
             response.Data = result;
             return response;
 
@@ -205,7 +250,20 @@ namespace SalamTech.BLL
            && (string.IsNullOrWhiteSpace(pagedResultRequestDto.searchedByAddress) || (x.Address.ToLower().Contains(pagedResultRequestDto.searchedByAddress.Trim().ToLower()) || x.Address.Contains(pagedResultRequestDto.searchedByAddress.Trim())))
 
            , "DESC");
-
+            if (result != null && result.Items != null)
+            {
+                foreach (var item in result.Items)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Logo))
+                    {
+                        var idx = item.Logo.IndexOf("/Images", StringComparison.OrdinalIgnoreCase);
+                        if (idx >= 0 && item.Logo.IndexOf("/wwwroot/Images", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            item.Logo = item.Logo.Substring(0, idx) + "/wwwroot" + item.Logo.Substring(idx);
+                        }
+                    }
+                }
+            }
             response.Data = result;
             return response;
         }
@@ -538,6 +596,14 @@ namespace SalamTech.BLL
                     var info = _poly_infoRepository.Where(a => a.Id == item.Poly_infoID).FirstOrDefault();
                     var owner = _poly_ownerRepository.Where(a => a.Id == info.OwnerID).FirstOrDefault();
                     item.userID = owner.UserID;
+                    if (!string.IsNullOrWhiteSpace(item.Logo))
+                    {
+                        var idx = item.Logo.IndexOf("/Images", StringComparison.OrdinalIgnoreCase);
+                        if (idx >= 0 && item.Logo.IndexOf("/wwwroot/Images", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            item.Logo = item.Logo.Substring(0, idx) + "/wwwroot" + item.Logo.Substring(idx);
+                        }
+                    }
                 }
                 response.Data = list;
             }

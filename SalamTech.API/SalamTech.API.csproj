@@ -70,7 +70,6 @@
     <Folder Include="Images\HealthEntity\Logo\" />
     <Folder Include="Images\Patient\Document\" />
     <Folder Include="Images\Patient\Profile\" />
-    <Folder Include="wwwroot\" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using Helper;
 using Localization;
 using Microsoft.AspNetCore.Authorization;
@@ -297,7 +297,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(profileImage.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Profile/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Profile/", fileName);
 
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
@@ -374,7 +374,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(profileImage.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    dbPath = Path.Combine("/Images/Doctor/Profile/", fileName);
+                    dbPath = Path.Combine("/wwwroot/Images/Doctor/Profile/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -454,7 +454,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(profileImage.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    dbPath = Path.Combine("/Images/Doctor/Profile/", fileName);
+                    dbPath = Path.Combine("/wwwroot/Images/Doctor/Profile/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -603,7 +603,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(certificateImage.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Certificate/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Certificate/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -676,7 +676,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(certificateImage.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Certificate/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Certificate/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -752,7 +752,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(certificateImage.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Certificate/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Certificate/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -989,7 +989,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(document.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Document/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Document/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);
@@ -1269,7 +1269,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(profileImage.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Profile/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Profile/", fileName);
 
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
@@ -1387,7 +1387,7 @@ namespace SalamTech.API.Controllers
                     var fileName = ContentDispositionHeaderValue.Parse(documentUrl.ContentDisposition).FileName.Trim('"');
                     fileName = Guid.NewGuid() + Path.GetExtension(fileName);
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Document/", fileName);
+                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Document/", fileName);
                     using (var stream = new FileStream(fullPath, FileMode.Create))
                     {
                         imageResize.SaveAsJpeg(stream);

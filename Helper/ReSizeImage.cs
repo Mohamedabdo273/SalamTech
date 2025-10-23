@@ -1,4 +1,4 @@
-﻿using Localization;
+using Localization;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Processing;
 using System;
@@ -20,7 +20,11 @@ namespace Helper
         {
             if (imageSize <= 5101546)
             {
-                if (Path.GetExtension(imagePath).ToLower().Equals(".jpg") || Path.GetExtension(imagePath).ToLower().Equals(".png") || Path.GetExtension(imagePath).ToLower().Equals(".jpeg") || Path.GetExtension(imagePath).ToLower().Equals(".jfif"))
+                if (Path.GetExtension(imagePath).ToLower().Equals(".jpg") ||
+                    Path.GetExtension(imagePath).ToLower().Equals(".png") ||
+                    Path.GetExtension(imagePath).ToLower().Equals(".jpeg") ||
+                    Path.GetExtension(imagePath).ToLower().Equals(".jfif") ||
+                    Path.GetExtension(imagePath).ToLower().Equals(".webp"))
                 {
                     return null;
                 }
