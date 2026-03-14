@@ -72,6 +72,7 @@ namespace SalamTech.BLL
         Task<IResponse<DoctorProfileStatusDto>> CreateDoctorToPolyClinic(createProfileDto createProfileDto, int userId, string imageUrl, int? clinicId=0);
         Task<IResponse<List<GetDoctorDto>>> GetDoctorByClinicId(int clinicId,string lang, int?SpecID,bool IsApproved);
         Task<IResponse<OperationStatues>> DeleteClinic(int clinicId);
+        Task<IResponse<OperationStatues>> DeleteHealthEntityWithRelations(int healthEntityId);
         Task<IResponse<List<GetDoctorDto>>>  GetDoctorswithOffers();
 
         // Task<IResponse<List<GetDoctorClinicDto>>> GetDoctorClinicssCs(int userId, string lang);
@@ -109,10 +110,11 @@ namespace SalamTech.BLL
         Task<IResponse<OperationStatues>> DeleteHealthEntityVideo(int healthEntityVideoID, int userId);
 
         Task<IResponse<List<GetDoctorVideoDto>>> GetPolyClinicDoctorsVideo(int PolyInfoID);
-        Task<IResponse<OperationStatues>>  AnswerpatientQ(int id, int UserID, string answer);
+        Task<IResponse<OperationStatues>>  AnswerpatientQ(int id, int UserID, string answer, string language = "en");
         Task<IResponse<OperationStatues>> CancelQuestion(int userID, int QuestionID);
         Task<IResponse<List<DoctorShortDTO>>> GetAllDoctors_ShortData(string lang);
         Task<IResponse<List<DoctorClinicsShortDTO>>> GetDoctorClinics_ShortData(int DoctorID);
+        Task<IResponse<PagedResultDto<DoctorCompleteProfileDto>>> GetDoctorsCompleteProfile(DoctorCompleteProfileSearchDto searchDto, string lang);
 
 
     }

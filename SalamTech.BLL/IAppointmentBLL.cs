@@ -23,7 +23,7 @@ namespace SalamTech.BLL
         Task<IResponse<GetBookingInformationDetails>> GetBookingdetails( int appointmentId);
         Task<IResponse<List<GetPatientAppointmentDto>>> GetPatientAppointmentes(int userId,string lang,int? medicalExaminationTypeId=null);
         Task<IResponse<GetPatientAppointmentDto>> GetLatestPatientAppointment(int userId, string lang);
-        Task<IResponse<OperationStatues>> CancelPatientAppointment(CancelPatientAppointment cancelAppointmentDto, int UserID);
+        Task<IResponse<OperationStatues>> CancelPatientAppointment(CancelPatientAppointment cancelAppointmentDto, int UserID, string lang);
         Task<IResponse<List<GetPatientAppointmentDto>>> GetPatientAppointmentIsSeen(int userId);
         Task<IResponse<GetNewPatientAppointment>> GetNewNotificationCount(int userId);
         Task<IResponse<List<GetPatientAppointmentDto>>> GetBookedAppointmentes(int doctorWorkingDayTimeId, string lang, DateTime bookingDate);
@@ -31,8 +31,8 @@ namespace SalamTech.BLL
         Task<IResponse<List<GetPatientAppointmentDto>>> GetUpcomingAppointmentes(int userId, string lang, int? medicalExaminationTypeId = null);
         Task<IResponse<List<GetPatientAppointmentDto>>> GetMedicalHistoryAppointmentes(int userId, string lang, int? medicalExaminationTypeId = null);
         Task<IResponse<List<GetPatientAppointmentDto>>> GetCanceledAppointmentes(int userId, string lang, int? medicalExaminationTypeId = null);
-       
-        Task<IResponse<OperationStatues>> SendPatientAppointmentesForNotifications();
+
+        Task<IResponse<OperationStatues>> SendPatientAppointmentesForNotifications(string lang = "ar");
         //Task<IResponse<OperationStatues>> EditPatientAppointment(EditPatientAppointment editAppointmentDto);
         Task<IResponse<List<GetPatientAppointmentCSDto>>> GetUpcomingAppointmentesCS(int patientID, string lang, int? medicalExaminationTypeId);
         Task<IResponse<List<GetPatientAppointmentCSDto>>> GetCanceledAppointmentesCS(int patientID, string lang, int? medicalExaminationTypeId);

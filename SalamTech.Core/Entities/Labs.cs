@@ -8,9 +8,9 @@ namespace SalamTech.Core.Entities
     public partial class Labs : EntityBase
     {
         public int Id { get; set; }
-        public string Name { get; set; }
-        public string NameAr { get; set; }
-        public string Image { get; set; }
+        public string? Name { get; set; }
+        public string? NameAr { get; set; }
+        public string? Image { get; set; }
         public int Type { get; set; }
 
         // Navigation property

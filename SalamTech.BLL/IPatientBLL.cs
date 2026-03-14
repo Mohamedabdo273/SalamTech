@@ -20,8 +20,6 @@ namespace SalamTech.BLL
         Task<IResponse<OperationStatues>> UpdatePatientProfileFirstStep(UpdatePatientProfileFirstStepDto updatePatientProfileDto, int userId, string imageUrl);
         Task<IResponse<GetProfileDto>> GetPatient(int userId,string lang);
         Task<IResponse<GetDoctorId>> GetDoctorId(int userId, string lang);
-
-
         Task<IResponse<GetProfileDto>> UpdatePatientProfile(UpdatePatientProfileDto updatePatientProfileDto,int userId);
         Task<IResponse<GetProfileDto>> UpdatePatientProfileByCS(UpdatePatientProfileDto updatePatientProfileDto, string imageUrl);
 

@@ -8,8 +8,8 @@ namespace SalamTech.Core.Entities
     public partial class Services_Tests : EntityBase
     {
         public int Id { get; set; }
-        public string Name { get; set; }
-        public string NameAr { get; set; }
+        public string? Name { get; set; }
+        public string? NameAr { get; set; }
         public decimal ServicePrice { get; set; }
         public int Type { get; set; }
 

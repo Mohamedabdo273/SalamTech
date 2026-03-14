@@ -1,21 +1,23 @@
 ﻿using AutoMapper;
+using Localization;
 using Microsoft.EntityFrameworkCore;
 using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.Enums;
+using SalamTech.BLL.Extensions;
 using SalamTech.BLL.Validation;
 using SalamTech.Core.Entities;
 using SalamTech.Core.Infrastructure;
 using SalamTech.DTO;
+using SalamTech.DTO.Appointment;
+using SalamTech.DTO.DoctorVacations;
+using SalamTech.DTO.HealthEntityDto;
 using SalamTech.Repositroy.Base;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using Localization;
 using System.Text;
 using System.Threading.Tasks;
-using SalamTech.BLL.Enums;
-using SalamTech.DTO.HealthEntityDto;
-using SalamTech.DTO.Appointment;
-using SalamTech.DTO.DoctorVacations;
 
 namespace SalamTech.BLL
 {
@@ -277,7 +279,7 @@ namespace SalamTech.BLL
                 {
                     var video = (HealthEntityVideoDto)NewEntity;
 
-                    CreateLogClinicVideo(video, UserID,imageURL);
+                    CreateLogClinicVideo(video, UserID, imageURL);
                 }
             }
             if (EntityType == EnumChange.DoctorVideo)
@@ -290,7 +292,7 @@ namespace SalamTech.BLL
                 }
             }
         }
-        private void CreateLogClinicVideo(HealthEntityVideoDto video, int userID,string videoURL)
+        private void CreateLogClinicVideo(HealthEntityVideoDto video, int userID, string videoURL)
         {
             ChangeLog createChange = new ChangeLog();
             createChange.ChangeDate = DateTime.Now.AddHours(3);
@@ -2656,8 +2658,8 @@ namespace SalamTech.BLL
             {
                 ChangeLog_Details log_DetailsDto4 = new ChangeLog_Details();
                 log_DetailsDto4.FieldName = "FollowUp_Fees";
-                log_DetailsDto4.NewValue = newSchedule.FollowUp_Fees?.ToString();
-                log_DetailsDto4.OldValue = oldSchedule?.FollowUp_Fees?.ToString();
+                log_DetailsDto4.NewValue = newSchedule.FollowUp_Fees?.ToString() ?? string.Empty;
+                log_DetailsDto4.OldValue = oldSchedule?.FollowUp_Fees?.ToString() ?? string.Empty;
                 log_DetailsDto4.status = 0;
                 changesLog.Add(log_DetailsDto4);
             }
@@ -2665,37 +2667,47 @@ namespace SalamTech.BLL
             {
                 ChangeLog_Details log_DetailsDto4 = new ChangeLog_Details();
                 log_DetailsDto4.FieldName = "MaxNoOfPatients";
-                log_DetailsDto4.NewValue = newSchedule.MaxNoOfPatients?.ToString();
-                log_DetailsDto4.OldValue = oldSchedule?.MaxNoOfPatients?.ToString();
+                log_DetailsDto4.NewValue = newSchedule.MaxNoOfPatients?.ToString() ?? string.Empty;
+                log_DetailsDto4.OldValue = oldSchedule?.MaxNoOfPatients?.ToString() ?? string.Empty;
                 log_DetailsDto4.status = 0;
                 changesLog.Add(log_DetailsDto4);
             }
-            if (newSchedule.MedicalExaminationTypeId != oldSchedule.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId)
+            if (newSchedule.MedicalExaminationTypeId.HasValue &&
+                oldSchedule?.DoctorWorkingDay?.DoctorMedicalExaminationType != null &&
+                newSchedule.MedicalExaminationTypeId != oldSchedule.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId)
             {
-
                 ChangeLog_Details log_DetailsDto4 = new ChangeLog_Details();
                 log_DetailsDto4.FieldName = "MedicalExaminationType";
-                log_DetailsDto4.NewValue = MedicalExaminationTypeName(newSchedule.MedicalExaminationTypeId.Value);
-                log_DetailsDto4.OldValue = MedicalExaminationTypeName(oldSchedule.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId);
+                log_DetailsDto4.NewValue = newSchedule.MedicalExaminationTypeId.HasValue ?
+                    MedicalExaminationTypeName(newSchedule.MedicalExaminationTypeId.Value) : string.Empty;
+                log_DetailsDto4.OldValue = oldSchedule?.DoctorWorkingDay?.DoctorMedicalExaminationType?.MedicalExaminationTypeId != null ?
+                    MedicalExaminationTypeName(oldSchedule.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId) : string.Empty;
                 log_DetailsDto4.status = 0;
                 changesLog.Add(log_DetailsDto4);
             }
 
-            ChangeLog_Details log_DetailsDto9 = new ChangeLog_Details();
-            log_DetailsDto9.FieldName = "Clinic";
-            // log_DetailsDto9.NewValue = MedicalExaminationTypeName(newSchedule.MedicalExaminationTypeId.Value);
-            log_DetailsDto9.NewValue = _healthEntityRepository.GetById(newSchedule.ClinicId.Value).Name;
-            log_DetailsDto9.status = 0;
-            changesLog.Add(log_DetailsDto9);
-
-            if (newSchedule.WorkingDate != null)
+            if (newSchedule.ClinicId.HasValue)
             {
-                if (newSchedule.WorkingDate != oldSchedule.DoctorWorkingDay.WorkingDate)
+                var clinic = _healthEntityRepository.GetById(newSchedule.ClinicId.Value);
+                if (clinic != null)
+                {
+                    ChangeLog_Details log_DetailsDto9 = new ChangeLog_Details();
+                    log_DetailsDto9.FieldName = "Clinic";
+                    log_DetailsDto9.NewValue = clinic.Name ?? string.Empty;
+                    log_DetailsDto9.status = 0;
+                    changesLog.Add(log_DetailsDto9);
+                }
+            }
+
+            if (newSchedule.WorkingDate.HasValue)
+            {
+                var oldWorkingDate = oldSchedule?.DoctorWorkingDay?.WorkingDate;
+                if (newSchedule.WorkingDate != oldWorkingDate)
                 {
                     ChangeLog_Details log_DetailsDto4 = new ChangeLog_Details();
                     log_DetailsDto4.FieldName = "WorkingDate";
                     log_DetailsDto4.NewValue = newSchedule.WorkingDate.Value.ToString("yyyy-MM-dd");
-                    log_DetailsDto4.OldValue = oldSchedule?.DoctorWorkingDay?.WorkingDate.Value.ToString("yyyy-MM-dd");
+                    log_DetailsDto4.OldValue = oldWorkingDate?.ToString("yyyy-MM-dd") ?? string.Empty;
                     log_DetailsDto4.status = 0;
                     changesLog.Add(log_DetailsDto4);
                 }
@@ -3586,7 +3598,14 @@ namespace SalamTech.BLL
             var response = new Response<List<GetChangeLog_DetailsDto>>();
             var changeLog = await _changeLogDetRepository.GetAll().Where(a => a.ChangeID == ChangeLogID).ToListAsync();
             response.Data = _mapper.Map<List<GetChangeLog_DetailsDto>>(changeLog);
-            response.Data = _mapper.Map<List<GetChangeLog_DetailsDto>>(changeLog);
+
+            // Normalize image paths to blob URL
+            foreach (var item in response.Data)
+            {
+                item.OldValue = ImagePathHelper.ToBlobImageUrl(item.OldValue);
+                item.NewValue = ImagePathHelper.ToBlobImageUrl(item.NewValue);
+            }
+
             return response;
         }
         public async Task<IResponse<PagedResultDto<GetDoctorDto>>> GetDoctorsWithNotifications(LogSearchInput input)

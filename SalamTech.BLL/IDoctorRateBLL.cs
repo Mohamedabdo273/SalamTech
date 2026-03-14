@@ -19,7 +19,7 @@ namespace SalamTech.BLL
         Task<IResponse<PagedResultDto<GetDoctorRateDto>>> GetAllDoctorRateByDoctorIdPagedListCs(PagedResultRequestDto doctorRatePagedList, string lang);
 
 
-        Task<IResponse<List<GetDoctorReviews>>> GetDoctorReviews(int doctorId);
+        Task<IResponse<List<GetDoctorReviews>>> GetDoctorReviews(int doctorId, string lang);
 
 
 

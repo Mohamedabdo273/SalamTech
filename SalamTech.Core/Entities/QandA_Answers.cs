@@ -13,6 +13,7 @@ namespace SalamTech.Core.Entities
         public string  Answer { get; set; }
         public DateTime AnswerDate { get; set; }
         public bool IsCancelled { get; set; }
+        public bool IsNoShow { get; set; }
         
         
 

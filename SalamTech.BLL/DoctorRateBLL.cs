@@ -154,7 +154,7 @@ namespace SalamTech.BLL
             return response;
 
         }
-        public async Task<IResponse<List<GetDoctorReviews>>> GetDoctorReviews(int doctorId)
+        public async Task<IResponse<List<GetDoctorReviews>>> GetDoctorReviews(int doctorId, string lang)
         {
             var response = new Response<List<GetDoctorReviews>>();
             try
@@ -162,7 +162,8 @@ namespace SalamTech.BLL
                 var patientRates = await _doctorRateRepository.Where(ra =>  ra.DoctorId == doctorId).ToListAsync();
                 if (patientRates.Count > 0)
                 {
-                    response.Data = _mapper.Map<List<GetDoctorReviews>>(patientRates);
+                    var mapped = _mapper.Map<List<GetDoctorReviews>>(patientRates, opts => opts.Items["Lang"] = string.IsNullOrWhiteSpace(lang) ? "en" : lang);
+                    response.Data = mapped;
                     return response;
 
                 }

@@ -2,6 +2,7 @@ using AutoMapper;
 using AutoMapper.QueryableExtensions;
 using Microsoft.EntityFrameworkCore;
 using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.Extensions;
 using SalamTech.BLL.Enums;
 using SalamTech.BLL.Validation;
 using SalamTech.Core.Entities;
@@ -105,7 +106,7 @@ namespace SalamTech.BLL
                     createHealthEntityDoctorDto.Inactive = false;
                     var healthEntity = _mapper.Map<HealthEntity>(createHealthEntityDoctorDto);
                     healthEntity.HealthEntityTypeId = (int)healthEntityTypeEnum;
-                    healthEntity.Logo = clinicLogo;
+                    healthEntity.Logo = ImagePathHelper.ToBlobImageUrl(clinicLogo);
                     if (PolyInfoID != 0)
                         healthEntity.Poly_infoID = PolyInfoID;
                     if (createHealthEntityDoctorDto.HealthEntityPhoneDtos != null)
@@ -177,14 +178,7 @@ namespace SalamTech.BLL
                 {
                     foreach (var item in response.Data)
                     {
-                        if (!string.IsNullOrWhiteSpace(item.Logo))
-                        {
-                            var idx = item.Logo.IndexOf("/Images", StringComparison.OrdinalIgnoreCase);
-                            if (idx >= 0 && item.Logo.IndexOf("/wwwroot/Images", StringComparison.OrdinalIgnoreCase) < 0)
-                            {
-                                item.Logo = item.Logo.Substring(0, idx) + "/wwwroot" + item.Logo.Substring(idx);
-                            }
-                        }
+                        item.Logo = ImagePathHelper.ToBlobImageUrl(item.Logo);
                     }
                 }
                 response.Success = true;
@@ -208,25 +202,125 @@ namespace SalamTech.BLL
             pagedDto.SkipCount = pagedResultRequestDto.SkipCount;
             pagedDto.Lang = lang;
             var response = new Response<PagedResultDto<GetHealthEntityDoctorDto>>();
-            var result = GetPagedList<GetHealthEntityDoctorDto, HealthEntity, long>(pagedDto, _healthEntityRepository, x => x.Id, x => ((x.IsApproved==true)&&(x.HealthEntityTypeId == pagedResultRequestDto.HealthEntityTypeId))
-             && (x.CityId == pagedResultRequestDto.CityId || pagedResultRequestDto.CityId == null || pagedResultRequestDto.CityId == 0)
-             && (x.AreaId == pagedResultRequestDto.AreaId || pagedResultRequestDto.AreaId == null || pagedResultRequestDto.AreaId == 0)
-            && (string.IsNullOrWhiteSpace(searchByName) || (x.Name.ToLower().Contains(searchByName.Trim().ToLower()) || x.NameAr.Contains(searchByName.Trim())))
-           && (string.IsNullOrWhiteSpace(searchedByAddress) || (x.Address.ToLower().Contains(searchedByAddress.Trim().ToLower()) || x.Address.Contains(searchedByAddress.Trim())))
+            
+            // Build the query with includes for related entities to avoid null reference issues
+            // Ensure search terms are properly formatted
+            var searchName = searchByName?.Trim() ?? string.Empty;
+            var searchAddress = searchedByAddress?.Trim() ?? string.Empty;
+            
+            var query = _healthEntityRepository.GetAllAsNoTracking()
+                .Include(x => x.City)
+                .Include(x => x.Area)
+                .Include(x => x.SubArea)
+                .Include(x => x.HealthEntityPhones)
+                .Include(x => x.HealthEntityServices)
+                    .ThenInclude(s => s.ClinicService)
+                .Include(x => x.HealthEntityFeatures)
+                    .ThenInclude(f => f.Feature)
+                .Where(x => x.IsApproved == true && x.HealthEntityTypeId == pagedResultRequestDto.HealthEntityTypeId)
+                .Where(x => pagedResultRequestDto.CityId == null || pagedResultRequestDto.CityId == 0 || x.CityId == pagedResultRequestDto.CityId)
+                .Where(x => pagedResultRequestDto.AreaId == null || pagedResultRequestDto.AreaId == 0 || x.AreaId == pagedResultRequestDto.AreaId);
 
-           , "DESC");
+            // Get the total count before pagination
+            var totalCount = await query.CountAsync();
+
+            // Execute the query with pagination
+            // In the Select projection, we'll handle null values explicitly
+            var entities = await query
+                .OrderByDescending(x => x.Id)
+                .Skip(pagedDto.SkipCount)
+                .Take(pagedDto.MaxResultCount)
+                .Select(x => new
+                {
+                    x.Id,
+                    Name = x.Name ?? string.Empty,
+                    NameAr = x.NameAr ?? string.Empty,
+                    x.CountryId,
+                    x.CityId,
+                    x.AreaId,
+                    x.SubAreaID,
+                    Address = x.Address ?? string.Empty,
+                    Street = x.Street ?? string.Empty,
+                    x.Poly_infoID,
+                    x.FollowUp_Period,
+                    Logo = x.Logo ?? string.Empty,
+                    City = x.City != null ? new
+                    {
+                        Name = x.City.Name ?? string.Empty,
+                        NameAr = x.City.NameAr ?? string.Empty
+                    } : new { Name = string.Empty, NameAr = string.Empty },
+                    Area = x.Area != null ? new
+                    {
+                        Name = x.Area.Name ?? string.Empty,
+                        NameAr = x.Area.NameAr ?? string.Empty
+                    } : new { Name = string.Empty, NameAr = string.Empty },
+                    SubArea = x.SubArea != null ? new
+                    {
+                        NameEn = x.SubArea.NameEn ?? string.Empty,
+                        NameAr = x.SubArea.NameAr ?? string.Empty
+                    } : new { NameEn = string.Empty, NameAr = string.Empty },
+                    HealthEntityPhones = x.HealthEntityPhones
+                        .Where(p => p.Phone != null)
+                        .Select(p => p.Phone)
+                        .ToList(),
+                    HealthEntityServices = x.HealthEntityServices.Select(s => new {
+                        s.ClinicServiceId,
+                        ServiceName = s.ClinicService != null ? s.ClinicService.Name ?? string.Empty : string.Empty
+                    }).ToList()
+                })
+                .ToListAsync();
+
+            var mappedResults = entities.Select(x => {
+                var phoneNumbers = new List<string>();
+                
+                if (x.HealthEntityPhones != null)
+                {
+                    foreach (var phone in x.HealthEntityPhones.Where(p => !string.IsNullOrWhiteSpace(p)))
+                    {
+                        var numbers = phone.Split(new[] { '-' }, StringSplitOptions.RemoveEmptyEntries)
+                                        .Select(p => p.Trim().Replace("'", "").Replace(" ", ""))
+                                        .Where(p => !string.IsNullOrEmpty(p));
+                        phoneNumbers.AddRange(numbers);
+                    }
+                }
+
+                return new GetHealthEntityDoctorDto
+                {
+                    ClinicId = x.Id,
+                    Name = x.Name ?? string.Empty,
+                    NameAr = x.NameAr ?? string.Empty,
+                    CountryId = x.CountryId,
+                    CityId = x.CityId,
+                    AreaId = x.AreaId,
+                    SubAreaID = x.SubAreaID,
+                    Address = x.Address ?? string.Empty,
+                    Street = x.Street ?? string.Empty,
+                    Poly_infoID = x.Poly_infoID,
+                    FollowUp_Period = x.FollowUp_Period,
+                    Logo = ImagePathHelper.ToBlobImageUrl(x.Logo),
+                    CityName = x.City != null ? ((lang != null && lang.ToLower() == "ar") ? x.City.NameAr : x.City.Name) ?? string.Empty : string.Empty,
+                    AreaName = x.Area != null ? ((lang != null && lang.ToLower() == "ar") ? x.Area.NameAr : x.Area.Name) ?? string.Empty : string.Empty,
+                    SubAreaName = x.SubArea != null ? ((lang != null && lang.ToLower() == "ar") ? x.SubArea.NameAr : x.SubArea.NameEn) ?? string.Empty : string.Empty,
+                    HealthEntityPhoneDtos = phoneNumbers,
+                    HealthEntityServices = x.HealthEntityServices?.Select(s => s.ClinicServiceId).ToList() ?? new List<int>(),
+                    HealthEntityServiceName = x.HealthEntityServices?
+                        .Select(s => s.ServiceName ?? string.Empty)
+                        .Where(n => !string.IsNullOrEmpty(n))
+                        .ToList() ?? new List<string>()
+                };
+            }).ToList();
+
+            var result = new PagedResultDto<GetHealthEntityDoctorDto>
+            {
+                Items = mappedResults,
+                TotalCount = totalCount
+            };
+
             if (result != null && result.Items != null)
             {
                 foreach (var item in result.Items)
                 {
-                    if (!string.IsNullOrWhiteSpace(item.Logo))
-                    {
-                        var idx = item.Logo.IndexOf("/Images", StringComparison.OrdinalIgnoreCase);
-                        if (idx >= 0 && item.Logo.IndexOf("/wwwroot/Images", StringComparison.OrdinalIgnoreCase) < 0)
-                        {
-                            item.Logo = item.Logo.Substring(0, idx) + "/wwwroot" + item.Logo.Substring(idx);
-                        }
-                    }
+                    item.Logo = ImagePathHelper.ToBlobImageUrl(item.Logo);
                 }
             }
             response.Data = result;
@@ -246,22 +340,15 @@ namespace SalamTech.BLL
             var result = GetPagedList<GetHealthEntityDoctorDto, HealthEntity, long>(pagedDto, _healthEntityRepository, x => x.Id, x => ((x.HealthEntityTypeId == pagedResultRequestDto.HealthEntityTypeId))
              && (x.CityId == pagedResultRequestDto.CityId || pagedResultRequestDto.CityId == null || pagedResultRequestDto.CityId == 0)
              && (x.AreaId == pagedResultRequestDto.AreaId || pagedResultRequestDto.AreaId == null || pagedResultRequestDto.AreaId == 0)
-            && (string.IsNullOrWhiteSpace(pagedResultRequestDto.searchByName) || (x.Name.ToLower().Contains(pagedResultRequestDto.searchByName.Trim().ToLower()) || x.NameAr.Contains(pagedResultRequestDto.searchByName.Trim())))
-           && (string.IsNullOrWhiteSpace(pagedResultRequestDto.searchedByAddress) || (x.Address.ToLower().Contains(pagedResultRequestDto.searchedByAddress.Trim().ToLower()) || x.Address.Contains(pagedResultRequestDto.searchedByAddress.Trim())))
+            && (string.IsNullOrWhiteSpace(pagedResultRequestDto.searchByName) || ((x.Name ?? string.Empty).ToLower().Contains(pagedResultRequestDto.searchByName.Trim().ToLower()) || (x.NameAr ?? string.Empty).Contains(pagedResultRequestDto.searchByName.Trim())))
+           && (string.IsNullOrWhiteSpace(pagedResultRequestDto.searchedByAddress) || ((x.Address ?? string.Empty).ToLower().Contains(pagedResultRequestDto.searchedByAddress.Trim().ToLower()) || (x.Address ?? string.Empty).Contains(pagedResultRequestDto.searchedByAddress.Trim())))
 
            , "DESC");
             if (result != null && result.Items != null)
             {
                 foreach (var item in result.Items)
                 {
-                    if (!string.IsNullOrWhiteSpace(item.Logo))
-                    {
-                        var idx = item.Logo.IndexOf("/Images", StringComparison.OrdinalIgnoreCase);
-                        if (idx >= 0 && item.Logo.IndexOf("/wwwroot/Images", StringComparison.OrdinalIgnoreCase) < 0)
-                        {
-                            item.Logo = item.Logo.Substring(0, idx) + "/wwwroot" + item.Logo.Substring(idx);
-                        }
-                    }
+                    item.Logo = ImagePathHelper.ToBlobImageUrl(item.Logo);
                 }
             }
             response.Data = result;
@@ -282,7 +369,7 @@ namespace SalamTech.BLL
                 {
                     var owner = _mapper.Map<Poly_owner>(ownerDTO);
 
-                    owner.IdImageFront = ID_Front;
+                    owner.IdImageFront = ImagePathHelper.ToBlobImageUrl(ID_Front);
 
                     var outputEntity = await _poly_ownerRepository.AddAsync(owner);
                     _unitOfWork.Commit();
@@ -331,7 +418,7 @@ namespace SalamTech.BLL
                     response.Message = ErrorMessage.DataNotFound;
                 }
 
-                ownerEntity.IdImageBack = ID_Back;
+                ownerEntity.IdImageBack = ImagePathHelper.ToBlobImageUrl(ID_Back);
 
 
                 _unitOfWork.Commit();
@@ -373,7 +460,7 @@ namespace SalamTech.BLL
 
                     var info = _mapper.Map<Poly_info>(infoDTO);
 
-                    info.TaxCertificateImage1 = TaxCertificateImage;
+                    info.TaxCertificateImage1 = ImagePathHelper.ToBlobImageUrl(TaxCertificateImage);
 
                     var outputEntity = await _poly_infoRepository.AddAsync(info);
                     _unitOfWork.Commit();
@@ -426,7 +513,7 @@ namespace SalamTech.BLL
                     response.Message = ErrorMessage.DataNotFound;
                 }
 
-                Entity.TaxCertificateImage2 = TaxCertificateImage2;
+                Entity.TaxCertificateImage2 = ImagePathHelper.ToBlobImageUrl(TaxCertificateImage2);
 
 
                 _unitOfWork.Commit();
@@ -556,7 +643,7 @@ namespace SalamTech.BLL
 
 
         //    return response;
-        //}
+        //}_poly_infoRepository
         public async Task<IResponse<List<InfoDto>>> GetPolyInfoList()
         {
             var response = new Response<List<InfoDto>>();
@@ -596,14 +683,7 @@ namespace SalamTech.BLL
                     var info = _poly_infoRepository.Where(a => a.Id == item.Poly_infoID).FirstOrDefault();
                     var owner = _poly_ownerRepository.Where(a => a.Id == info.OwnerID).FirstOrDefault();
                     item.userID = owner.UserID;
-                    if (!string.IsNullOrWhiteSpace(item.Logo))
-                    {
-                        var idx = item.Logo.IndexOf("/Images", StringComparison.OrdinalIgnoreCase);
-                        if (idx >= 0 && item.Logo.IndexOf("/wwwroot/Images", StringComparison.OrdinalIgnoreCase) < 0)
-                        {
-                            item.Logo = item.Logo.Substring(0, idx) + "/wwwroot" + item.Logo.Substring(idx);
-                        }
-                    }
+                    item.Logo = ImagePathHelper.ToBlobImageUrl(item.Logo);
                 }
                 response.Data = list;
             }
@@ -629,7 +709,7 @@ namespace SalamTech.BLL
             var old = _poly_ownerRepository.Where(a => a.Id == ownerDTO.ID.Value).AsNoTracking().FirstOrDefault();
             if (ID_Front != "")
             {
-                owner.IdImageFront = ID_Front;
+                owner.IdImageFront = ImagePathHelper.ToBlobImageUrl(ID_Front);
             }
             else
             {
@@ -653,7 +733,7 @@ namespace SalamTech.BLL
             var old = _poly_infoRepository.Where(a => a.Id == infoDTO.ID).AsNoTracking().FirstOrDefault();
             if (TaxCertificateImage != "")
             {
-                Info.TaxCertificateImage1 = TaxCertificateImage;
+                Info.TaxCertificateImage1 = ImagePathHelper.ToBlobImageUrl(TaxCertificateImage);
             }
             else
             {
@@ -676,12 +756,32 @@ namespace SalamTech.BLL
         {
             var response = new Response<OwnerDTO>();
 
+            try
+            {
+                var owner = await _poly_ownerRepository.GetByIdAsync(ownerID, true);
+                if (owner == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Polyclinic owner not found";
+                    return response;
+                }
 
+                var ownerDto = _mapper.Map<OwnerDTO>(owner);
+                ownerDto.IdImageFront = ImagePathHelper.ToBlobImageUrl(ownerDto.IdImageFront);
+                ownerDto.IdImageBack = ImagePathHelper.ToBlobImageUrl(ownerDto.IdImageBack);
 
-
-            var owner = await _poly_ownerRepository.GetByIdAsync(ownerID, true);
-
-            response.Data = _mapper.Map<OwnerDTO>(owner);
+                response.Data = ownerDto;
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
 
             return response;
         }
@@ -690,12 +790,32 @@ namespace SalamTech.BLL
         {
             var response = new Response<InfoDto>();
 
+            try
+            {
+                var info = await _poly_infoRepository.GetByIdAsync(infoID, true);
+                if (info == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Polyclinic info not found";
+                    return response;
+                }
 
+                var infoDto = _mapper.Map<InfoDto>(info);
+                infoDto.TaxCertificateImage1 = ImagePathHelper.ToBlobImageUrl(infoDto.TaxCertificateImage1);
+                infoDto.TaxCertificateImage2 = ImagePathHelper.ToBlobImageUrl(infoDto.TaxCertificateImage2);
 
-
-            var Info = await _poly_infoRepository.GetByIdAsync(infoID, true);
-
-            response.Data = _mapper.Map<InfoDto>(Info);
+                response.Data = infoDto;
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
 
             return response;
         }
@@ -732,7 +852,7 @@ namespace SalamTech.BLL
 
             if (!string.IsNullOrWhiteSpace(labName))
             {
-                labsQuery = labsQuery.Where(l => l.Name.Contains(labName) || l.NameAr.Contains(labName));
+                labsQuery = labsQuery.Where(l => (l.Name ?? string.Empty).Contains(labName) || (l.NameAr ?? string.Empty).Contains(labName));
             }
 
             var labs = await labsQuery.ToListAsync();
@@ -740,7 +860,7 @@ namespace SalamTech.BLL
             {
                 Id = lab.Id,
                 Name = lang == "ar" ? lab.NameAr : lab.Name,
-                Image = lab.Image
+                Image = ImagePathHelper.ToBlobImageUrl(lab.Image)
             }).ToList();
 
             response.Data = labDtos;
@@ -780,7 +900,7 @@ namespace SalamTech.BLL
 
             if (!string.IsNullOrEmpty(labName))
             {
-                labsQuery = labsQuery.Where(l => l.Name.Contains(labName) || l.NameAr.Contains(labName));
+                labsQuery = labsQuery.Where(l => (l.Name ?? string.Empty).Contains(labName) || (l.NameAr ?? string.Empty).Contains(labName));
             }
 
             var labs = await labsQuery.ToListAsync();
@@ -819,6 +939,8 @@ namespace SalamTech.BLL
                             ? (lang == "ar" ? $"{availableServices.Count} من {serviceIds.Count} تحليل متوفر" : $"{availableServices.Count} out of {serviceIds.Count} tests available")
                             : (lang == "ar" ? "لا توجد تحاليل متوفرة" : "No tests available");
 
+                    string labImagePath = ImagePathHelper.ToBlobImageUrl(lab.Image);
+
                     var labBranchDto = new LabBranchDto
                     {
                         BranchId = branch.Id,
@@ -827,7 +949,7 @@ namespace SalamTech.BLL
                         AreaName = lang == "ar" ? branch.Area.NameAr : branch.Area.Name,
                         LabId = lab.Id,
                         LabName = lang == "ar" ? lab.NameAr : lab.Name,
-                        LabImage = lab.Image,
+                        LabImage = labImagePath,
                         AvailableServices = availableServices,
                         ServiceAvailabilityMessage = availabilityMessage
                     };
@@ -909,7 +1031,7 @@ namespace SalamTech.BLL
                         AreaName = lang == "ar" ? branch.Area.NameAr : branch.Area.Name,
                         LabId = lab.Id,
                         LabName = lang == "ar" ? lab.NameAr : lab.Name,
-                        LabImage = lab.Image,
+                        LabImage = ImagePathHelper.ToBlobImageUrl(lab.Image),
                         AvailableServices = availableServices,
                         ServiceAvailabilityMessage = availabilityMessage
                     };
@@ -1407,6 +1529,11 @@ namespace SalamTech.BLL
 
                 var appointments = await appointmentsQuery.ToListAsync();
 
+                foreach (var appointment in appointments)
+                {
+                    appointment.BranchImageUrl = ImagePathHelper.ToBlobImageUrl(appointment.BranchImageUrl);
+                }
+
                 response.Data = appointments;
                 response.Success = true;
                 response.Message = "Success";
@@ -1487,7 +1614,13 @@ namespace SalamTech.BLL
                 return response;
             }
 
-            response.Data = await branchesQuery.ToListAsync();
+            var branches = await branchesQuery.ToListAsync();
+            foreach (var branch in branches)
+            {
+                branch.Image = ImagePathHelper.ToBlobImageUrl(branch.Image);
+            }
+
+            response.Data = branches;
             response.Success = true;
             return response;
         }
@@ -1855,47 +1988,162 @@ namespace SalamTech.BLL
         }
 
 
+    
+
+    public async Task<IResponse<OperationStatues>> CreateHealthEntityFromImport(HealthEntity healthEntity)
+        {
+            var response = new Response<OperationStatues>();
+            try
+            {
+                // Set default values
+                healthEntity.CreatedDate = DateTime.Now;
+                healthEntity.Inactive = false;
+                healthEntity.IsApproved = true;
+
+                // Add the entity to the repository
+                await _healthEntityRepository.AddAsync(healthEntity);
+                _unitOfWork.Commit();
+
+                response.Success = true;
+                response.Message = "Health entity created successfully";
+                response.MessageCode = 200;
+                response.Data = new OperationStatues { Statues = true };
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.Message = $"Error creating health entity: {ex.Message}";
+                response.MessageCode = 500;
+                response.Data = new OperationStatues { Statues = false };
+                // Store the error message in the response.Message since OperationStatues doesn't have ErrorMessage
+            }
+            return response;
+        }
+
+
+        //public async Task<IResponse<List<AppointmentDto>>> GetAppointmentsByPatientIdAsync(int userId)
+        //{
+        //    var response = new Response<List<AppointmentDto>>();
+        //    try
+        //    {
+        //         var patient = await _patientRepository.GetAsync(p => p.UserId == userId);
+        //        if (patient == null)
+        //        {
+        //            response.Success = false;
+        //            response.Message = "Patient not found.";
+        //            return response;
+        //        }
+
+        //         var appointments =   _appointmentRepository.GetAll().Where(a => a.PatientId == patient.Id);
+
+        //         var appointmentDtos = appointments.Select(a => new AppointmentDto
+        //        {
+        //            AppointmentId = a.Id,
+        //            PatientId = a.PatientId,
+        //            BranchId = a.BranchId,
+        //            AppointmentDate = a.AppointmentDate,
+        //            Status = a.Status,
+        //         }).ToList();
+
+        //         response.Data = appointmentDtos;
+        //        response.Success = true;
+        //        response.Message = "Appointments retrieved successfully.";
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        response.Success = false;
+        //        response.Message = $"Error: {ex.Message}";
+        //    }
+
+        //    return response;
+        //}
+
+        /// <summary>
+        /// Update HealthEntity Address from Excel data based on NameAr
+        /// </summary>
+         public async Task<IResponse<UpdateHealthEntityAddressExcelResultDto>>
+        UpdateHealthEntityAddressFromExcel(List<UpdateHealthEntityAddressDto> addressUpdates)
+        {
+            var response = new Response<UpdateHealthEntityAddressExcelResultDto>();
+            var resultData = new UpdateHealthEntityAddressExcelResultDto();
+
+            try
+            {
+                if (addressUpdates == null || addressUpdates.Count == 0)
+                {
+                    response.Success = false;
+                    response.Message = "No data provided to update";
+                    return response;
+                }
+
+                foreach (var item in addressUpdates)
+                {
+                    var result = new UpdateHealthEntityAddressResultDto
+                    {
+                        Id = item.Id
+                    };
+                    try
+                    {
+                        // Validate input
+                        if (item.Id <= 0)
+                        {
+                            result.IsUpdated = false;
+                            result.Message = "Id is required";
+                            resultData.Results.Add(result);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        // Find by Id
+                        var healthEntity = await _healthEntityRepository.GetAsync(he => he.Id == item.Id);
+
+                        if (healthEntity == null)
+                        {
+                            result.IsUpdated = false;
+                            result.Message = $"HealthEntity not found with Id: {item.Id}";
+                            resultData.Results.Add(result);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        // Update only Address (NVARCHAR(MAX) in DB)
+                        healthEntity.Address = item.Address; // null مسموح لو العمود nullable
+
+                        _healthEntityRepository.Update(healthEntity);
+
+                        result.IsUpdated = true;
+                        result.Message = "Address updated successfully";
+                        resultData.Results.Add(result);
+                        resultData.SuccessCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        result.IsUpdated = false;
+                        result.Message = $"Error: {ex.Message}";
+                        resultData.Results.Add(result);
+                        resultData.FailedCount++;
+                    }
+                }
+
+                // ✅ Commit مرة واحدة فقط
+                _unitOfWork.Commit();
+
+                resultData.TotalProcessed = addressUpdates.Count;
+                response.Data = resultData;
+                response.Success = resultData.FailedCount == 0;
+                response.Message = $"Processing completed. Success: {resultData.SuccessCount}, Failed: {resultData.FailedCount}";
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.Message = $"Error processing Excel data: {ex.Message}";
+            }
+
+            return response;
+        }
+
+
     }
-
-
-    //public async Task<IResponse<List<AppointmentDto>>> GetAppointmentsByPatientIdAsync(int userId)
-    //{
-    //    var response = new Response<List<AppointmentDto>>();
-    //    try
-    //    {
-    //         var patient = await _patientRepository.GetAsync(p => p.UserId == userId);
-    //        if (patient == null)
-    //        {
-    //            response.Success = false;
-    //            response.Message = "Patient not found.";
-    //            return response;
-    //        }
-
-    //         var appointments =   _appointmentRepository.GetAll().Where(a => a.PatientId == patient.Id);
-
-    //         var appointmentDtos = appointments.Select(a => new AppointmentDto
-    //        {
-    //            AppointmentId = a.Id,
-    //            PatientId = a.PatientId,
-    //            BranchId = a.BranchId,
-    //            AppointmentDate = a.AppointmentDate,
-    //            Status = a.Status,
-    //         }).ToList();
-
-    //         response.Data = appointmentDtos;
-    //        response.Success = true;
-    //        response.Message = "Appointments retrieved successfully.";
-    //    }
-    //    catch (Exception ex)
-    //    {
-    //        response.Success = false;
-    //        response.Message = $"Error: {ex.Message}";
-    //    }
-
-    //    return response;
-    //}
-
-
-
 }
 

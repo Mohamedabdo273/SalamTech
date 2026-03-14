@@ -25,9 +25,9 @@ using System.Threading.Tasks;
 using System.Net.Http.Headers;
 using Newtonsoft.Json;
 using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Extensions.Logging;
 using SalamTech.DTO.WhatsAppRequest;
+using SalamTech.DTO.OTP;
 namespace SalamTech.API.Controllers
 {
 
@@ -215,12 +215,22 @@ namespace SalamTech.API.Controllers
         [Route("[action]")]
 
         [HttpPost]
-        public async Task<ActionResult<VerificationCodeDto>> SendOTP([FromBody] ResendCodeDTO userDto)
+        public async Task<ActionResult<IResponse<VerificationCodeDto>>> SendOTP([FromBody] ResendCodeDTO userDto)
         {
-            var response = await _userBLL.CheckExist(userDto);
-            if (response.Success)
+            var checkExistResponse = await _userBLL.CheckExist(userDto);
+            if (checkExistResponse.Success)
             {
-                return Ok(response);
+                return Ok(new Response<VerificationCodeDto>
+                {
+                    Message = checkExistResponse.Message,
+                    MessageCode = checkExistResponse.MessageCode,
+                    Success = checkExistResponse.Success,
+                    Data = new VerificationCodeDto
+                    {
+                        UserId = checkExistResponse.Data?.Id ?? 0,
+                        ReSendCounter = 900
+                    }
+                });
             }
             else
             {
@@ -234,126 +244,76 @@ namespace SalamTech.API.Controllers
                 var result = await _sMSService.SendSMSAsync(sms);
                 if (result)
                 {
+                    responseCode.Data.UserId = checkExistResponse.Data?.Id ?? 0;
                     return Ok(responseCode);
                 }
                 else
                 {
-                    return BadRequest("Failed to send OTP via SMS");
-                }
-            }
-        }
-
-        /// <summary>
-        /// Sends a one-time password (OTP) to the specified phone number via WhatsApp
-        /// </summary>
-        /// <param name="userDto">The user data including the phone number</param>
-        /// <returns>Verification code details</returns>
-        [Route("[action]")]
-        [HttpPost]
-        public async Task<ActionResult<VerificationCodeDto>> SendWhatsAppOTP([FromBody] ResendCodeDTO userDto)
-        {
-            try
-            {
-                // Validate input
-                if (string.IsNullOrWhiteSpace(userDto.Phone))
-                {
-                    return BadRequest("Phone number is required");
-                }
-
-                // Check if user exists
-                var response = await _userBLL.CheckExist(userDto);
-                if (response.Success)
-                {
-                    return Ok(response);
-                }
-
-                // Generate verification code
-                var responseCode = await _userBLL.SendVerification();
-                
-                // Send OTP via WhatsApp
-                var whatsAppRequest = new WhatsAppOtpRequestDto
-                {
-                    PhoneNumber = userDto.Phone,
-                    OtpCode = responseCode.Data.Code.ToString()
-                };
-
-                var whatsAppResponse = await _whatsAppService.SendOtpAsync(whatsAppRequest);
-                if (whatsAppResponse)
-                {
-                    return Ok(new 
-                    { 
-                        Success = true, 
-                        Message = "OTP sent successfully",
-                        Code = responseCode.Data.Code,
-                        ReSendCounter = responseCode.Data.ReSendCounter
+                    return BadRequest(new Response<VerificationCodeDto>
+                    {
+                        Success = false,
+                        MessageCode = StatusCodes.Status400BadRequest,
+                        Message = "Failed to send OTP via SMS",
+                        Data = default
                     });
                 }
-
-                _logger.LogError("Failed to send WhatsApp OTP to {Phone}", userDto.Phone);
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to send OTP via WhatsApp");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error sending WhatsApp OTP to {Phone}", userDto.Phone);
-                return StatusCode(StatusCodes.Status500InternalServerError, "An error occurred while sending OTP");
             }
         }
-        /// <summary>
-        /// Checking if the phone or email already registered  or not if not it will return 4 random code  then Call CreateUser api
-        /// Validations: 
-        /// Name required ;
-        /// Email required and must be with email format that contains (@.); 
-        /// Phone required ,length must be 11  ,allow numbers only 
-        /// Password requird ,minimum length 6 
-        /// </summary>
-        /// <param name="userDto"></param>
-        /// <returns></returns>
+
         [Route("[action]")]
 
         [HttpPost]
         public async Task<ActionResult<VerificationCodeDto>> Register([FromBody] CreateUserDto userDto)
         {
-
-
-            var res = await _userBLL.CheckUniquessUser(userDto);
-            if (res.Success)
+            try
             {
-                var createUserResponse = await _userBLL.Create(userDto, false);
-                if (createUserResponse.Success)
+                var res = await _userBLL.CheckUniquessUser(userDto);
+                if (res.Success)
                 {
-                    var responseCode = await _userBLL.SendVerification();
-                    HttpClient client = new HttpClient();
-                    SMSRequestDto sMSRequestDto = new SMSRequestDto();
-                   // var result1 = TrySendSMS(userDto.Phone, ErrorMessage.VerificationMessage + " " + responseCode.Data.Code.ToString());
-                    sMSRequestDto.mobiles = userDto.Phone;
-                    // sMSRequestDto.message = ErrorMessage.VerificationMessage + " " + responseCode.Data.Code;
-                    sMSRequestDto.message = ErrorMessage.VerificationMessage + " " + responseCode.Data.Code.ToString();
-                    // if(result1==null) return BadRequest(res);
-                    // else
-                    // return Ok(responseCode);
-                    var result = await _sMSService.SendSMSAsync(sMSRequestDto);
-                    if (result)
+                    var createUserResponse = await _userBLL.Create(userDto, false);
+                    if (createUserResponse.Success)
                     {
+                        var createdUserId = createUserResponse.Data?.Id ?? 0;
+                        if (createdUserId <= 0)
+                        {
+                            _logger.LogWarning("Register succeeded but user id was not resolved for {Phone}", userDto?.Phone);
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                "Failed to resolve user id after registration");
+                        }
 
-                        return Ok(responseCode);
+                        // Send OTP via WhatsApp instead of SMS
+                        var response = await _userBLL.SendOTPByWhatsApp(userDto.Phone);
+                        
+                        if (response.Success)
+                        {
+                            // Set UserId in VerificationCodeDto
+                            if (response.Data != null)
+                            {
+                                response.Data.UserId = createdUserId;
+                            }
+                            return Ok(response);
+                        }
+                        else
+                        {
+                            return BadRequest(response.Message ?? "Failed to send OTP via WhatsApp");
+                        }
                     }
                     else
                     {
-                        return BadRequest(res);
+                        return BadRequest(createUserResponse.Message ?? "Failed to create user");
                     }
                 }
                 else
                 {
-                    return BadRequest(res);
+                    return BadRequest(res.Message ?? "Phone or email already registered");
                 }
             }
-            else
+            catch (Exception ex)
             {
-                return BadRequest(res);
+                _logger.LogError(ex, "Error during registration for {Phone}", userDto?.Phone);
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    "An error occurred during registration");
             }
-
-
-
         }
         /// <summary>
         /// Login using phone ,password and userTypeId =2 for doctor 
@@ -397,56 +357,80 @@ namespace SalamTech.API.Controllers
         [AllowAnonymous]
         [HttpPost]
 
-        public async Task<ActionResult<VerificationCodeDto>> ResetPassword([FromBody] UserForgetPasswordDto userForgetPasswordDto)
+        public async Task<ActionResult<IResponse<VerificationCodeDto>>> ResetPassword([FromBody] UserForgetPasswordDto userForgetPasswordDto)
         {
-
-
-            var response = await _userBLL.RestPassword(userForgetPasswordDto);
-            if (response.Success)
+            try
             {
-                if (userForgetPasswordDto.ResetMethod == 1)
+                var response = await _userBLL.RestPassword(userForgetPasswordDto);
+                if (response.Success)
                 {
-                    MailRequestDto mailRequestDto = new MailRequestDto();
-                    mailRequestDto.ToEmail = userForgetPasswordDto.Email;
-                    mailRequestDto.Body = "Verification Code to rest password is :" + response.Data.Code.ToString();
-                    mailRequestDto.Subject = "SalamTech Rest Password";
-                    var result = await _mailService.SendEmailAsync(mailRequestDto);
-                    if (result)
+                    if (userForgetPasswordDto.ResetMethod == 1)
                     {
-                        return Ok(response);
+                        MailRequestDto mailRequestDto = new MailRequestDto();
+                        mailRequestDto.ToEmail = userForgetPasswordDto.Email;
+                        mailRequestDto.Body = "Verification Code to reset password is :" + response.Data.Code.ToString();
+                        mailRequestDto.Subject = "SalamTech Reset Password";
+                        var result = await _mailService.SendEmailAsync(mailRequestDto);
+                        if (result)
+                        {
+                            return Ok(response);
+                        }
+                        else
+                        {
+                            return BadRequest(new Response<VerificationCodeDto>
+                            {
+                                Success = false,
+                                MessageCode = StatusCodes.Status400BadRequest,
+                                Message = "Failed to send reset code via Email"
+                            });
+                        }
                     }
                     else
                     {
-                        return BadRequest(response);
-                    }
+                        // Send reset code via WhatsApp instead of SMS
+                        var whatsAppResponse = await _userBLL.SendOTPByWhatsApp(userForgetPasswordDto.Phone);
+                        
+                        if (whatsAppResponse.Success)
+                        {
+                            if (whatsAppResponse.Data != null)
+                            {
+                                whatsAppResponse.Data.UserId = response.Data?.UserId ?? 0;
+                            }
 
+                            return Ok(whatsAppResponse);
+                        }
+                        else
+                        {
+                            return BadRequest(new Response<VerificationCodeDto>
+                            {
+                                Success = false,
+                                MessageCode = whatsAppResponse.MessageCode == 0 ? StatusCodes.Status400BadRequest : whatsAppResponse.MessageCode,
+                                Message = whatsAppResponse.Message ?? "Failed to send reset code via WhatsApp"
+                            });
+                        }
+                    }
                 }
                 else
                 {
-                    HttpClient client = new HttpClient();
-                    SMSRequestDto sMSRequestDto = new SMSRequestDto();
-                    sMSRequestDto.mobiles = userForgetPasswordDto.Phone;
-                    sMSRequestDto.message = "Rest Code is :" + " " + response.Data.Code;
-                    var result = await _sMSService.SendSMSAsync(sMSRequestDto);
-                    if (result)
+                    return BadRequest(new Response<VerificationCodeDto>
                     {
-                        return Ok(response);
-                    }
-                    else
-                    {
-                        return BadRequest(response);
-                    }
+                        Success = false,
+                        MessageCode = response.MessageCode == 0 ? StatusCodes.Status400BadRequest : response.MessageCode,
+                        Message = response.Message ?? "Failed to process reset password request"
+                    });
                 }
-
             }
-            else
+            catch (Exception ex)
             {
-                return BadRequest(response);
-
-
+                _logger.LogError(ex, "Error during password reset for {Email}", userForgetPasswordDto?.Email);
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new Response<VerificationCodeDto>
+                    {
+                        Success = false,
+                        MessageCode = StatusCodes.Status500InternalServerError,
+                        Message = "An error occurred during password reset"
+                    });
             }
-
-
         }
         /// <summary>
         /// Update user password 
@@ -882,34 +866,30 @@ namespace SalamTech.API.Controllers
         [Route("[action]")]
         public async Task<ActionResult<VerificationCodeDto>> RegisterUser([FromBody] CreateUserDto userDto)
         {
-            // Your existing code to check uniqueness and create user
+            // Create user first
             var createUserResponse = await _userBLL.Create(userDto, false);
 
             if (createUserResponse.Success)
             {
-                var smsRequestData = new SMSRequestData
-                {
-                    AccountId = "550080028",
-                    Password = "Vodafone.1",
-                    SecretKey = "7513EC415EFD43E0805F56A3B79EFE78",
-                    SenderName = "salamtak",
-                    Mobiles = userDto.Phone,
-                };
+                var whatsAppResponse = await _userBLL.SendOTPByWhatsApp(userDto.Phone);
 
-                var smsSent = await SendSMSAsyncs(smsRequestData);
-
-                if (smsSent)
+                if (whatsAppResponse.Success)
                 {
-                    return Ok(smsSent);
+                    // Set UserId in VerificationCodeDto
+                    if (whatsAppResponse.Data != null)
+                    {
+                        whatsAppResponse.Data.UserId = createUserResponse.Data?.Id ?? 0;
+                    }
+                    return Ok(whatsAppResponse.Data);
                 }
                 else
                 {
-                    return BadRequest("Failed to send SMS");
+                    return BadRequest(whatsAppResponse.Message ?? "Failed to send OTP via WhatsApp");
                 }
             }
             else
             {
-                return BadRequest(createUserResponse.Message);
+                return BadRequest(createUserResponse.Message ?? "Failed to create user");
             }
         }
 
@@ -1034,7 +1014,6 @@ namespace SalamTech.API.Controllers
             }
 
         }
-
 
     }
 }

@@ -23,6 +23,7 @@ using Newtonsoft.Json.Linq;
 using SalamTech.DTO;
 using SalamTech.DTO.Patient;
 using AgoraIO.Media;
+using System.IO;
 namespace SalamTech.BLL
 {
     public interface INotificationService
@@ -79,6 +80,27 @@ namespace SalamTech.BLL
             [JsonProperty("alert")]
             public string AlertBody { get; set; }
         }
+
+        private static string BuildDeepLink(NotificationModel notificationModel)
+        {
+            if (notificationModel == null)
+            {
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(notificationModel.ServiceType) ||
+                string.IsNullOrWhiteSpace(notificationModel.agouratoken) ||
+                string.IsNullOrWhiteSpace(notificationModel.channelName) ||
+                string.IsNullOrWhiteSpace(notificationModel.PatientID))
+            {
+                return null;
+            }
+
+            return $"SalamtakPatient://{notificationModel.ServiceType}" +
+                        $"?token={notificationModel.agouratoken.Replace("/", "!!")}&DoctorName={notificationModel.DoctorName}&DoctorImage={notificationModel.DoctorImage.Replace("/", "!!")}" +
+                        $"&Channelname={notificationModel.channelName}&PatientID={notificationModel.PatientID}&date={DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")}";
+
+        }
         public async Task<ResponseModel> Send24HNotification(NotificationModel notificationModel)
         {
 
@@ -99,19 +121,54 @@ namespace SalamTech.BLL
                 {
                     if (FirebaseApp.DefaultInstance == null)
                     {
+                        var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+     "salamtak-7541a-firebase-adminsdk-9z2dj-aadcc11107.json");
+
                         FirebaseApp.Create(new AppOptions()
                         {
-                            Credential = GoogleCredential.FromFile("salamtak-7541a-firebase-adminsdk-9z2dj-aadcc11107.json")
+                            Credential = GoogleCredential.FromFile(path)
                         });
+
                     }
 
 
 
+                    var data = new Dictionary<string, string>()
+                {
+                    { "click_action", "FLUTTER_NOTIFICATION_CLICK" },
+                    { "title", notificationModel.Title ?? string.Empty },
+                    { "body", notificationModel.Body ?? string.Empty },
+                    { "type", "general" }
+                };
+
+                    var link = BuildDeepLink(notificationModel);
+                    if (!string.IsNullOrWhiteSpace(link))
+                    {
+                        data["link"] = link;
+                    }
+
                     var message = new Message()
                     {
+                        Apns = new ApnsConfig()
+                        {
+                            Aps = new Aps()
+                            {
+                                ThreadId = string.IsNullOrWhiteSpace(notificationModel.ThreadID) ? null : notificationModel.ThreadID,
+                                Sound = "default",
+                                ContentAvailable = true,
+                                Alert = new ApsAlert
+                                {
+                                    Title = notificationModel.Title,
+                                    Body = notificationModel.Body
+                                }
+                            },
+                            Headers = new Dictionary<string, string>
+                    {
+                        { "apns-priority", "10" }
+                    }
+                        },
 
-
-                        Token = notificationModel.DeviceId,
+                        Data = data,
 
                         Notification = new Notification()
                         {
@@ -119,7 +176,10 @@ namespace SalamTech.BLL
                             Title = notificationModel.Title,
                         },
 
+                        Token = notificationModel.DeviceId,
+
                     };
+
                     string res = FirebaseMessaging.DefaultInstance.SendAsync(message).Result;
                     response.IsSuccess = true;
                     response.Message = res;
@@ -234,7 +294,7 @@ namespace SalamTech.BLL
                 //}
                 NotificationModel notification = new NotificationModel()
                 {
-                    Body = lang == "en" ? "Doctor :" + doc.FullName + " Started the meeting" : "دكتور : " + doc.FullNameAr + "بدء الاجتماع",
+                    Body = lang == "en" ? "Doctor :" + doc.FullName.Replace('*',' ') + " Started the meeting" : "دكتور : " + doc.FullNameAr.Replace('*', ' ') + "بدء الاجتماع",
                     Title = lang == "en" ? "Call Started" : "تم بدء الاجتماع",
                     channelName = Channelname,
                     DeviceId = user.FCM,
@@ -248,6 +308,8 @@ namespace SalamTech.BLL
 
                 };
                 await this.SendNotification(notification);
+                // Send notification using Sendreminder
+               
                 response.Data = AgoraObject;
                 response.Success = true;
                 response.MessageCode = 200;
@@ -265,11 +327,15 @@ namespace SalamTech.BLL
             return response;
         }
 
+      
+
+
         public async Task<ResponseModel> SendNotification(NotificationModel notificationModel)
         {
             ResponseModel response = new ResponseModel();
             try
             {
+                // 1. Save notification to database
                 var notifications = new Notifications()
                 {
                     IsSeen = false,
@@ -280,71 +346,132 @@ namespace SalamTech.BLL
                 };
                 _notificationsRepository.Add(notifications);
                 _unitOfWork.Commit();
-                var link = $"SalamtakPatient://{notificationModel.ServiceType}" +
-                        $"?token={notificationModel.agouratoken.Replace("/", "!!")}&DoctorName={notificationModel.DoctorName}&DoctorImage={notificationModel.DoctorImage.Replace("/", "!!")}" +
-                        $"&Channelname={notificationModel.channelName}&PatientID={notificationModel.PatientID}&date={DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")}";
+
+                // 2. Generate the deep link
+                var link = BuildDeepLink(notificationModel) ?? string.Empty;
+
+                Console.WriteLine($"Sending notification to device: {notificationModel.DeviceId}");
+                Console.WriteLine($"Generated deep link: {link}");
+
                 try
                 {
+                    // 3. Initialize Firebase if needed
                     if (FirebaseApp.DefaultInstance == null)
                     {
+                        const string credentialsPath = "salamtak-7541a-firebase-adminsdk-9z2dj-aadcc11107.json";
+                        if (!File.Exists(credentialsPath))
+                        {
+                            throw new FileNotFoundException($"Firebase credentials file not found at: {Path.GetFullPath(credentialsPath)}");
+                        }
+
                         FirebaseApp.Create(new AppOptions()
                         {
-                            Credential = GoogleCredential.FromFile("salamtak-7541a-firebase-adminsdk-9z2dj-aadcc11107.json")
+                            Credential = GoogleCredential.FromFile(credentialsPath)
                         });
+                        Console.WriteLine("Firebase app initialized successfully");
                     }
 
-
-
+                    // 4. Create the message with both notification and data
                     var message = new Message()
                     {
-
+                        // For iOS
                         Apns = new ApnsConfig()
                         {
                             Aps = new Aps()
                             {
                                 ThreadId = notificationModel.ThreadID,
-
-                            }
+                                Sound = "default",
+                                ContentAvailable = true,
+                                Alert = new ApsAlert
+                                {
+                                    Title = notificationModel.Title,
+                                    Body = notificationModel.Body
+                                }
+                            },
+                            Headers = new Dictionary<string, string>
+                    {
+                        { "apns-priority", "10" } // High priority for instant delivery
+                    }
                         },
 
+                        // For Android and other platforms
+                        Data = new Dictionary<string, string>()
+                {
+                    { "click_action", "FLUTTER_NOTIFICATION_CLICK" },
+                    { "link", link },
+                    { "title", notificationModel.Title },
+                    { "body", notificationModel.Body },
+                    { "type", "video_call" }
+                },
 
-                        Data = new Dictionary<string, string>() { { "link", link }, },
-                        Token = notificationModel.DeviceId,
+                        // The notification that will be shown
                         Notification = new Notification()
                         {
-                            Body = notificationModel.Body,
                             Title = notificationModel.Title,
+                            Body = notificationModel.Body,
                         },
 
+                        // The device token to send to
+                        Token = notificationModel.DeviceId
                     };
-                    string res = FirebaseMessaging.DefaultInstance.SendAsync(message).Result;
-                    response.IsSuccess = true;
-                    response.Message = res;
 
+                    Console.WriteLine("Sending FCM message...");
+
+                    // 5. Send the message
+                    string messageId = await FirebaseMessaging.DefaultInstance.SendAsync(message);
+
+                    Console.WriteLine($"Successfully sent message: {messageId}");
+                    response.IsSuccess = true;
+                    response.Message = messageId;
+                }
+                catch (FirebaseMessagingException fcmEx)
+                {
+                    string errorMsg = $"FCM Error: {fcmEx.Message}";
+                    if (fcmEx.MessagingErrorCode != null)
+                    {
+                        errorMsg += $"\nError Code: {fcmEx.MessagingErrorCode}";
+                    }
+                    Console.WriteLine(errorMsg);
+                    response.IsSuccess = false;
+                    response.Message = errorMsg;
                 }
                 catch (Exception ex)
                 {
-
+                    string errorMsg = $"Error sending notification: {ex.Message}";
+                    if (ex.InnerException != null)
+                    {
+                        errorMsg += $"\nInner Exception: {ex.InnerException.Message}";
+                    }
+                    Console.WriteLine(errorMsg);
                     response.IsSuccess = false;
-                    response.Message = "Notif" + ex.Message;
+                    response.Message = errorMsg;
                 }
-                return response;
-
             }
             catch (Exception ex)
             {
+                string errorMsg = $"Unexpected error in SendNotification: {ex.Message}";
+                Console.WriteLine(errorMsg);
                 response.IsSuccess = false;
-                response.Message = "Something went wrong";
-                return response;
+                response.Message = errorMsg;
             }
+
+            return response;
         }
+
         public async Task<IResponse<List<NotificationsDto>>> GetUserNotifications(int userID)
         {
 
             var response = new Response<List<NotificationsDto>>();
 
-            var notifications = _notificationsRepository.Where(a => a.UserID == userID).OrderByDescending(a => a.SentDate).ToList();
-            response.Data = _mapper.Map<List<NotificationsDto>>(notifications);
+            var notifications = _notificationsRepository
+                .Where(a => a.UserID == userID)
+                .OrderByDescending(a => a.Id)
+                .ToList();
+                
+            var mapped = _mapper.Map<List<NotificationsDto>>(notifications);
+            response.Data = mapped
+                .OrderByDescending(n => n.Id)
+                .ToList();
             return response;
         }
     }

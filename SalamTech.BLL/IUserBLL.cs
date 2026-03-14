@@ -63,6 +63,10 @@ namespace SalamTech.BLL
         Task<IResponse<PagedResultDto<GetDoctorDto>>> GetAllInActiveDoctors(PagedResultRequestDto pagedResultRequestDto,string lang);
         Task<IResponse<List<GetAllUserTypesDto>>> GetAllUserTypes( string lang);
 
+        Task<IResponse<User>> GetUser(int UserId);
 
+        Task<IResponse<VerificationCodeDto>> SendOTPByWhatsApp(string phone);
+
+        Task<IResponse<bool>> VerifyOTP(string phone, string otp);
     }
 }

@@ -54,9 +54,13 @@ namespace SalamTech.API.SMS
                 string input = "<SubmitSMSRequest xmlns=\"http://www.edafa.com/web2sms/sms/model/\"><AccountId>550080028</AccountId><Password>Vodafone.1</Password><SecureHash>" + hmacValue + "</SecureHash><SMSList><SenderName>salamtak</SenderName><ReceiverMSISDN>" + sMSRequestDto.mobiles + "</ReceiverMSISDN><SMSText>" + sMSRequestDto.message + "</SMSText></SMSList></SubmitSMSRequest>";
                 // Set endpoint URL, authentication header, and content type
                 client.BaseAddress = new Uri("https://e3len.vodafone.com.eg/web2sms/sms/submit/");
+
                 client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
-                //XmlDocument xDoc = new XmlDocument();   
+
+                //XmlDocument xDoc = new XmlDocument();
+                
                 //xDoc.LoadXml(input);
+
                 // Calculate HMAC (placeholder)
 
                 // Add HMAC header if required
@@ -125,6 +129,6 @@ namespace SalamTech.API.SMS
             return xmlBuilder.ToString();
         }
 
-        
+
     }
 }

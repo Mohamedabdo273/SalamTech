@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SalamTech.BLL;
+using SalamTech.BLL.BaseReponse;
 using SalamTech.DTO;
 using SalamTech.DTO.Appointment;
 using SalamTech.DTO.Patient;
@@ -125,9 +126,10 @@ namespace SalamTech.API.Controllers
         [HttpGet]
         public async Task<ActionResult<OperationStatues>> CancelPatientAppointment(CancelPatientAppointment cancelAppointmentDto)
         {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
 
             var userId = GetUserIdFromToken();
-            var response = await _appointmentBLL.CancelPatientAppointment(cancelAppointmentDto, Convert.ToInt32(userId));
+            var response = await _appointmentBLL.CancelPatientAppointment(cancelAppointmentDto, Convert.ToInt32(userId), lang);
             if (response != null)
             {
                 if (response.Success)

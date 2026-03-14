@@ -1,4 +1,4 @@
-﻿using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
 using SalamTech.Core.Entities;
 using SalamTech.DTO;
@@ -50,5 +50,7 @@ namespace SalamTech.BLL
         Task<IResponse<OperationStatues>> CreateLabAvailability(CreateLabAvailabilityDto createLabAvailabilityDto);
         Task<IResponse<OperationStatues>> EditLabAvailability(EditLabAvailabilityDto editLabAvailabilityDto);
         Task<IResponse<OperationStatues>> DeleteLabAvailability(int id);
+        Task<IResponse<OperationStatues>> CreateHealthEntityFromImport(HealthEntity healthEntity);
+        Task<IResponse<UpdateHealthEntityAddressExcelResultDto>> UpdateHealthEntityAddressFromExcel(List<UpdateHealthEntityAddressDto> addressUpdates);
     }
 }

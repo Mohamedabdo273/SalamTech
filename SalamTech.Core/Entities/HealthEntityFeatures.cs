@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Text;
@@ -12,5 +12,6 @@ namespace SalamTech.Core.Entities
         
         public int featureID { get; set; }
         public virtual HealthEntity HealthEntity { get; set; }
+        public virtual features Feature { get; set; }
      }
 }

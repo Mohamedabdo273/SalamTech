@@ -1,10 +1,14 @@
 ﻿using Helper;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 using Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using SalamTech.BLL;
 using SalamTech.BLL.Enums;
+using SalamTech.BLL.Interfaces;
 using SalamTech.DTO;
 using SalamTech.DTO.HealthEntityDto;
 using SixLabors.ImageSharp;
@@ -12,25 +16,29 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net.Http.Headers;
 using System.Threading.Tasks;
 
 namespace SalamTech.API.Controllers
 {
-    [Authorize]
+   // [Authorize]
     [Route("api/{culture}/[controller]")]
     [ApiController]
     public class DoctorClinicCSController : BaseController
     {
         public readonly IDoctorBLL _doctorBLL;
+        private readonly IDoctorWebhookService _doctorWebhookService;
+        private readonly IConfiguration _configuration;
         /// <summary>
         /// 
         /// </summary>
         /// <param name="doctorBLL"></param>
-        public DoctorClinicCSController(IDoctorBLL doctorBLL)
+        /// <param name="doctorWebhookService"></param>
+        public DoctorClinicCSController(IDoctorBLL doctorBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration)
         {
 
             _doctorBLL = doctorBLL;
+            _doctorWebhookService = doctorWebhookService;
+            _configuration = configuration;
 
         }
         /// <summary>
@@ -57,25 +65,28 @@ namespace SalamTech.API.Controllers
                 {
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
-                    // var folderName = Path.Combine("Images", "Doctor\\Clinic");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Clinic");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Clinic/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadImageToBlobAsync(imageResize, "Doctor/Clinic");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        //clinicLogo.CopyTo(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
-                    var response = await _doctorBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, userId, dbPath, healthEntityTypeEnum,true);
+                    var response = await _doctorBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, userId, imageUrl, healthEntityTypeEnum,true);
                     if (response != null)
                     {
                         if (response.Success)
                         {
+                            // Trigger webhook to sync health entity to Zoho
+                            if (response.Data?.ClinicId > 0)
+                            {
+                                await _doctorWebhookService.OnHealthEntityCreatedAsync(response.Data.ClinicId);
+                            }
                             return Ok(response);
                         }
                         else
@@ -280,6 +291,37 @@ namespace SalamTech.API.Controllers
                   });
             }
 
+        }
+
+        private async Task<string> UploadImageToBlobAsync(Image image, string blobFolder)
+        {
+            var connectionString = _configuration["AzureBlob:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connectionString))
+                return null;
+
+            var containerName = _configuration["AzureBlob:ContainerName"];
+            if (string.IsNullOrWhiteSpace(containerName))
+                containerName = "images";
+
+            var blobPath = $"{blobFolder.Trim('/')}/{Guid.NewGuid():N}.jpg";
+
+            var containerClient = new BlobContainerClient(connectionString, containerName);
+            await containerClient.CreateIfNotExistsAsync(PublicAccessType.Blob);
+
+            var blobClient = containerClient.GetBlobClient(blobPath);
+            using var stream = new MemoryStream();
+            image.SaveAsJpeg(stream);
+            stream.Position = 0;
+
+            await blobClient.UploadAsync(stream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders
+                {
+                    ContentType = "image/jpeg"
+                }
+            });
+
+            return blobClient.Uri.ToString();
         }
 
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -7,6 +8,8 @@ namespace SalamTech.DTO.ZohoCRM
 {
     public class ZohoDoctorDto
     {
+        private string _phoneNumber;
+
         // Basic Information
         [JsonPropertyName("id")]
         public string Id { get; set; }
@@ -42,8 +45,26 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("First_Name")]
         public string FirstName { get; set; }
         
+        [JsonPropertyName("Middel_Name")]
+        public string MiddleName { get; set; }
+        
         [JsonPropertyName("Last_Name")]
         public string LastName { get; set; }
+        
+        [JsonPropertyName("First_Name_Arabic")]
+        public string FirstNameArabic { get; set; }
+        
+        [JsonPropertyName("Middel_Name_Arabic")]
+        public string MiddleNameArabic { get; set; }
+        
+        [JsonPropertyName("Last_Name_Arabic")]
+        public string LastNameArabic { get; set; }
+        
+        [JsonPropertyName("NickName_English")]
+        public string NickNameEnglish { get; set; }
+        
+        [JsonPropertyName("NickName_Arabic")]
+        public string NickNameArabic { get; set; }
         
         [JsonPropertyName("Salutation")]
         public string Salutation { get; set; }
@@ -78,49 +99,50 @@ namespace SalamTech.DTO.ZohoCRM
         public int? SeniorityLevelId { get; set; }
         
         [JsonPropertyName("Record_Image")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string Image { get; set; }
+        public object Image { get; set; }
         
-        // Document images (File Upload fields in Zoho)
+        // Document images (Image Upload fields in Zoho)
+        // Image Upload fields return Array of objects, not File Upload format
         // Medical License / Clinic License photos
         [JsonPropertyName("Medical_License_or_Clinic_License_Photo1")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string MedicalLicensePhoto1 { get; set; }
+        public List<ZohoImageUploadDto> MedicalLicensePhoto1 { get; set; }
 
         [JsonPropertyName("Medical_License_or_Clinic_License_Photo2")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string MedicalLicensePhoto2 { get; set; }
+        public List<ZohoImageUploadDto> MedicalLicensePhoto2 { get; set; }
 
         [JsonPropertyName("Medical_License_or_Clinic_License_Photo3")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string MedicalLicensePhoto3 { get; set; }
+        public List<ZohoImageUploadDto> MedicalLicensePhoto3 { get; set; }
 
         [JsonPropertyName("Medical_License_or_Clinic_License_Photo4")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string MedicalLicensePhoto4 { get; set; }
+        public List<ZohoImageUploadDto> MedicalLicensePhoto4 { get; set; }
 
         // National ID photos
         [JsonPropertyName("National_Id_Photo1")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string NationalIdPhoto1 { get; set; }
+        public object NationalIdPhoto1 { get; set; }
 
         [JsonPropertyName("National_Id_Photo2")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string NationalIdPhoto2 { get; set; }
+        public object NationalIdPhoto2 { get; set; }
 
         // Syndicate ID photo
         [JsonPropertyName("Syndicate_Id_Photo")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string SyndicateIdPhoto { get; set; }
+        public object SyndicateIdPhoto { get; set; }
 
         // Form and Approvel fields (two independent Zoho fields)
         [JsonPropertyName("Form")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string Form { get; set; }
+        public object Form { get; set; }
 
         [JsonPropertyName("Approvel")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string Approval { get; set; }
+        public object Approval { get; set; }
+
+        // Lists for multiple documents of same type (not sent to Zoho, used internally for uploads)
+        [JsonIgnore]
+        public List<string> NationalIdPhotoUrls { get; set; }
+        
+        [JsonIgnore]
+        public List<string> FormUrls { get; set; }
+        
+        [JsonIgnore]
+        public List<string> ApprovalUrls { get; set; }
         
         [JsonPropertyName("Website")]
         public string Website { get; set; }
@@ -178,12 +200,12 @@ namespace SalamTech.DTO.ZohoCRM
         
         // Navigation properties as strings for Zoho
         [JsonPropertyName("Gender")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string GenderName { get; set; }
+        public object GenderName { get; set; }
         
+        // Multiselect field in Zoho
         [JsonPropertyName("GenderName")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string GenderNameAlt { get; set; }
+        [JsonConverter(typeof(FlexibleStringListConverter))]
+        public List<string> GenderNameAlt { get; set; }
         
         [JsonPropertyName("Specialization")]
         public string SpecializationName { get; set; }
@@ -191,7 +213,10 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("SpecialityName")]
         public string SpecialityName { get; set; }
         
-        
+        // Multi-selection field for subspecialties
+        [JsonPropertyName("Subspecialties")]
+        [JsonConverter(typeof(FlexibleStringListConverter))]
+        public List<string> Subspecialties { get; set; }
         
         [JsonPropertyName("Nationality")]
         public string NationalityName { get; set; }
@@ -200,11 +225,23 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("User_Id")]
         public int UserId { get; set; }
         
-        [JsonPropertyName("Email")]
+        [JsonPropertyName("Email_1")]
         public string Email { get; set; }
         
+        [JsonPropertyName("PhoneNumber")]
+        public string PhoneNumber
+        {
+            get => _phoneNumber;
+            set => _phoneNumber = value;
+        }
+
+        // Backward compatibility if Zoho still returns the old field name
         [JsonPropertyName("Phone_Number")]
-        public string PhoneNumber { get; set; }
+        public string PhoneNumberLegacy
+        {
+            get => _phoneNumber;
+            set => _phoneNumber = value;
+        }
         
         // Password field (if present in Zoho Contacts as a custom field)
         [JsonPropertyName("Password")]
@@ -232,6 +269,27 @@ namespace SalamTech.DTO.ZohoCRM
         
         [JsonPropertyName("Modified_Time")]
         public DateTime? ModifiedTime { get; set; }
+    }
+
+    /// <summary>
+    /// Represents a single item in Zoho Image Upload field (array response).
+    /// Image Upload fields return Array of objects with id, file_name, download_url
+    /// </summary>
+    public class ZohoImageUploadDto
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; set; }
+
+        [JsonPropertyName("file_name")]
+        public string FileName { get; set; }
+
+        [JsonPropertyName("download_url")]
+        public string DownloadUrl { get; set; }
+
+        public override string ToString()
+        {
+            return $"ZohoImageUploadDto(Id={Id ?? "null"}, FileName={FileName ?? "null"}, DownloadUrl={DownloadUrl ?? "null"})";
+        }
     }
 
     public class Owner
@@ -313,6 +371,93 @@ namespace SalamTech.DTO.ZohoCRM
             else
             {
                 writer.WriteStringValue(value);
+            }
+        }
+    }
+
+    // Converts arrays or delimited strings into a List<string> of names/values
+    public class FlexibleStringListConverter : JsonConverter<List<string>>
+    {
+        public override List<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var result = new List<string>();
+            switch (reader.TokenType)
+            {
+                case JsonTokenType.Null:
+                    return null;
+                case JsonTokenType.String:
+                    var s = reader.GetString();
+                    if (!string.IsNullOrWhiteSpace(s))
+                    {
+                        result = s.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                                  .Select(x => x.Trim())
+                                  .Where(x => !string.IsNullOrWhiteSpace(x))
+                                  .ToList();
+                    }
+                    return result;
+                case JsonTokenType.StartArray:
+                    using (var docArr = JsonDocument.ParseValue(ref reader))
+                    {
+                        foreach (var el in docArr.RootElement.EnumerateArray())
+                        {
+                            if (el.ValueKind == JsonValueKind.String)
+                            {
+                                var v = el.GetString();
+                                if (!string.IsNullOrWhiteSpace(v)) result.Add(v.Trim());
+                            }
+                            else if (el.ValueKind == JsonValueKind.Number)
+                            {
+                                result.Add(el.ToString());
+                            }
+                            else if (el.ValueKind == JsonValueKind.Object)
+                            {
+                                if (el.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
+                                {
+                                    var v = nameProp.GetString();
+                                    if (!string.IsNullOrWhiteSpace(v)) result.Add(v.Trim());
+                                }
+                                else
+                                {
+                                    result.Add(el.ToString());
+                                }
+                            }
+                            else
+                            {
+                                result.Add(el.ToString());
+                            }
+                        }
+                    }
+                    return result;
+                default:
+                    using (var doc = JsonDocument.ParseValue(ref reader))
+                    {
+                        var raw = doc.RootElement.ToString();
+                        if (!string.IsNullOrWhiteSpace(raw))
+                        {
+                            result = raw.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                                        .Select(x => x.Trim())
+                                        .Where(x => !string.IsNullOrWhiteSpace(x))
+                                        .ToList();
+                        }
+                        return result;
+                    }
+            }
+        }
+
+        public override void Write(Utf8JsonWriter writer, List<string> value, JsonSerializerOptions options)
+        {
+            if (value == null)
+            {
+                writer.WriteNullValue();
+            }
+            else
+            {
+                writer.WriteStartArray();
+                foreach (var v in value)
+                {
+                    writer.WriteStringValue(v);
+                }
+                writer.WriteEndArray();
             }
         }
     }

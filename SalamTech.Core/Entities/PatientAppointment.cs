@@ -46,7 +46,11 @@ namespace SalamTech.Core.Entities
        
         public int? MedicalExaminationTypeID { get; set; }
         public DateTime? ChangeStatusDate { get; set; }
-        public int ? CompleteAction { get; set; }
+        public int? CompleteAction { get; set; }
+        
+        // Relationship with patient (self, father, mother, etc.)
+        public int? RelationshipTypeId { get; set; }
+        public virtual PatientRelationshipType RelationshipType { get; set; }
 
         public bool? IsBookingForAnotherPatient { get; set; } = false;
         public string AnotherPatientFullName { get; set; }

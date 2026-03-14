@@ -25,10 +25,11 @@ namespace SalamTech.BLL.Validation
         }
         private bool BeAValidTime(string value)
         {
-            DateTime date;
-          
-            return DateTime.TryParseExact(value, "HH:mm",null,DateTimeStyles.None,out date);
-
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+                
+            string trimmedValue = value.Trim();
+            return DateTime.TryParseExact(trimmedValue, "HH:mm", null, DateTimeStyles.None, out _);
         }
     }
     internal class CreateDoctorClinicWorkingSchedualDtoValidation : CompositeValidator<CreateDoctorClinicWorkingSchedualDto>

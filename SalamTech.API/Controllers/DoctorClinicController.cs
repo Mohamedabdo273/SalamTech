@@ -1,10 +1,14 @@
 using Helper;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 using Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using SalamTech.BLL;
 using SalamTech.BLL.Enums;
+using SalamTech.BLL.Interfaces;
 using SalamTech.DTO;
 using SalamTech.DTO.DoctorSearchOutput;
 using SalamTech.DTO.HealthEntityDto;
@@ -26,16 +30,22 @@ namespace SalamTech.API.Controllers
     {
         public readonly IDoctorBLL _doctorBLL;
         public readonly IHealthEntityBLL _healthEntityBLL;
+        private readonly IDoctorWebhookService _doctorWebhookService;
+        private readonly IConfiguration _configuration;
 
         /// <summary>
         /// 
         /// </summary>
         /// <param name="doctorBLL"></param>
-        public DoctorClinicController(IDoctorBLL doctorBLL, IHealthEntityBLL healthEntityBLL)
+        /// <param name="healthEntityBLL"></param>
+        /// <param name="doctorWebhookService"></param>
+        public DoctorClinicController(IDoctorBLL doctorBLL, IHealthEntityBLL healthEntityBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration)
         {
 
             _doctorBLL = doctorBLL;
             _healthEntityBLL = healthEntityBLL;
+            _doctorWebhookService = doctorWebhookService;
+            _configuration = configuration;
 
         }
         /// <summary>
@@ -46,7 +56,7 @@ namespace SalamTech.API.Controllers
         /// <returns></returns>
         [Route("[action]")]
         [HttpPost]
-        public async Task<ActionResult<GetDoctorClinicIdDto>> CreateDoctorClinic([FromForm] CreateHealthEntityDoctorDto createHealthEntityDoctorDto, IFormFile? clinicLogo, HealthEntityTypeEnum healthEntityTypeEnum = HealthEntityTypeEnum.PrivateClinic)
+        public async Task<ActionResult<GetDoctorClinicIdDto>> CreateDoctorClinic([FromForm] CreateHealthEntityDoctorDto createHealthEntityDoctorDto, IFormFile clinicLogo, HealthEntityTypeEnum healthEntityTypeEnum = HealthEntityTypeEnum.PrivateClinic)
         {
             setCulture(Request.Path.ToUriComponent());
             if (clinicLogo != null)
@@ -58,26 +68,29 @@ namespace SalamTech.API.Controllers
                 if (imageValidation == null)
                 {
                     var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
-                   // var folderName = Path.Combine("Images", "Doctor\\Clinic");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Clinic");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Clinic/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadImageToBlobAsync(imageResize, "Doctor/Clinic");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
                     var userId = GetUserIdFromToken();
-                    var response = await _doctorBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, int.Parse(userId), dbPath, healthEntityTypeEnum, false);
+                    var response = await _doctorBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, int.Parse(userId), imageUrl, healthEntityTypeEnum, false);
                     if (response != null)
                     {
                         if (response.Success)
                         {
+                            // Trigger webhook to sync health entity to Zoho
+                            if (response.Data?.ClinicId > 0)
+                            {
+                                await _doctorWebhookService.OnHealthEntityCreatedAsync(response.Data.ClinicId);
+                            }
                             return Ok(response);
                         }
                         else
@@ -387,21 +400,19 @@ namespace SalamTech.API.Controllers
                 {
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(clinicGallery.OpenReadStream()), 700, 700);
-                    // var folderName = Path.Combine("Images", "Doctor\\Clinic");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Clinic");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(clinicGallery.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Clinic/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadImageToBlobAsync(imageResize, "Doctor/Clinic");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
                     var userId = GetUserIdFromToken();
-                    var response = await _doctorBLL.CreateHealthEntityOfeerGallary(offerGalleryDto, dbPath, Convert.ToInt32(userId));
+                    var response = await _doctorBLL.CreateHealthEntityOfeerGallary(offerGalleryDto, imageUrl, Convert.ToInt32(userId));
                     if (response != null)
                     {
                         if (response.Success)
@@ -475,21 +486,19 @@ namespace SalamTech.API.Controllers
                 {
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
-                    // var folderName = Path.Combine("Images", "Doctor\\Clinic");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Clinic");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Clinic/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadImageToBlobAsync(imageResize, "Doctor/Clinic");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        //clinicLogo.CopyTo(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
-                    var response = await _doctorBLL.UpdateDoctorHealthEntity(updateHealthEntityDoctorDto, dbPath, lang, Convert.ToInt32(userId));
+                    var response = await _doctorBLL.UpdateDoctorHealthEntity(updateHealthEntityDoctorDto, imageUrl, lang, Convert.ToInt32(userId));
 
 
                     if (response.Success)
@@ -641,21 +650,19 @@ namespace SalamTech.API.Controllers
                 {
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
-                   // var folderName = Path.Combine("Images", "Doctor\\Clinic");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Clinic");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Clinic/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadImageToBlobAsync(imageResize, "Doctor/Clinic");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        //clinicLogo.CopyTo(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
-                    var response = await _doctorBLL.UpdateDoctorHealthEntity2(updateHealthEntityDoctorDto, dbPath, Convert.ToInt32(userId));
+                    var response = await _doctorBLL.UpdateDoctorHealthEntity2(updateHealthEntityDoctorDto, imageUrl, Convert.ToInt32(userId));
 
 
                     if (response.Success)
@@ -806,21 +813,19 @@ namespace SalamTech.API.Controllers
                 {
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(clinicGallery.OpenReadStream()), 700, 700);
-                    // var folderName = Path.Combine("Images", "Doctor\\Clinic");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Clinic");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(clinicGallery.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Clinic/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadImageToBlobAsync(imageResize, "Doctor/Clinic");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
                     var userId = GetUserIdFromToken();
-                    var response = await _doctorBLL.CreateHealthEntityGallary(createHealthEntityGalleryDto, dbPath, Convert.ToInt32(userId));
+                    var response = await _doctorBLL.CreateHealthEntityGallary(createHealthEntityGalleryDto, imageUrl, Convert.ToInt32(userId));
                     if (response != null)
                     {
                         if (response.Success)
@@ -1103,22 +1108,16 @@ namespace SalamTech.API.Controllers
                 }
 
 
-                //   var folderName = Path.Combine("Images", "Doctor\\Clinic");
-                var folderName = Path.Combine("wwwroot", "Video\\Doctor\\Clinic");
-                var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                var fileName = ContentDispositionHeaderValue.Parse(VideoFile.ContentDisposition).FileName.Trim('"');
-                fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                var fullPath = Path.Combine(pathToSave, fileName);
-                var dbPath = Path.Combine("/Video/Doctor/Clinic/", fileName);
-
-                 
-
-              
-
-                using (var stream = new FileStream(fullPath, FileMode.Create))
+                var dbPath = await UploadVideoToBlobAsync(VideoFile, "Video/Doctor/Clinic");
+                if (string.IsNullOrWhiteSpace(dbPath))
                 {
-                   await VideoFile.CopyToAsync(stream);
+                    return StatusCode(StatusCodes.Status500InternalServerError,
+                        new BaseResponse
+                        {
+                            Message = "Failed to upload video to Azure Blob Storage",
+                            MessageCode = StatusCodes.Status500InternalServerError,
+                            Sucess = false
+                        });
                 }
 
                 var response = await _doctorBLL.CreateDoctorClinicVideo(videoDto, userId, dbPath);
@@ -1178,39 +1177,27 @@ namespace SalamTech.API.Controllers
         /// <returns></returns>
         [Route("[action]")]
         [HttpPost]
-        public async Task<ActionResult<OperationStatues>> UpdateDoctorClinicSchedual([FromBody] UpdateDoctorClinicWorkingSchedualDto updateDoctorClinicWorkingSchedualDto)
+         public async Task<ActionResult<OperationStatues>> UpdateDoctorClinicSchedual(
+        [FromBody] UpdateDoctorClinicWorkingSchedualDto updateDoctorClinicWorkingSchedualDto)
         {
             setCulture(Request.Path.ToUriComponent());
-            var userId = GetUserIdFromToken();
-            var response = await _doctorBLL.UpdateDoctorClinicSchedual(updateDoctorClinicWorkingSchedualDto, Convert.ToInt32(userId));
-            if (response != null)
+
+            var userIdRaw = GetUserIdFromToken();
+            if (string.IsNullOrWhiteSpace(userIdRaw) || !int.TryParse(userIdRaw, out var userId))
             {
-                if (response.Success)
+                return Unauthorized(new BaseResponse
                 {
-                    return Ok(response);
-                }
-                else
-                {
-
-                    return BadRequest(response);
-                }
-
+                    MessageCode = StatusCodes.Status401Unauthorized,
+                    Message = "Invalid token"
+                });
             }
+
+            var response = await _doctorBLL.UpdateDoctorClinicSchedual(updateDoctorClinicWorkingSchedualDto, userId);
+
+            if (response.Success)
+                return Ok(response);
             else
-            {
-                return BadRequest(
-                  new BaseResponse()
-                  {
-
-                      MessageCode = StatusCodes.Status404NotFound,
-                  });
-            }
-
-
-
-
-
-
+                return BadRequest(response);
         }
         /// <summary>
         /// Get All clinic schedual by clinic id 
@@ -1380,23 +1367,19 @@ namespace SalamTech.API.Controllers
                 {
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
-
-
-                    // var folderName = Path.Combine("Images", "HealthEntity\\Logo");
-                    var folderName = Path.Combine("wwwroot", "Images\\HealthEntity\\Logo");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/HealthEntity/Logo/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadImageToBlobAsync(imageResize, "HealthEntity/Logo");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        //clinicLogo.CopyTo(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
-                    var response = await _healthEntityBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, healthEntityTypeEnum, dbPath);
+                    var response = await _healthEntityBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, healthEntityTypeEnum, imageUrl);
                     if (response != null)
                     {
                         if (response.Success)
@@ -1512,8 +1495,69 @@ namespace SalamTech.API.Controllers
 
 
         }
+        private async Task<string> UploadImageToBlobAsync(Image image, string blobFolder)
+        {
+            var connectionString = _configuration["AzureBlob:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connectionString))
+                return null;
 
+            var containerName = _configuration["AzureBlob:ContainerName"];
+            if (string.IsNullOrWhiteSpace(containerName))
+                containerName = "images";
 
+            var blobPath = $"{blobFolder.Trim('/')}/{Guid.NewGuid():N}.jpg";
 
+            var containerClient = new BlobContainerClient(connectionString, containerName);
+            await containerClient.CreateIfNotExistsAsync(PublicAccessType.Blob);
+
+            var blobClient = containerClient.GetBlobClient(blobPath);
+            using var stream = new MemoryStream();
+            image.SaveAsJpeg(stream);
+            stream.Position = 0;
+
+            await blobClient.UploadAsync(stream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders
+                {
+                    ContentType = "image/jpeg"
+                }
+            });
+
+            return blobClient.Uri.ToString();
+        }
+
+        private async Task<string> UploadVideoToBlobAsync(IFormFile videoFile, string blobFolder)
+        {
+            var connectionString = _configuration["AzureBlob:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connectionString))
+                return null;
+
+            var containerName = _configuration["AzureBlob:ContainerName"];
+            if (string.IsNullOrWhiteSpace(containerName))
+                containerName = "images";
+
+            var extension = Path.GetExtension(videoFile.FileName);
+            if (string.IsNullOrWhiteSpace(extension))
+                extension = ".mp4";
+
+            var blobPath = $"{blobFolder.Trim('/')}/{Guid.NewGuid():N}{extension}";
+
+            var containerClient = new BlobContainerClient(connectionString, containerName);
+            await containerClient.CreateIfNotExistsAsync(PublicAccessType.Blob);
+
+            var blobClient = containerClient.GetBlobClient(blobPath);
+            await using var inputStream = videoFile.OpenReadStream();
+
+            await blobClient.UploadAsync(inputStream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders
+                {
+                    ContentType = string.IsNullOrWhiteSpace(videoFile.ContentType) ? "application/octet-stream" : videoFile.ContentType
+                }
+            });
+
+            return blobClient.Uri.ToString();
+        }
     }
+
 }

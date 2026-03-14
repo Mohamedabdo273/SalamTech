@@ -1,38 +1,44 @@
+using Helper;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
+using Localization;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
+using Newtonsoft.Json;
 using SalamTech.BLL;
+using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.Enums;
 using SalamTech.DTO;
 using SalamTech.DTO.AppVersion;
+using SalamTech.DTO.Blog;
 using SalamTech.DTO.Day;
 using SalamTech.DTO.DurationMedicalExamination;
+using SalamTech.DTO.Fawry;
 using SalamTech.DTO.LegalDocumentType;
+using SalamTech.DTO.MailRequest;
 using SalamTech.DTO.MedicalExaminationType;
 using SalamTech.DTO.Occupation;
-using SalamTech.DTO.Status;
-using System;
-using SixLabors.ImageSharp;
-using Helper;
-using Localization;
-using System.IO;
-using System.Net.Http.Headers;
-using System.Threading.Tasks;
-using SalamTech.DTO.MailRequest;
-using SalamTech.BLL.Enums;
-using SalamTech.DTO.SalamtakGate;
 using SalamTech.DTO.Offers;
+using SalamTech.DTO.QandA;
+using SalamTech.DTO.SalamtakGate;
+using SalamTech.DTO.Status;
+using SalamTech.DTO.V_test;
+using SalamTech.DTO.ImportHealthEntity;
+using SalamTech.DTO.DoctorExcel;
+using SixLabors.ImageSharp;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
-using System.Net;
-using Newtonsoft.Json;
-using System.Linq;
-using SalamTech.DTO.Fawry;
-using SalamTech.DTO.QandA;
-using SalamTech.DTO.V_test;
-using SalamTech.DTO.Blog;
-using Microsoft.AspNetCore.Hosting;
-using System.IO;
-using System.Collections.Generic;
+using System.Threading.Tasks;
+using OfficeOpenXml;
 
 namespace SalamTech.API.Controllers
 {
@@ -44,21 +50,19 @@ namespace SalamTech.API.Controllers
         public readonly ILookUpBLL _lookUpBLL;
         public readonly IDoctorBLL _doctorBLL;
         private readonly IWebHostEnvironment _env;
+        private readonly IConfiguration _configuration;
 
-        public LookUpController(ILookUpBLL lookUpBLL, IDoctorBLL doctorBLL, IWebHostEnvironment env)
+        public LookUpController(ILookUpBLL lookUpBLL, IDoctorBLL doctorBLL, IWebHostEnvironment env, IConfiguration configuration)
         {
             _lookUpBLL = lookUpBLL;
             _doctorBLL = doctorBLL;
             _env = env;
-
-
-
+            _configuration = configuration;
         }
-        /// <summary>
-        /// Set culture ar to get arabic data ,en for english data 
-        /// </summary>
-        [Route("[action]")]
 
+      
+
+        [Route("[action]")]
         [HttpGet]
         public async Task<ActionResult<GetDaysDto>> GetDays()
         {
@@ -89,16 +93,12 @@ namespace SalamTech.API.Controllers
             }
 
         }
-        /// <summary>
-        /// Set culture ar to get arabic data ,en for english data 
-        /// </summary>
+      
 
 
 
         [Route("[action]")]
-
         [HttpGet]
-
         public async Task<ActionResult<FawrySettingsDTO>> GetDoctor_Fawry_Setting()
         {
             //var lang = Request.Path.ToUriComponent().Split('/')[2];
@@ -130,9 +130,7 @@ namespace SalamTech.API.Controllers
 
 
         [Route("[action]")]
-
         [HttpGet]
-
         public async Task<ActionResult<FawrySettingsDTO>> GetPatient_Fawry_Setting()
         {
             //var lang = Request.Path.ToUriComponent().Split('/')[2];
@@ -148,7 +146,6 @@ namespace SalamTech.API.Controllers
                     return BadRequest(response);
                 }
 
-
             }
             else
             {
@@ -162,10 +159,9 @@ namespace SalamTech.API.Controllers
 
         }
 
+
         [Route("[action]")]
-
         [HttpGet]
-
         public async Task<ActionResult<GetCountryDto>> GetCountries()
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
@@ -181,14 +177,12 @@ namespace SalamTech.API.Controllers
                     return BadRequest(response);
                 }
 
-
             }
             else
             {
                 return BadRequest(
                   new BaseResponse()
                   {
-
                       MessageCode = StatusCodes.Status204NoContent,
                   });
             }
@@ -211,7 +205,6 @@ namespace SalamTech.API.Controllers
         //        {
         //            return BadRequest(response);
         //        }
-
 
         //    }
         //    else
@@ -327,15 +320,10 @@ namespace SalamTech.API.Controllers
         //}
 
 
-
-
-
-
         /// <summary>
         /// Set culture ar to get arabic data ,en for english data 
         /// </summary>
         [Route("[action]")]
-
         [HttpGet]
         public async Task<ActionResult<GetLegalDocumentTypeDto>> GetLegalDocument()
         {
@@ -559,7 +547,7 @@ namespace SalamTech.API.Controllers
 
         [Route("[action]")]
         [HttpPost]
-        public async Task<ActionResult<GetHighlightDto>> CreateDoctorSpotLight([FromForm] CreateHighlightDto createHighlightDto, IFormFile? image)
+        public async Task<ActionResult<GetHighlightDto>> CreateDoctorSpotLight([FromForm] CreateHighlightDto createHighlightDto, IFormFile image)
         {
 
             if (image != null)
@@ -570,18 +558,16 @@ namespace SalamTech.API.Controllers
                 if (imageValidation == null)
                 {
                     var imageResize = reSizeImage.ResizeImage(Image.Load(image.OpenReadStream()), 700, 700);
-                    //   var folderName = Path.Combine("Images", "Highlights");
-                    var folderName = Path.Combine("wwwroot", "Images\\Highlights");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(image.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Highlights/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var dbPath = await UploadImageToBlobAsync(imageResize, "Images/Highlights");
+                    if (string.IsNullOrWhiteSpace(dbPath))
                     {
-                        imageResize.SaveAsJpeg(stream);
-
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
                     var response = await _lookUpBLL.CreateDoctorHeiglight(createHighlightDto, dbPath);
@@ -607,8 +593,6 @@ namespace SalamTech.API.Controllers
                           });
                     }
                 }
-
-
                 else
                 {
                     return BadRequest(
@@ -639,7 +623,6 @@ namespace SalamTech.API.Controllers
 
 
         [Route("[action]")]
-
         [HttpGet]
 
         public async Task<ActionResult<GetHighlightDto>> GetDoctorSpotLight()
@@ -1023,7 +1006,7 @@ namespace SalamTech.API.Controllers
 
         [Route("[action]")]
         [HttpPost]
-        public async Task<ActionResult<GetHighlightDto>> UpdateSpotlight([FromForm] UpdateHighlightDto updateHighlightDto, IFormFile? image)
+        public async Task<ActionResult<GetHighlightDto>> UpdateSpotlight([FromForm] UpdateHighlightDto updateHighlightDto, IFormFile image)
         {
 
 
@@ -1038,18 +1021,16 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(image.OpenReadStream()), 700, 700);
 
-
-                    //  var folderName = Path.Combine("Images", "Highlights");
-                    var folderName = Path.Combine("wwwroot", "Images\\Highlights");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(image.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    dbPath = Path.Combine("/Images/Highlights/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    dbPath = await UploadImageToBlobAsync(imageResize, "Images/Highlights");
+                    if (string.IsNullOrWhiteSpace(dbPath))
                     {
-                        imageResize.SaveAsJpeg(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
@@ -1138,8 +1119,8 @@ namespace SalamTech.API.Controllers
         [HttpGet]
         public async Task<ActionResult<GetQandADto>> GetAllQandA()
         {
-
-            var response = await _lookUpBLL.GetAllQandA(null);
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var response = await _lookUpBLL.GetAllQandA(null, lang);
             if (response != null)
             {
                 if (response.Success)
@@ -1172,7 +1153,8 @@ namespace SalamTech.API.Controllers
         public async Task<ActionResult<GetQandADto>> GetAllQandABySpecID()
         {
             var userId = GetUserIdFromToken();
-            var response = await _lookUpBLL.GetAllQandA(Convert.ToInt32(userId));
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var response = await _lookUpBLL.GetAllQandABySpecID(Convert.ToInt32(userId), lang);
             if (response != null)
             {
                 if (response.Success)
@@ -1183,7 +1165,6 @@ namespace SalamTech.API.Controllers
                 {
                     return BadRequest(response);
                 }
-
 
             }
             else
@@ -1312,7 +1293,7 @@ namespace SalamTech.API.Controllers
             {
                 return BadRequest(ex.Message);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 return StatusCode(StatusCodes.Status500InternalServerError, "An error occurred while processing your request.");
             }
@@ -1416,7 +1397,7 @@ namespace SalamTech.API.Controllers
 
 
         [HttpPost("CreateSalamtakGateBlog")]
-        public async Task<ActionResult<GetBlogDto>> CreateSalamtakGateBlog([FromForm] CreateBlog createBlog, IFormFile? imageFile)
+        public async Task<ActionResult<GetBlogDto>> CreateSalamtakGateBlog([FromForm] CreateBlog createBlog, IFormFile imageFile)
         {
 
             if (imageFile != null)
@@ -1432,21 +1413,16 @@ namespace SalamTech.API.Controllers
                         using var loadedImage = Image.Load(readStream);
                         var imageResize = reSizeImage.ResizeImage(loadedImage, 700, 700);
 
-                        //    var folderName = Path.Combine("Images", "Highlights");
-                        var folderName = Path.Combine("wwwroot", "Images", "Highlights");
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                        if (!Directory.Exists(pathToSave))
-                            Directory.CreateDirectory(pathToSave);
-
-                        var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
-                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                        var fullPath = Path.Combine(pathToSave, fileName);
-                        var dbPath = Path.Combine("/Images/Highlights/", fileName).Replace("\\", "/");
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
+                        var dbPath = await UploadImageToBlobAsync(imageResize, "Images/Highlights");
+                        if (string.IsNullOrWhiteSpace(dbPath))
                         {
-                            await imageResize.SaveAsJpegAsync(stream);
-
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                new BaseResponse()
+                                {
+                                    Message = "Failed to upload image to Azure Blob Storage",
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Sucess = false
+                                });
                         }
 
                         var response = await _lookUpBLL.CreateBlog(createBlog, dbPath);
@@ -1525,7 +1501,7 @@ namespace SalamTech.API.Controllers
         /// Update an existing blog
         /// </summary>
         [HttpPut("blogs/{id}")]
-        public async Task<ActionResult<GetBlogDto>> UpdateBlog(int id, [FromForm] UpdateBlogDto updateBlog, IFormFile? imageFile)
+        public async Task<ActionResult<GetBlogDto>> UpdateBlog(int id, [FromForm] UpdateBlogDto updateBlog, IFormFile imageFile)
         {
             string imagePath = null;
 
@@ -1561,38 +1537,15 @@ namespace SalamTech.API.Controllers
                 try
                 {
                     var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
-                    var folderName = Path.Combine("wwwroot", "Images", "Highlights");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    if (!Directory.Exists(pathToSave))
-                        Directory.CreateDirectory(pathToSave);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    imagePath = Path.Combine("/Images/Highlights/", fileName).Replace("\\", "/");
-
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    imagePath = await UploadImageToBlobAsync(imageResize, "Images/Highlights");
+                    if (string.IsNullOrWhiteSpace(imagePath))
                     {
-                        await imageResize.SaveAsJpegAsync(stream);
-                    }
-
-                    // Delete the old image if it exists
-                    if (!string.IsNullOrEmpty(currentImagePath))
-                    {
-                        var oldImageFullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", currentImagePath.TrimStart('/'));
-                        if (System.IO.File.Exists(oldImageFullPath))
+                        return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
                         {
-                            try
-                            {
-                                System.IO.File.Delete(oldImageFullPath);
-                            }
-                            catch (Exception ex)
-                            {
-                                // Log the error but don't fail the operation
-                                Console.WriteLine($"Error deleting old image: {ex.Message}");
-                            }
-                        }
+                            Message = "Failed to upload image to Azure Blob Storage",
+                            MessageCode = StatusCodes.Status500InternalServerError,
+                            Sucess = false
+                        });
                     }
                 }
                 catch (Exception ex)
@@ -1661,7 +1614,7 @@ namespace SalamTech.API.Controllers
 
             return BadRequest(response);
         }
-    
+
         /// <summary>
         /// Get section by ID
         /// </summary>
@@ -1700,9 +1653,9 @@ namespace SalamTech.API.Controllers
         [HttpPost("sections")]
         public async Task<ActionResult<PostSectionDto>> CreatePostSection(
        [FromForm] CreatePostSectionDto createPostSection,
-       IFormFile? imageFile)
+       IFormFile imageFile)
         {
-            string? imagePath = null;
+            string imagePath = null;
 
             if (imageFile != null)
             {
@@ -1722,20 +1675,15 @@ namespace SalamTech.API.Controllers
                 try
                 {
                     var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
-                    var folderName = Path.Combine("wwwroot", "Images", "PostSections");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    if (!Directory.Exists(pathToSave))
-                        Directory.CreateDirectory(pathToSave);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
-                    fileName = $"section_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    imagePath = Path.Combine("/Images/PostSections/", fileName).Replace("\\", "/");
-
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    imagePath = await UploadImageToBlobAsync(imageResize, "Images/PostSections");
+                    if (string.IsNullOrWhiteSpace(imagePath))
                     {
-                        await imageResize.SaveAsJpegAsync(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
+                        {
+                            Message = "Failed to upload image to Azure Blob Storage",
+                            MessageCode = StatusCodes.Status500InternalServerError,
+                            Sucess = false
+                        });
                     }
                 }
                 catch (Exception ex)
@@ -1760,14 +1708,11 @@ namespace SalamTech.API.Controllers
         [HttpPut("sections/{sectionId}")]
         public async Task<ActionResult<PostSectionDto>> UpdatePostSection(
             int sectionId,
-            [FromForm] UpdatePostSectionDto updatePostSection,
-            IFormFile? imageFile)
+               [FromForm] UpdatePostSectionDto updatePostSection,
+                    IFormFile imageFile)
         {
-            if (sectionId != sectionId)
-                return BadRequest("Section ID mismatch");
-
-            string? imagePath = null;
-            string? oldImagePath = null;
+                    string imagePath = null;
+                    string oldImagePath = null;
 
             // Get current section to check for existing image
             var currentSectionResponse = await _lookUpBLL.GetPostSectionById(sectionId);
@@ -1794,37 +1739,15 @@ namespace SalamTech.API.Controllers
                 try
                 {
                     var imageResize = reSizeImage.ResizeImage(Image.Load(imageFile.OpenReadStream()), 700, 700);
-                    var folderName = Path.Combine("wwwroot", "Images", "PostSections");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    if (!Directory.Exists(pathToSave))
-                        Directory.CreateDirectory(pathToSave);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(imageFile.ContentDisposition).FileName.Trim('"');
-                    fileName = $"section_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    imagePath = Path.Combine("/Images/PostSections/", fileName).Replace("\\", "/");
-
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    imagePath = await UploadImageToBlobAsync(imageResize, "Images/PostSections");
+                    if (string.IsNullOrWhiteSpace(imagePath))
                     {
-                        await imageResize.SaveAsJpegAsync(stream);
-                    }
-
-                    // Delete old image if it exists
-                    if (!string.IsNullOrEmpty(oldImagePath))
-                    {
-                        var oldImageFullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", oldImagePath.TrimStart('/'));
-                        if (System.IO.File.Exists(oldImageFullPath))
+                        return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
                         {
-                            try
-                            {
-                                System.IO.File.Delete(oldImageFullPath);
-                            }
-                            catch (Exception ex)
-                            {
-                                Console.WriteLine($"Error deleting old section image: {ex.Message}");
-                            }
-                        }
+                            Message = "Failed to upload image to Azure Blob Storage",
+                            MessageCode = StatusCodes.Status500InternalServerError,
+                            Sucess = false
+                        });
                     }
                 }
                 catch (Exception ex)
@@ -1890,8 +1813,528 @@ namespace SalamTech.API.Controllers
             return BadRequest(response);
         }
 
+        [HttpPut("UpdateQandAIsNoShowByUser")]
+        public async Task<IActionResult> UpdateQandAIsNoShowByUser()
+        {
+            var userId = GetUserIdFromToken();
+            if (string.IsNullOrWhiteSpace(userId) || !int.TryParse(userId, out var userIdValue))
+            {
+                return Unauthorized(new BaseResponse
+                {
+                    MessageCode = StatusCodes.Status401Unauthorized,
+                    Sucess = false
+                });
+            }
+
+            var response = await _lookUpBLL.UpdateQandAIsNoShowByUser(userIdValue);
+            if (!response.Success)
+            {
+                return StatusCode(response.MessageCode > 0 ? response.MessageCode : 500, new { response.Message });
+            }
+            return Ok(response);
+        }
 
 
+
+        [Route("[action]")]
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<ActionResult<IResponse<ImportCountriesResultDto>>> ImportCountriesFromExcel(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return BadRequest(new BaseResponse()
+                {
+                    Message = "Please provide a valid Excel file",
+                    MessageCode = StatusCodes.Status400BadRequest,
+                });
+            }
+
+            // Validate file extension
+            var fileExtension = Path.GetExtension(file.FileName).ToLower();
+            if (fileExtension != ".xlsx" && fileExtension != ".xls")
+            {
+                return BadRequest(new BaseResponse()
+                {
+                    Message = "Please provide an Excel file (.xlsx or .xls)",
+                    MessageCode = StatusCodes.Status400BadRequest,
+                });
+            }
+
+            try
+            {
+                using (var stream = file.OpenReadStream())
+                {
+                    var response = await _lookUpBLL.ImportCountriesFromExcelAsync(stream);
+                    if (response.Success)
+                    {
+                        return Ok(response);
+                    }
+                    else
+                    {
+                        return BadRequest(response);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
+                {
+                    Message = $"Error processing file: {ex.Message}",
+                    MessageCode = StatusCodes.Status500InternalServerError,
+                });
+            }
+        }
+
+        /// <summary>
+        /// Import health entity doctors data from Excel sheet
+        /// Excel should contain columns: NationalId, HealthEntityNameAr, CityName, AreaName, Address, BlockNo, FloorNo, ApartmentNo, Street, 
+        /// Mobile Phone (1), Mobile Phone (2), Mobile Phone (3), Mobile Phone (4), Mobile Phone (5), Day, StartTime, EndTime, In-clinic bookigFee
+        /// </summary>
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<ActionResult<ImportHealthEntityResultDto>> ImportHealthEntityDoctorsFromExcel(IFormFile file)
+        {
+            var result = new ImportHealthEntityResultDto();
+
+            try
+            {
+                if (file == null || file.Length == 0)
+                {
+                    return BadRequest(new BaseResponse
+                    {
+                        Sucess = false,
+                        Message = "No file uploaded",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                // Set EPPlus license context
+                ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+
+                using (var stream = new MemoryStream())
+                {
+                    await file.CopyToAsync(stream);
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var worksheet = package.Workbook.Worksheets[0];
+                        var rowCount = worksheet.Dimension?.Rows ?? 0;
+
+                        if (rowCount <= 1)
+                        {
+                            return BadRequest(new BaseResponse
+                            {
+                                Sucess = false,
+                                Message = "Excel file is empty or has no data rows",
+                                MessageCode = StatusCodes.Status400BadRequest
+                            });
+                        }
+
+                        result.TotalRecords = rowCount - 1;
+
+                        for (int row = 2; row <= rowCount; row++)
+                        {
+                            try
+                            {
+                                var nationalId = worksheet.Cells[row, 1].Value?.ToString()?.Trim();
+                                var healthEntityNameAr = worksheet.Cells[row, 2].Value?.ToString()?.Trim();
+
+                                var blockNo = worksheet.Cells[row, 3].Value?.ToString()?.Trim();
+                                var street = worksheet.Cells[row, 4].Value?.ToString()?.Trim();
+                                var floorNo = worksheet.Cells[row, 5].Value?.ToString()?.Trim();
+                                var apartmentNo = worksheet.Cells[row, 6].Value?.ToString()?.Trim();
+                                
+                                var areaName = worksheet.Cells[row, 7].Value?.ToString()?.Trim();
+                                var cityName = worksheet.Cells[row, 8].Value?.ToString()?.Trim();
+                                var address = worksheet.Cells[row, 9].Value?.ToString()?.Trim();
+                                var mobilePhone1 = worksheet.Cells[row, 10].Value?.ToString()?.Trim();
+                                var mobilePhone2 = worksheet.Cells[row, 11].Value?.ToString()?.Trim();
+                                var mobilePhone3 = worksheet.Cells[row, 12].Value?.ToString()?.Trim();
+                                var mobilePhone4 = worksheet.Cells[row, 13].Value?.ToString()?.Trim();
+                                var mobilePhone5 = worksheet.Cells[row, 14].Value?.ToString()?.Trim();
+                                var days = worksheet.Cells[row, 15].Value?.ToString()?.Trim();
+                                var startTimes = worksheet.Cells[row, 16].Value?.ToString()?.Trim();
+                                var endTimes = worksheet.Cells[row, 17].Value?.ToString()?.Trim();
+                                var bookingFees = worksheet.Cells[row, 18].Value?.ToString()?.Trim();
+
+                                // Validate required fields
+                                if (string.IsNullOrWhiteSpace(nationalId) || string.IsNullOrWhiteSpace(healthEntityNameAr))
+                                {
+                                    result.ErrorMessages.Add($"Row {row}: Missing NationalId or HealthEntityNameAr");
+                                    result.ErrorCount++;
+                                    continue;
+                                }
+
+                                // Process the row using the BLL
+                                var response = await _lookUpBLL.ImportHealthEntityDoctorData(
+                                    nationalId,
+                                    healthEntityNameAr,
+                                    cityName,
+                                    areaName,
+                                    address,
+                                    blockNo,
+                                    floorNo,
+                                    apartmentNo,
+                                    street,
+                                    new List<string> { mobilePhone1, mobilePhone2, mobilePhone3, mobilePhone4, mobilePhone5 }
+                                        .Where(p => !string.IsNullOrWhiteSpace(p)).ToList(),
+                                    days,
+                                    startTimes,
+                                    endTimes,
+                                    bookingFees
+                                );
+
+                                if (response.Success)
+                                {
+                                    result.SuccessCount++;
+                                }
+                                else
+                                {
+                                    result.ErrorMessages.Add($"Row {row}: {response.Message}");
+                                    result.ErrorCount++;
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                result.ErrorMessages.Add($"Row {row}: {ex.Message}");
+                                result.ErrorCount++;
+                            }
+                        }
+                    }
+                }
+
+                return Ok(new BaseResponse
+                {
+                    Sucess = true,
+                    Data = result,
+                    Message = $"Import completed. Success: {result.SuccessCount}, Errors: {result.ErrorCount}",
+                    MessageCode = StatusCodes.Status200OK
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse
+                {
+                    Sucess = false,
+                    Message = $"Error processing Excel file: {ex.Message}",
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        /// <summary>
+        /// Read doctor Excel sheet rows using predefined Arabic column headers.
+        /// </summary>
+        [Route("[action]")]
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<ActionResult<IResponse<DoctorExcelReadResultDto>>> ReadDoctorSheetColumns(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return BadRequest(new Response<DoctorExcelReadResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status400BadRequest,
+                    Message = "Please provide a valid Excel file"
+                });
+            }
+
+            var fileExtension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (fileExtension != ".xlsx" && fileExtension != ".xls")
+            {
+                return BadRequest(new Response<DoctorExcelReadResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status400BadRequest,
+                    Message = "Please provide an Excel file (.xlsx or .xls)"
+                });
+            }
+
+            var expectedHeaders = new List<string>
+            {
+                "Serial #",
+                "Full Name",
+                "1ST Name",
+                "2ND Name",
+                "3RD Name",
+                "Nick Name",
+                "Gender",
+                "Mobile #",
+                "E-Mail Address",
+                "Facebook Account",
+                "WebsitAddress",
+                "Birthdate",
+                "Day",
+                "Month",
+                "Year",
+                "Age",
+                "Title",
+                "Desc.",
+                "Year",
+                "Seniority Level",
+                "National Id #",
+                "National Id Photo (Front)",
+                "National Id Photo (Back)",
+                "Syndicate Id #",
+                "Syndicate Id Photo",
+                "Practice Lisence #",
+                "Medical License Photo",
+                "Clinic License Photo(s)",
+                "Doctor Biography",
+                "Main  Specialty",
+                "Sub-speciality/s  (1)  ",
+                "Sub-speciality/s  (2)  ",
+                "Sub-speciality/s  (3)  ",
+                "Sub-speciality/s  (4)  ",
+                "Sub-speciality/s  (5)  ",
+                "Sub-speciality/s  (6)  ",
+                "Sub-speciality/s  (7)  ",
+                "Sub-speciality/s  (8)  ",
+                "Sub-speciality/s  (9)  ",
+                "Sub-speciality/s  (10)  ",
+                "Sub-speciality/s  (11)  ",
+                "Sub-speciality/s  (12)  ",
+                "Sub-speciality/s  (13)  ",
+                "Sub-speciality/s  (14)  ",
+                "Sub-speciality/s  (15)  "
+            };
+
+            try
+            {
+                using (var stream = new MemoryStream())
+                {
+                    await file.CopyToAsync(stream);
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var worksheet = package.Workbook.Worksheets.FirstOrDefault();
+                        var rowCount = worksheet?.Dimension?.Rows ?? 0;
+                        var columnCount = worksheet?.Dimension?.Columns ?? 0;
+
+                        if (worksheet == null || rowCount <= 0)
+                        {
+                            return BadRequest(new Response<DoctorExcelReadResultDto>
+                            {
+                                Success = false,
+                                MessageCode = StatusCodes.Status400BadRequest,
+                                Message = "Excel file is empty or invalid"
+                            });
+                        }
+
+                        var foundHeaders = new List<string>();
+                        for (int col = 1; col <= expectedHeaders.Count; col++)
+                        {
+                            foundHeaders.Add(worksheet.Cells[1, col].Text?.Trim() ?? string.Empty);
+                        }
+
+                        var mismatchedColumns = new List<string>();
+                        for (int i = 0; i < expectedHeaders.Count; i++)
+                        {
+                            var expected = NormalizeExcelHeader(expectedHeaders[i]);
+                            var actual = NormalizeExcelHeader(foundHeaders.ElementAtOrDefault(i) ?? string.Empty);
+                            if (!string.Equals(expected, actual, StringComparison.Ordinal))
+                            {
+                                mismatchedColumns.Add($"Column {i + 1}: expected '{expectedHeaders[i]}' but found '{foundHeaders.ElementAtOrDefault(i) ?? string.Empty}'");
+                            }
+                        }
+
+                        if (columnCount < expectedHeaders.Count)
+                        {
+                            mismatchedColumns.Add($"Excel sheet has {columnCount} columns, expected at least {expectedHeaders.Count}");
+                        }
+
+                        if (mismatchedColumns.Any())
+                        {
+                            return BadRequest(new Response<DoctorExcelReadResultDto>
+                            {
+                                Success = false,
+                                MessageCode = StatusCodes.Status400BadRequest,
+                                Message = "Excel headers do not match the required doctor template",
+                                Data = new DoctorExcelReadResultDto
+                                {
+                                    ExpectedHeaders = expectedHeaders,
+                                    FoundHeaders = foundHeaders,
+                                    Errors = mismatchedColumns
+                                }
+                            });
+                        }
+
+                        var result = new DoctorExcelReadResultDto
+                        {
+                            ExpectedHeaders = expectedHeaders,
+                            FoundHeaders = foundHeaders,
+                            TotalRows = Math.Max(0, rowCount - 1),
+                            Rows = new List<DoctorExcelRowDto>(),
+                            Errors = new List<string>()
+                        };
+
+                        for (int row = 2; row <= rowCount; row++)
+                        {
+                            var rowData = new Dictionary<string, string>();
+                            var isEmptyRow = true;
+
+                            for (int col = 1; col <= expectedHeaders.Count; col++)
+                            {
+                                var cellValue = worksheet.Cells[row, col].Text?.Trim() ?? string.Empty;
+                                if (!string.IsNullOrWhiteSpace(cellValue))
+                                {
+                                    isEmptyRow = false;
+                                }
+
+                                rowData[expectedHeaders[col - 1]] = cellValue;
+                            }
+
+                            if (isEmptyRow)
+                            {
+                                continue;
+                            }
+
+                            var rowResult = new DoctorExcelRowDto
+                            {
+                                RowNumber = row,
+                                Columns = rowData,
+                                IsDoctorMatched = false,
+                                MatchMessage = string.Empty
+                            };
+
+                            var nationalId = rowData.GetValueOrDefault("National Id #")?.Trim();
+                            if (string.IsNullOrWhiteSpace(nationalId))
+                            {
+                                rowResult.MatchMessage = "Missing NationalId (National Id #)";
+                                result.Errors.Add($"Row {row}: {rowResult.MatchMessage}");
+                                result.Rows.Add(rowResult);
+                                continue;
+                            }
+
+                            var birthdayStr = rowData.GetValueOrDefault("Birthdate")?.Trim();
+                            if (string.IsNullOrWhiteSpace(birthdayStr))
+                            {
+                                var day = rowData.GetValueOrDefault("Day")?.Trim();
+                                var month = rowData.GetValueOrDefault("Month")?.Trim();
+                                var year = rowData.GetValueOrDefault("Year")?.Trim();
+
+                                if (!string.IsNullOrWhiteSpace(day) && !string.IsNullOrWhiteSpace(month) && !string.IsNullOrWhiteSpace(year))
+                                {
+                                    birthdayStr = $"{year}-{month}-{day}";
+                                }
+                            }
+
+                            var firstNameAr = rowData.GetValueOrDefault("1ST Name")?.Trim();
+                            var middleNameAr = rowData.GetValueOrDefault("2ND Name")?.Trim();
+                            var lastNameAr = rowData.GetValueOrDefault("3RD Name")?.Trim();
+                            var fullNameAr = string.Join("*", new[] { firstNameAr, middleNameAr, lastNameAr }
+                                .Where(v => !string.IsNullOrWhiteSpace(v)));
+
+                            if (string.IsNullOrWhiteSpace(fullNameAr))
+                            {
+                                fullNameAr = rowData.GetValueOrDefault("Full Name")?.Trim();
+                            }
+
+                            var updateInput = new UpdateDoctorByNationalIdDto
+                            {
+                                NationalId = nationalId,
+                                FullNameAr = fullNameAr,
+                                NickNameAr = rowData.GetValueOrDefault("Nick Name")?.Trim(),
+                                Email = rowData.GetValueOrDefault("E-Mail Address")?.Trim(),
+                                FacebookAccount = rowData.GetValueOrDefault("Facebook Account")?.Trim(),
+                                Website = rowData.GetValueOrDefault("WebsitAddress")?.Trim(),
+                                BirthdayStr = birthdayStr,
+                                Specialist = rowData.GetValueOrDefault("Main  Specialty")?.Trim(),
+                                SeniorityLevel = rowData.GetValueOrDefault("Seniority Level")?.Trim(),
+                                DoctorInfoAr = rowData.GetValueOrDefault("Doctor Biography")?.Trim(),
+                                SubSpecialists = Enumerable.Range(1, 15)
+                                    .Select(i => rowData.GetValueOrDefault($"Sub-speciality/s  ({i})  ")?.Trim())
+                                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                                    .ToList()
+                            };
+
+                            var updateResponse = await _lookUpBLL.UpdateDoctorByNationalId(updateInput);
+                            if (updateResponse.Success)
+                            {
+                                rowResult.IsDoctorMatched = true;
+                                rowResult.MatchMessage = "Doctor updated successfully";
+                            }
+                            else
+                            {
+                                rowResult.MatchMessage = updateResponse.Message ?? "Doctor update failed";
+                                result.Errors.Add($"Row {row}: {rowResult.MatchMessage}");
+                            }
+
+                            result.Rows.Add(rowResult);
+                        }
+
+                        result.ReadRows = result.Rows.Count;
+
+                        return Ok(new Response<DoctorExcelReadResultDto>
+                        {
+                            Success = !result.Errors.Any(),
+                            MessageCode = StatusCodes.Status200OK,
+                            Message = result.Errors.Any()
+                                ? "Excel read completed with validation/update errors"
+                                : "Excel sheet read and doctors updated successfully",
+                            Data = result
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<DoctorExcelReadResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status500InternalServerError,
+                    Message = $"Error processing Excel file: {ex.Message}"
+                });
+            }
+        }
+
+        /// <summary>
+        /// Update doctor basic Arabic fields from Excel sheet by doctor Id.
+        /// Required headers: Id, FullNameAr, NickNameAr, DoctorInfoAr
+        /// </summary>
+        [Route("[action]")]
+        [HttpPost]
+
+        private static string NormalizeExcelHeader(string header)
+        {
+            if (string.IsNullOrWhiteSpace(header))
+            {
+                return string.Empty;
+            }
+
+            return System.Text.RegularExpressions.Regex.Replace(header.Trim(), @"\s+", " ");
+        }
+
+        private async Task<string> UploadImageToBlobAsync(Image image, string blobFolder)
+        {
+            var connectionString = _configuration["AzureBlob:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connectionString))
+                return null;
+
+            var containerName = _configuration["AzureBlob:ContainerName"];
+            if (string.IsNullOrWhiteSpace(containerName))
+                containerName = "images";
+
+            var blobPath = $"{blobFolder.Trim('/')}/{Guid.NewGuid():N}.jpg";
+
+            var containerClient = new BlobContainerClient(connectionString, containerName);
+            await containerClient.CreateIfNotExistsAsync(PublicAccessType.Blob);
+
+            var blobClient = containerClient.GetBlobClient(blobPath);
+            using var stream = new MemoryStream();
+            image.SaveAsJpeg(stream);
+            stream.Position = 0;
+
+            await blobClient.UploadAsync(stream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders
+                {
+                    ContentType = "image/jpeg"
+                }
+            });
+
+            return blobClient.Uri.ToString();
+        }
 
         public class fawrypay_request
         {
@@ -1901,3 +2344,5 @@ namespace SalamTech.API.Controllers
         }
     }
 }
+
+

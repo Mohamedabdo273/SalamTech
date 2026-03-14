@@ -1,4 +1,5 @@
 using AutoMapper;
+using SalamTech.BLL.Extensions;
 using SalamTech.Core.Entities;
 using SalamTech.DTO;
 using SalamTech.DTO.Appointment;
@@ -45,16 +46,17 @@ namespace SalamTech.BLL.Mapping
         {
             public string Convert(string sourceMember, ResolutionContext context)
             {
-                if (string.IsNullOrWhiteSpace(sourceMember)) return sourceMember;
-                if (sourceMember.StartsWith("/wwwroot", StringComparison.OrdinalIgnoreCase)) return sourceMember;
-                if (sourceMember.StartsWith("/Images", StringComparison.OrdinalIgnoreCase)) return "/wwwroot" + sourceMember;
-                return sourceMember;
+                return ImagePathHelper.ToBlobImageUrl(sourceMember);
             }
         }
         public EntityToDtoMappingProfile()
         {
+            // Apply the ImagePathConverter only when there is a source member to convert from.
+            // This avoids AutoMapperConfigurationException when a destination "Image" property
+            // is mapped from a custom expression (no single source member).
             ForAllPropertyMaps(
-                pm => pm?.DestinationMember is System.Reflection.PropertyInfo pi
+                pm => pm?.SourceMember != null
+                      && pm?.DestinationMember is System.Reflection.PropertyInfo pi
                       && pi.PropertyType == typeof(string)
                       && (
                           pi.Name.Equals("Image", StringComparison.OrdinalIgnoreCase) ||
@@ -83,6 +85,15 @@ namespace SalamTech.BLL.Mapping
             CreateMap<Ads, GetHomeAdsDto>();
             CreateMap<Ad_Images, GetAd_ImagesDto>();
             CreateMap<Ad_Periods, GetAd_periodDto>();
+            #endregion
+
+            #region PatientRelationshipType
+            CreateMap<PatientRelationshipType, GetPatientRelationshipTypeDto>()
+                .ForMember(dest => dest.Name, opt => opt.MapFrom((src, dest, destMember, context) =>
+                {
+                    var lang = context.Items.TryGetValue("Lang", out var l) ? l?.ToString()?.ToLower() : "en";
+                    return lang == "ar" ? src.NameAr : src.Name;
+                }));
             #endregion
             #region MedicineAllergy Entity to MedicineAllergyDtos
             CreateMap<MedicineAllergy, GetMedicineAllergy>().ForMember(dest => dest.Name, opts => opts.MapFrom((src, dest, destMember, context) =>
@@ -249,7 +260,8 @@ namespace SalamTech.BLL.Mapping
             CreateMap<Doctor, GetDoctorProfileDto>()
                  .ForMember(dest => dest.Email, opts => opts.MapFrom(o => o.User != null ? o.User.Email : null))
                  .ForMember(dest => dest.Phone, opts => opts.MapFrom(o => o.User.Phone))
-                   .ForMember(dest => dest.UserId, opts => opts.MapFrom(o => o.User.Id))
+                 .ForMember(dest => dest.UserId, opts => opts.MapFrom(o => o.User.Id))
+                  .ForMember(dest => dest.Image, opts => opts.MapFrom(o => ImagePathHelper.ToBlobImageUrl(o.Image)))
                  .ForMember(dest => dest.GenderName, opts => opts.MapFrom((src, dest, destMember, context) =>
 
                  {
@@ -334,24 +346,24 @@ namespace SalamTech.BLL.Mapping
                   }))
                     .ForMember(dest => dest.NationalityName, opts => opts.MapFrom((src, dest, destMember, context) =>
 
-                     {
-                         if (context.Options.Items.Count != 0)
-                         {
-                             if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                             {
+                    {
+                        if (context.Options.Items.Count != 0)
+                        {
+                            if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                            {
 
-                                 return src.Nationality.NameAr;
-                             }
-                             else
-                             {
-                                 return src.Nationality.Name;
-                             }
-                         }
-                         else
-                         {
-                             return src.Nationality.Name;
-                         }
-                     }))
+                                return src.Nationality.NameAr;
+                            }
+                            else
+                            {
+                                return src.Nationality.Name;
+                            }
+                        }
+                        else
+                        {
+                            return src.Nationality.Name;
+                        }
+                    }))
                     .AfterMap((src, dest, context) => dest.SubSpecialistName.AddRange(src.DoctorSubSpecialists.Select(s => context.Options.Items["Lang"].ToString().ToLower() == "ar" ? s.SubSpecialist.NameAr : s.SubSpecialist.Name).ToList()));
 
 
@@ -607,7 +619,18 @@ namespace SalamTech.BLL.Mapping
             #endregion
 
             #region HealthEntity Entity HealthEntity  Dtos
-            CreateMap<HealthEntity, GetHealthEntityDoctorDto>().ForMember(dest => dest.ClinicId, opts => opts.MapFrom(o => o.Id))
+            CreateMap<HealthEntity, GetHealthEntityDoctorDto>()
+                .ForMember(dest => dest.ClinicId, opts => opts.MapFrom(o => o.Id))
+                .ForMember(dest => dest.Name, opts => opts.MapFrom(o => o.Name ?? string.Empty))
+                .ForMember(dest => dest.NameAr, opts => opts.MapFrom(o => o.NameAr ?? string.Empty))
+                .ForMember(dest => dest.Address, opts => opts.MapFrom(o => o.Address ?? string.Empty))
+                .ForMember(dest => dest.Logo, opts => opts.MapFrom(o => o.Logo ?? string.Empty))
+                .ForMember(dest => dest.Email, opts => opts.MapFrom(o => o.Email ?? string.Empty))
+                .ForMember(dest => dest.Latitude, opts => opts.MapFrom(o => o.Latitude ?? string.Empty))
+                .ForMember(dest => dest.Longitude, opts => opts.MapFrom(o => o.Longitude ?? string.Empty))
+                .ForMember(dest => dest.BlockNo, opts => opts.MapFrom(o => o.BlockNo ?? string.Empty))
+                .ForMember(dest => dest.ApartmentNo, opts => opts.MapFrom(o => o.ApartmentNo ?? string.Empty))
+                .ForMember(dest => dest.Street, opts => opts.MapFrom(o => o.Street ?? string.Empty))
                  // .ForMember(dest => dest.HealthEntityPhoneDtos, opts => opts.MapFrom(o => o.HealthEntityPhones.Select(s => s.Phone.Trim().Split("-"))))
                  .ForMember(dest => dest.AreaName, opts => opts.MapFrom((src, dest, destMember, context) =>
 
@@ -713,16 +736,19 @@ namespace SalamTech.BLL.Mapping
                 {
                     foreach (var item in src.HealthEntityServices)
                     {
-                        var isAr = context.Options.Items.Count != 0
-                                   && context.Options.Items.ContainsKey("Lang")
-                                   && context.Options.Items["Lang"]?.ToString()?.ToLower() == "ar";
-                        if (isAr)
+                        if (item?.ClinicService != null)
                         {
-                            ServiceName.Add(item.ClinicService.NameAr);
-                        }
-                        else
-                        {
-                            ServiceName.Add(item.ClinicService.Name);
+                            var isAr = context.Options.Items.Count != 0
+                                       && context.Options.Items.ContainsKey("Lang")
+                                       && context.Options.Items["Lang"]?.ToString()?.ToLower() == "ar";
+                            if (isAr)
+                            {
+                                ServiceName.Add(item.ClinicService.NameAr ?? string.Empty);
+                            }
+                            else
+                            {
+                                ServiceName.Add(item.ClinicService.Name ?? string.Empty);
+                            }
                         }
 
                     }
@@ -738,9 +764,10 @@ namespace SalamTech.BLL.Mapping
                 {
                     foreach (var item in src.HealthEntityServices)
                     {
-
-                        Serviceid.Add(item.ClinicService.Id);
-
+                        if (item?.ClinicService != null)
+                        {
+                            Serviceid.Add(item.ClinicService.Id);
+                        }
 
                     }
                 }
@@ -791,7 +818,9 @@ namespace SalamTech.BLL.Mapping
             //.ForMember(dest => dest.HealthEntityServices, opts => opts.MapFrom(o => o.HealthEntityServices.Select(s => s.ClinicServiceId)));
             CreateMap<HealthEntityPhone, HealthEntityPhoneDto>().ForMember(dest => dest.Phone, opts => opts.MapFrom(o => o.Phone)); ;
             CreateMap<HealthEntity, GetDoctorClinicIdDto>().ForMember(dest => dest.ClinicId, opts => opts.MapFrom(o => o.Id));
-            CreateMap<HealthEntity, GetDoctorClinicDto>().ForMember(dest => dest.ClinicId, opts => opts.MapFrom(o => o.Id))
+            CreateMap<HealthEntity, GetDoctorClinicDto>()
+                .ForMember(dest => dest.ClinicId, opts => opts.MapFrom(o => o.Id))
+                .ForMember(dest => dest.Logo, opts => opts.MapFrom((src, dest, destMember, context) => ImagePathHelper.ToBlobImageUrl(src.Logo)))
                 .ForMember(dest => dest.Name, opts => opts.MapFrom((src, dest, destMember, context) =>
 
                 {
@@ -831,30 +860,30 @@ namespace SalamTech.BLL.Mapping
         return src.HealthEntityServices.Select(a => a.ClinicService.Name).ToList();
     }
 }))
-                .ForMember(dest => dest.Gallary, opts => opts.MapFrom(o => o.HealthEntityGalleries.Select(a => a.ImageUrl)))
+                .ForMember(dest => dest.Gallary, opts => opts.MapFrom(o => o.HealthEntityGalleries.Select(a => ImagePathHelper.ToBlobImageUrl(a.ImageUrl))))
                 .ForMember(dest => dest.Videos, opts => opts.MapFrom(o => o.HealthEntityVideos.Select(a => a.VideoURL)))
 
 
               .ForMember(dest => dest.AreaName, opts => opts.MapFrom((src, dest, destMember, context) =>
 
-                            {
-                                if (context.Options.Items.Count != 0)
-                                {
-                                    if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                                    {
+              {
+                  if (context.Options.Items.Count != 0)
+                  {
+                      if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                      {
 
-                                        return src.Area == null ? "" : src.Area.NameAr;
-                                    }
-                                    else
-                                    {
-                                        return src.Area == null ? "" : src.Area.Name;
-                                    }
-                                }
-                                else
-                                {
-                                    return src.Area == null ? "" : src.Area.Name;
-                                }
-                            }))
+                          return src.Area == null ? "" : src.Area.NameAr;
+                      }
+                      else
+                      {
+                          return src.Area == null ? "" : src.Area.Name;
+                      }
+                  }
+                  else
+                  {
+                      return src.Area == null ? "" : src.Area.Name;
+                  }
+              }))
 
             .ForMember(dest => dest.SubAreaName, opts => opts.MapFrom((src, dest, destMember, context) =>
 
@@ -997,6 +1026,11 @@ namespace SalamTech.BLL.Mapping
 
                     }
                 }))
+                .ForMember(dest => dest.Logo, opts => opts.MapFrom(src => src.Logo ?? ""))
+                .ForMember(dest => dest.Address, opts => opts.MapFrom(src => src.Address ?? ""))
+                .ForMember(dest => dest.BlockNo, opts => opts.MapFrom(src => src.BlockNo ?? ""))
+                .ForMember(dest => dest.ApartmentNo, opts => opts.MapFrom(src => src.ApartmentNo ?? ""))
+                .ForMember(dest => dest.Email, opts => opts.MapFrom(src => src.Email ?? ""))
   ;
             CreateMap<Poly_owner, OwnerDTO>();
             CreateMap<Poly_info, InfoDto>();
@@ -1127,24 +1161,24 @@ namespace SalamTech.BLL.Mapping
                   .ForMember(dest => dest.PatientPhone, opts => opts.MapFrom(o => o.Patient.User.Phone))
                 .ForMember(dest => dest.PatientName, opts => opts.MapFrom((src, dest, destMember, context) =>
 
-            {
-                if (context.Options.Items.Count != 0)
                 {
-                    if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                    if (context.Options.Items.Count != 0)
                     {
+                        if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                        {
 
-                        return src.Patient.FullNameAr.Replace('*', ' ');
+                            return src.Patient.FullNameAr.Replace('*', ' ');
+                        }
+                        else
+                        {
+                            return src.Patient.FullName.Replace('*', ' ');
+                        }
                     }
                     else
                     {
                         return src.Patient.FullName.Replace('*', ' ');
                     }
-                }
-                else
-                {
-                    return src.Patient.FullName.Replace('*', ' ');
-                }
-            }))
+                }))
                 .ForMember(dest => dest.ClinicName, opts => opts.MapFrom((src, dest, destMember, context) =>
 
                 {
@@ -1707,24 +1741,24 @@ namespace SalamTech.BLL.Mapping
         //    }
         //}))
         .ForMember(dest => dest.NationalityName, opts => opts.MapFrom((src, dest, destMember, context) =>
-         {
-             if (context.Options.Items.Count != 0)
-             {
-                 if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                 {
-                     return src.Nationality != null ? src.Nationality.NameAr : string.Empty;
-                 }
-                 else
-                 {
-                     return src.Nationality != null ? src.Nationality.Name : string.Empty;
-                 }
-             }
-             else
-             {
-                 return src.Nationality != null ? src.Nationality.Name : string.Empty;
+        {
+            if (context.Options.Items.Count != 0)
+            {
+                if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                {
+                    return src.Nationality != null ? src.Nationality.NameAr : string.Empty;
+                }
+                else
+                {
+                    return src.Nationality != null ? src.Nationality.Name : string.Empty;
+                }
+            }
+            else
+            {
+                return src.Nationality != null ? src.Nationality.Name : string.Empty;
 
-             }
-         }))
+            }
+        }))
          .ForMember(dest => dest.CountryName, opts => opts.MapFrom((src, dest, destMember, context) =>
          {
              if (context.Options.Items.Count != 0)
@@ -1972,23 +2006,23 @@ namespace SalamTech.BLL.Mapping
                      .ForMember(dest => dest.TimeInterval, opts => opts.MapFrom(o => o.DoctorWorkingDayTime.DurationMedicalExamination.Duration))
                      .ForMember(dest => dest.MedicalExaminationTypeId, opts => opts.MapFrom(o => o.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Id))
                      .ForMember(dest => dest.PatientName, opts => opts.MapFrom((src, dest, destMember, context) =>
-                       {
-                           if (context.Options.Items.Count != 0)
-                           {
-                               if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                               {
-                                   return src.Patient.FullNameAr.Replace('*', ' ');
-                               }
-                               else
-                               {
-                                   return src.Patient.FullName.Replace('*', ' ');
-                               }
-                           }
-                           else
-                           {
-                               return src.Patient.FullName.Replace('*', ' ');
-                           }
-                       }))
+                     {
+                         if (context.Options.Items.Count != 0)
+                         {
+                             if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                             {
+                                 return src.Patient.FullNameAr.Replace('*', ' ');
+                             }
+                             else
+                             {
+                                 return src.Patient.FullName.Replace('*', ' ');
+                             }
+                         }
+                         else
+                         {
+                             return src.Patient.FullName.Replace('*', ' ');
+                         }
+                     }))
 
                      .ForMember(dest => dest.Fees, opts => opts.MapFrom(o => o.Fees))
                      .ForMember(dest => dest.DoctorName, opts => opts.MapFrom((src, dest, destMember, context) =>
@@ -2014,23 +2048,23 @@ namespace SalamTech.BLL.Mapping
                      .ForMember(dest => dest.HealthentityAddress, opts => opts.MapFrom(aa => aa.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Address))
                      .ForMember(dest => dest.HealthEntityPhoneDtos, opts => opts.MapFrom(aa => aa.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.HealthEntityPhones.Select(s => s.Phone)))
                      .ForMember(dest => dest.HealthentityName, opts => opts.MapFrom((src, dest, destMember, context) =>
-                          {
-                              if (context.Options.Items.Count != 0)
-                              {
-                                  if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                                  {
-                                      return src.DoctorWorkingDayTime != null ? src.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Name.Replace('*', ' ') : null;
-                                  }
-                                  else
-                                  {
-                                      return src.DoctorWorkingDayTime != null ? src.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Name.Replace('*', ' ') : null;
-                                  }
-                              }
-                              else
-                              {
-                                  return src.DoctorWorkingDayTime != null ? src.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Name.Replace('*', ' ') : null;
-                              }
-                          }));
+                     {
+                         if (context.Options.Items.Count != 0)
+                         {
+                             if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                             {
+                                 return src.DoctorWorkingDayTime != null ? src.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Name.Replace('*', ' ') : null;
+                             }
+                             else
+                             {
+                                 return src.DoctorWorkingDayTime != null ? src.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Name.Replace('*', ' ') : null;
+                             }
+                         }
+                         else
+                         {
+                             return src.DoctorWorkingDayTime != null ? src.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Name.Replace('*', ' ') : null;
+                         }
+                     }));
             CreateMap<PatientAppointment, GetPatientAppointmentDto>()
                 .ForMember(dest => dest.AppointmentDate, opts => opts.MapFrom(o => o.AppointmentDate.ToString(@"yyyy-MM-dd'T'HH:mm:ss")))
             .ForMember(dest => dest.DoctorId, opts => opts.MapFrom(o => o.Doctor.Id))
@@ -2488,11 +2522,39 @@ namespace SalamTech.BLL.Mapping
             CreateMap<Highlights, GetHighlightDto>();
             CreateMap<ContactUs, ContactUsDto>();
             CreateMap<Blog, GetBlogDto>();
-            CreateMap<QandA, GetQandADto>().ForMember(dest => dest.SpecialityName, opts => opts.MapFrom(o => o.Specialist.NameAr)
-
-            ).ForMember(dest => dest.SpecialityImage, opts => opts.MapFrom(o => o.Specialist.Image))
-
+            // Explicitly configure the QandA to GetQandADto mapping
+            CreateMap<QandA, GetQandADto>()
+                .ForMember(dest => dest.SpecialityName, opts => opts.MapFrom(o => o.Specialist != null ? o.Specialist.NameAr : null))
+                .ForMember(dest => dest.SpecialityImage, opts => opts.MapFrom(o => o.Specialist != null ? o.Specialist.Image : null))
+                .ForMember(dest => dest.DoctorImage, opts =>
+                {
+                    opts.MapFrom((src, dest, member, context) =>
+                        src.Specialist?.DoctorSubSpecialists?.FirstOrDefault()?.Doctor?.Image);
+                    opts.DoNotUseDestinationValue();
+                })
                 .ForMember(dest => dest.PatientFirstname, opts => opts.MapFrom((src, dest, destMember, context) =>
+                {
+                    if (src.Patient == null)
+                    {
+                        return string.Empty;
+                    }
+
+                    string fullName;
+
+                    if (context.Options.Items.Count != 0 && context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                    {
+                        fullName = src.Patient.FullNameAr ?? string.Empty;
+                    }
+                    else
+                    {
+                        fullName = src.Patient.FullName ?? string.Empty;
+                    }
+
+                    string[] nameParts = fullName.Contains("*") ? fullName.Split('*')[0].Split(" ") : fullName.Split(" ");
+
+                    return nameParts.Length > 0 ? nameParts[0] : string.Empty;
+                }))
+            .ForMember(dest => dest.PatientFulltname, opts => opts.MapFrom((src, dest, destMember, context) =>
             {
                 if (src.Patient == null)
                 {
@@ -2503,19 +2565,15 @@ namespace SalamTech.BLL.Mapping
 
                 if (context.Options.Items.Count != 0 && context.Options.Items["Lang"].ToString().ToLower() == "ar")
                 {
-                    fullName = src.Patient.FullNameAr ?? string.Empty; 
+                    fullName = src.Patient.FullNameAr ?? string.Empty;
                 }
                 else
                 {
                     fullName = src.Patient.FullName ?? string.Empty;
                 }
 
-                string[] nameParts = fullName.Contains("*") ? fullName.Split('*')[0].Split(" ") : fullName.Split(" ");
-
-                return nameParts.Length > 0 ? nameParts[0] : string.Empty;
+                return fullName.Replace("*", " ");
             }))
-            .ForMember(dest => dest.DoctorImage , opts =>opts.MapFrom(o=>o.Specialist.DoctorSubSpecialists.Select(s=>s.Doctor.Image).FirstOrDefault()))
-
             .ForMember(dest => dest.Chronic_disease, opts => opts.MapFrom((src, dest, destMember, context) =>
             {
 
@@ -2725,23 +2783,23 @@ namespace SalamTech.BLL.Mapping
             #region DoctorMedicalEximation To DoctorSearchOutputDto
             CreateMap<DoctorMedicalExaminationType, DoctorSearchOutputDto>()
             .ForMember(dest => dest.DoctorName, opts => opts.MapFrom((src, dest, destMember, context) =>
-                 {
-                     if (context.Options.Items.Count != 0)
-                     {
-                         if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                         {
-                             return src.Doctor.FullNameAr.Replace('*', ' ');
-                         }
-                         else
-                         {
-                             return src.Doctor.FullName.Replace('*', ' ');
-                         }
-                     }
-                     else
-                     {
-                         return src.Doctor.FullName.Replace('*', ' ');
-                     }
-                 }))
+            {
+                if (context.Options.Items.Count != 0)
+                {
+                    if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
+                    {
+                        return src.Doctor.FullNameAr.Replace('*', ' ');
+                    }
+                    else
+                    {
+                        return src.Doctor.FullName.Replace('*', ' ');
+                    }
+                }
+                else
+                {
+                    return src.Doctor.FullName.Replace('*', ' ');
+                }
+            }))
                         .ForMember(dest => dest.NickName, opts => opts.MapFrom((src, dest, destMember, context) =>
                         {
                             if (context.Options.Items.Count != 0)
@@ -3053,6 +3111,9 @@ namespace SalamTech.BLL.Mapping
                     return src.NameEn;
                 }
             }));
+
+            CreateMap<ActiveOffers_Totals, GetActiveOffers_TotalsDto>();
+
             CreateMap<ActiveOffers, ActiveOffersDTO>()
                  .ForMember(dest => dest.DeviceName, opts => opts.MapFrom((src, dest, destMember, context) =>
                  {

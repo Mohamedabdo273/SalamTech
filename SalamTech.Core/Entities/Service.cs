@@ -15,8 +15,8 @@ namespace SalamTech.Core.Entities
         }
 
         public int Id { get; set; }
-        public string Name { get; set; }
-        public string NameAr { get; set; }
+        public string? Name { get; set; }
+        public string? NameAr { get; set; }
         public int? ParentId { get; set; }
 
         public virtual Service Parent { get; set; }

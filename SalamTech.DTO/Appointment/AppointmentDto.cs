@@ -67,6 +67,9 @@ namespace SalamTech.DTO.Appointment
         public string AgoraChannelName { get; set; }
         public string ClinicAddress { get; set; }
         public List<string> ClinicPhone { get; set; }
+        public string AnotherPatientFullName { get; set; }
+        public int? RelationshipTypeId { get; set; }
+        public string RelationshipTypeName { get; set; }
     }
 
     public class DoctorSearchAppointmentOutPutPolyClinicDto : DoctorSearchAppointmentOutPutDto

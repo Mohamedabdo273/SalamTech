@@ -35,18 +35,21 @@ namespace SalamTech.API.WhatsApp
                 // Format phone number to E.164 format (e.g., +201234567890)
                 var toPhoneNumber = FormatPhoneNumber(request.PhoneNumber);
                 
-                // Get the verification message in the appropriate language
-                var culture = System.Threading.Thread.CurrentThread.CurrentUICulture.TwoLetterISOLanguageName;
-                var messageText = culture == "ar" ? 
-                    $"مرحبا بك في تطبيق سلامتك كود التفعيل {request.OtpCode}" :
-                    $"Welcome to SalamtakApp your Code is {request.OtpCode}";
+                // Get the template content SID for Verification Codes
+                var templateContentSid = _whatsAppSettings.VerificationCodeTemplateContentSid ?? 
+                    _configuration["WhatsApp:VerificationCodeTemplateContentSid"];
                 
-                // Create the WhatsApp message
-                var message = await MessageResource.CreateAsync(
-                    body: messageText,
-                    from: new PhoneNumber($"whatsapp:{_whatsAppSettings.FromNumber ?? _configuration["WhatsApp:FromNumber"]}"),
-                    to: new PhoneNumber($"whatsapp:{toPhoneNumber}")
-                );
+                // Create message options with template
+                var messageOptions = new CreateMessageOptions(
+                    new PhoneNumber($"whatsapp:{toPhoneNumber}"))
+                {
+                    From = new PhoneNumber($"whatsapp:{_whatsAppSettings.FromNumber ?? _configuration["WhatsApp:FromNumber"]}"),
+                    ContentSid = templateContentSid,
+                    ContentVariables = $"{{\"1\":\"{request.OtpCode}\"}}"
+                };
+
+                // Create the WhatsApp message using template
+                var message = await MessageResource.CreateAsync(messageOptions);
 
                 return message.Status == MessageResource.StatusEnum.Queued || 
                        message.Status == MessageResource.StatusEnum.Sent;
@@ -54,7 +57,7 @@ namespace SalamTech.API.WhatsApp
             catch (Exception ex)
             {
                 // Log the error (you might want to inject ILogger in the constructor)
-                Console.WriteLine($"Error sending WhatsApp message: {ex.Message}");
+                Console.WriteLine($"Error sending WhatsApp OTP message: {ex.Message}");
                 return false;
             }
         }
@@ -74,10 +77,12 @@ namespace SalamTech.API.WhatsApp
             return digits.StartsWith("+") ? digits : $"+{digits}";
         }
     }
+
     public class WhatsAppSettings
     {
         public string AccountSid { get; set; }
         public string AuthToken { get; set; }
         public string FromNumber { get; set; } // Your Twilio WhatsApp number in format: +14155238886
+        public string VerificationCodeTemplateContentSid { get; set; } // Template SID for OTP verification (e.g., HX229f5a04fd0510ce1b071852155d3e75)
     }
 }

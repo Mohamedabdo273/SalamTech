@@ -1,7 +1,8 @@
-﻿using AutoMapper;
+using AutoMapper;
 using Localization;
 using Microsoft.EntityFrameworkCore;
 using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.Extensions;
 using SalamTech.Core.Entities;
 using SalamTech.Core.Infrastructure;
 using SalamTech.DTO;
@@ -58,6 +59,11 @@ namespace SalamTech.BLL
         }
 
 
+        private string UpdateImagePath(string imagePath)
+        {
+            return ImagePathHelper.ToBlobImageUrl(imagePath);
+        }
+
         public async Task<IResponse<GetDoctorDashboardDto>> GetDoctorDashboard(int userId, DateTime DateFrom, DateTime DateTo, int clinicID, string lang)
         {
             var response = new Response<GetDoctorDashboardDto>();
@@ -103,7 +109,7 @@ namespace SalamTech.BLL
                                                   MedicalTypeId = r.Key.Id,
                                                   MedicalTypeCount = r.Count(),
                                                   //   ClinicId=r.Key.ClinicId,
-                                                  Image = r.Key.Image
+                                                  Image = UpdateImagePath(r.Key.Image)
 
                                               }).ToList();
                     }
@@ -126,7 +132,7 @@ namespace SalamTech.BLL
                                               MedicalTypeId = r.Key.Id,
                                               MedicalTypeCount = r.Count(),
                                                 //   ClinicId=r.Key.ClinicId,
-                                                Image = r.Key.Image
+                                                Image = UpdateImagePath(r.Key.Image)
 
                                           }).ToList();
                     }
@@ -221,7 +227,7 @@ namespace SalamTech.BLL
                             types.MedicalTypeId = item.Id;
                             types.MedicalTypeCount = 0;
                             types.MedicalTypeName = item.NameAr;
-                            types.Image = item.Image;
+                            types.Image = UpdateImagePath(item.Image);
                             ret.getMedicalEximationListDtos.Add(types);
                         }
                     }
@@ -236,7 +242,7 @@ namespace SalamTech.BLL
                             types.MedicalTypeId = item.Id;
                             types.MedicalTypeCount = 0;
                             types.MedicalTypeName = item.Name;
-                            types.Image = item.Image;
+                            types.Image = UpdateImagePath(item.Image);
                             ret.getMedicalEximationListDtos.Add(types);
                         }
                     }
@@ -312,7 +318,7 @@ namespace SalamTech.BLL
                                                   MedicalTypeId = r.Key.Id,
                                                   MedicalTypeCount = r.Count(),
                                                   //   ClinicId=r.Key.ClinicId,
-                                                  Image = r.Key.Image
+                                                  Image = UpdateImagePath(r.Key.Image)
 
                                               }).ToList();
                     }
@@ -354,7 +360,7 @@ namespace SalamTech.BLL
                             types.MedicalTypeId = item.Id;
                             types.MedicalTypeCount = 0;
                             types.MedicalTypeName = item.NameAr;
-                            types.Image = item.Image;
+                            types.Image = UpdateImagePath(item.Image);
                             ret.getMedicalEximationListDtos.Add(types);
                         }
                     }
@@ -369,7 +375,7 @@ namespace SalamTech.BLL
                             types.MedicalTypeId = item.Id;
                             types.MedicalTypeCount = 0;
                             types.MedicalTypeName = item.Name;
-                            types.Image = item.Image;
+                            types.Image = UpdateImagePath(item.Image);
                             ret.getMedicalEximationListDtos.Add(types);
                         }
                     }
@@ -437,7 +443,7 @@ namespace SalamTech.BLL
                             types.MedicalTypeId = item.Id;
                             types.MedicalTypeCount = 0;
                             types.MedicalTypeName = item.Name;
-                            types.Image = item.Image;
+                            types.Image = UpdateImagePath(item.Image);
                             getDoctorDashboardDtoDet.getMedicalEximationListDtos.Add(types);
                         }
                     }

@@ -16,10 +16,10 @@ namespace SalamTech.Core.Entities
         }
 
         public int Id { get; set; }
-        public string Name { get; set; }
-        public string NameAr { get; set; }
+        public string? Name { get; set; }
+        public string? NameAr { get; set; }
         public int? ParentId { get; set; }
-        public string Image { get; set; }
+        public string? Image { get; set; }
         public bool Inactive { get; set; }
         public bool? ShowToPatient { get; set; }
         public virtual Specialist Parent { get; set; }

@@ -13,6 +13,7 @@ using SalamTech.DTO.BloodType;
 using SalamTech.DTO.MedicineAllergy;
 using SalamTech.DTO.FoodAllergy;
 
+
 namespace SalamTech.BLL
 {
      public class PatientLookUpBLL : IPatientLookUpBLL

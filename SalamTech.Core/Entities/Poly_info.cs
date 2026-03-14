@@ -21,6 +21,8 @@ namespace SalamTech.Core.Entities
         public string TaxCertificateNo { get; set; }
         public string BioAr { get; set; }
         public string BioEn { get; set; }
+        public Guid Code { get; set; }
+        public string ZohoId { get; set; }
 
         public int OwnerID { get; set; }
         public int? Status { get; set; }

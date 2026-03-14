@@ -277,7 +277,7 @@ namespace SalamTech.DTO.Patient
         public DateTime AppointmentDate { get; set; }
         public decimal Fees { get; set; }
         public string Comment { get; set; }
-        public bool IsBook { get; set; }
+        public bool IsBook { get; set; }=true;
         public int? PaymentMethodID { get; set; }
         public string Fawryrefnum { get; set; }
         public string FawrySign { get; set; }
@@ -289,11 +289,9 @@ namespace SalamTech.DTO.Patient
     }
     public class CreatePatientAppointmentDto : PatientAppointmentDto
     {
-
         public bool IsBookingForAnotherPatient { get; set; } = false;
         public string AnotherPatientFullName { get; set; }
-        public string AnotherPatientPhone { get; set; }
-
+        public int? RelationshipTypeId { get; set; }
     }
     public class UpdatePatientAppointmentDto : PatientAppointmentDto
     {
@@ -312,6 +310,10 @@ namespace SalamTech.DTO.Patient
         public string PatientAddress { get; set; }
         public string PatientPhone { get; set; }
         public string PatientComplain { get; set; }
+        public string CityName { get; set; }
+        public string AreaName { get; set; }
+        public string BlockNo { get; set; }
+        public string FloorNo { get; set; }
        
     }
     public class GetPatientDetails : PatientDetailsDto

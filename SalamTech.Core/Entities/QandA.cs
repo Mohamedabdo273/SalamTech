@@ -15,14 +15,14 @@ namespace SalamTech.Core.Entities
         public string PrevSurgery { get; set; }
         public string Chronic_disease { get; set; }
         
-        public bool IsForMe { get; set; }
+        public bool? IsForMe { get; set; }
         public int GenderID { get; set; }
         public int Age { get; set; }
 
         public DateTime? QDate { get; set; }
 
-
-
+        public bool? IsActive { get; set; }
+        public bool? IsNoShow { get; set; } = false;
         public virtual Patient Patient { get; set; }
         public virtual Specialist Specialist { get; set; }
     }

@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 
-#nullable disable
-
 namespace SalamTech.Core.Entities
 {
     public partial class HealthEntity : EntityBase
@@ -19,14 +17,17 @@ namespace SalamTech.Core.Entities
             HealthEntityWorkingDays = new HashSet<HealthEntityWorkingDay>();
             HealthEntityOffers = new HashSet<HealthEntity_Offers>();
             HealthEntityFeatures = new HashSet<HealthEntityFeatures>();
+            
+            // ✅ Generate GUID automatically on creation
+            Code = Guid.NewGuid();
         }
 
         public int Id { get; set; }
         public int HealthEntityTypeId { get; set; }
-        public string Name { get; set; }
-        public string NameAr { get; set; }
-        public string Logo { get; set; }
-        public string Email { get; set; }
+        public string? Name { get; set; }
+        public string? NameAr { get; set; }
+        public string? Logo { get; set; }
+        public string? Email { get; set; }
         public int? CountryId { get; set; }
         public int? CityId { get; set; }
         public int? AreaId { get; set; }
@@ -45,7 +46,9 @@ namespace SalamTech.Core.Entities
         public int? SubAreaID { get; set; }
         public int? Poly_infoID { get; set; }
         public int? FollowUp_Period { get; set; }
-        
+        public Guid Code { get; set; }
+        public string? ZohoRecordId { get; set; }
+
         public virtual SubArea? SubArea { get; set; }
         public virtual Area? Area { get; set; }
         public virtual City? City { get; set; }

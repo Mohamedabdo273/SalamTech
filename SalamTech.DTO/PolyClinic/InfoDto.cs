@@ -20,6 +20,8 @@ namespace SalamTech.DTO
         public string TaxCertificateImage2 { get; set; }
         public string BioAr { get; set; }
         public string BioEn { get; set; }
+        public Guid Code { get; set; }
+        public string ZohoId { get; set; }
         public int OwnerID { get; set; }
         public int? UserID { get; set; }
         public int? Status { get; set; }

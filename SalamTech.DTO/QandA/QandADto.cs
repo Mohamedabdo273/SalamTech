@@ -55,6 +55,7 @@ namespace SalamTech.DTO.QandA
         public string SpecialityImage { get; set; }
         public string PatientFirstname { get; set; }
         public string PatientFulltname { get; set; }
+        public bool IsNoShow { get; set; }
         public List<getAnswerQandADto> getAnswers { get; set; }
     }
 }

@@ -10,30 +10,28 @@ namespace SalamTech.DTO.HealthEntityDto
     public class HealthEntityDto
     {
 
-        [Required]
-        public string Name { get; set; }
-        [Required]
-        public string NameAr { get; set; }
-        public string Email { get; set; }
+        public string? Name { get; set; }
+        public string? NameAr { get; set; }
+        public string? Email { get; set; }
         public int? CountryId { get; set; } = 1;
         public int? CityId { get; set; }
         public int? AreaId { get; set; }
-        public string Address { get; set; }
-        public string Latitude { get; set; }
-        public string Longitude { get; set; }
-        public string BlockNo { get; set; }
+        public string? Address { get; set; }
+        public string? Latitude { get; set; }
+        public string? Longitude { get; set; }
+        public string? BlockNo { get; set; }
         public int? FloorNo { get; set; }
-        public string ApartmentNo { get; set; }
+        public string? ApartmentNo { get; set; }
         public decimal? FixedFee { get; set; }
         public bool Inactive { get; set; }
         public int? MedicalExaminationTypeId { get; set; }
         public int? Area_PackageID { get; set; }
-        public string Street { get; set; }
+        public string? Street { get; set; }
         public int? SubAreaID { get; set; }
         public int? Poly_infoID { get; set; }
         public int? FollowUp_Period { get; set; }
-        
-
+        public Guid Code { get; set; }
+        public string? ZohoRecordId { get; set; }
 
     }
     public class CreateExtraInfoInHealthEntityDto
@@ -194,7 +192,8 @@ namespace SalamTech.DTO.HealthEntityDto
         public string ClinicBio { get; set; }
 
         public int? FollowUp_Period { get; set; }
-
+        public decimal? FeesFrom { get; set; }
+        public decimal? FeesTo { get; set; }
         public List<string> Services { get; set; }
         public List<string> Gallary { get; set; }
         public List<string> Videos { get; set; }
@@ -223,9 +222,7 @@ namespace SalamTech.DTO.HealthEntityDto
         public List<string> HealthEntityPhoneDtos { get; set; }
 
         public int? FollowUp_Period { get; set; }
-        public List<GetDoctorServiceWorkingSchedualDto> Schedule { get; set; } 
-
-
+        public List<GetDoctorServiceWorkingSchedualDto> Schedule { get; set; } = new List<GetDoctorServiceWorkingSchedualDto>();
     }
     public class HealthEntityDoctorWorkingSchedualDto
     {
@@ -248,10 +245,6 @@ namespace SalamTech.DTO.HealthEntityDto
         public int? MedicalExaminationTypeId { get; set; }
         public DateTime? WorkingDate { get; set; }
          
-  
-
-
-
     }
     public class CreateHealthEntityDoctorWorkingSchedualDto : HealthEntityDoctorWorkingSchedualDto
     {

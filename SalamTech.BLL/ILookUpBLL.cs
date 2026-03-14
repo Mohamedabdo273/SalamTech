@@ -8,6 +8,7 @@ using SalamTech.DTO.Occupation;
 using SalamTech.DTO.Status;
 using SalamTech.DTO.AppVersion;
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
@@ -22,6 +23,7 @@ using SalamTech.DTO.Offers;
 using SalamTech.DTO.Fawry;
 using SalamTech.DTO.V_test;
 using SalamTech.DTO.Blog;
+using SalamTech.DTO.ImportHealthEntity;
 
 namespace SalamTech.BLL
 {
@@ -71,9 +73,12 @@ namespace SalamTech.BLL
 
         Task<IResponse<string>> GetAgoraAppID();
         Task<IResponse<GetQandADto>> CreateQandA(CreateQandADto createQandADto,int userId);
-        Task<IResponse<List<GetQandADto>>> GetAllQandA(int? userID);
-        Task<IResponse<List<GetQandADto>>> GetAllQandAByPatientId(int userId);
-        Task<IResponse<List<GetQandADto>>> GetAllQandAByDoctorId(int userId,int?DoctorID);
+        Task<IResponse<List<GetQandADto>>> GetAllQandA(int? userID, string lang = "en");
+        Task<IResponse<List<GetQandADto>>> GetAllQandAByPatientId(int userId, string lang);
+        Task<IResponse<List<GetQandADto>>> GetAllQandAByDoctorId(int userId,int?DoctorID, string lang = "en");
+        Task<IResponse<List<GetQandADto>>> GetAllQandABySpecID(int userId, string lang);
+        Task<IResponse<bool>> UpdateQandAIsNoShow(int qAndAId);
+        Task<IResponse<OperationStatues>> UpdateQandAIsNoShowByUser(int userId);
         Task<IResponse<List<GetSalamtakGateDto>>> GetSalamtakGate();
         //Task<IResponse<List<Offer_CategoriesDTO>>> GetOfferByParentID(int parentID);
         Task<IResponse<List<Offer_CategoriesMainDTO>>> GetOfferMainCategory(string lang);
@@ -87,5 +92,23 @@ namespace SalamTech.BLL
 
         Task<GetNameDto> GetNameInOtherLanguageAsync(TableEnum table, string name, string lang);
         Task<IResponse<List<GetHomeServiceDto>>> GetHomeService(string lang);
+        Task<IResponse<ImportCountriesResultDto>> ImportCountriesFromExcelAsync(Stream excelStream);
+        Task<IResponse<OperationStatues>> ImportHealthEntityDoctorData(
+            string nationalId,
+            string healthEntityNameAr,
+            string cityName,
+            string areaName,
+            string address,
+            string blockNo,
+            string floorNo,
+            string apartmentNo,
+            string street,
+            List<string> mobilePhones,
+            string days,
+            string startTimes,
+            string endTimes,
+            string bookingFees
+        );
+        Task<IResponse<OperationStatues>> UpdateDoctorByNationalId(UpdateDoctorByNationalIdDto input);
     }
 }

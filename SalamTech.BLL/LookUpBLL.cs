@@ -1,5 +1,6 @@
 using AutoMapper;
 using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.Extensions;
 using SalamTech.Core.Entities;
 using SalamTech.Core.Infrastructure;
 using SalamTech.DTO;
@@ -14,25 +15,21 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using Localization;
 using System.Threading.Tasks;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using AutoMapper;
 using Microsoft.EntityFrameworkCore;
-using SalamTech.Core.Entities;
-using SalamTech.DTO;
 using SalamTech.DTO.Blog;
-
 using SalamTech.DTO.AppVersion;
 using SalamTech.DTO.Ads;
 using SalamTech.DTO.NationalVacations;
 using SalamTech.DTO.DoctorVacations;
-using System.Net.Http;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json;
-using System.Net;
-using System.IO;
 using SalamTech.DTO.MailRequest;
 using SalamTech.BLL.Enums;
 using SalamTech.DTO.QandA;
@@ -42,7 +39,9 @@ using SalamTech.DTO.Offers;
 using SalamTech.DTO.Fawry;
 using SalamTech.DTO.Appointment;
 using SalamTech.DTO.V_test;
-using SalamTech.DTO.Blog;
+using OfficeOpenXml;
+using SalamTech.DTO.ImportHealthEntity;
+using System.Globalization;
 
 namespace SalamTech.BLL
 {
@@ -54,6 +53,7 @@ namespace SalamTech.BLL
         private readonly IRepository<V_test> _v_testRepository; 
         private readonly IRepository<HomeService> _HomeService;
         private readonly IRepository<PostSection> _postSectionRepository;
+        private readonly IRepository<HealthEntityDoctor> _healthEntityDoctor;
         private readonly IRepository<Blog> _blogRepository;
         private IRepository<Day> _dayRepository;
         private IRepository<SalamtakGate> _salamtakGateRepository;
@@ -169,8 +169,9 @@ namespace SalamTech.BLL
          IRepository<Doctor_Videos> doctor_Videos,
          IRepository<V_test> v_testRepository,
          IRepository<HomeService> homeService,
-         IRepository<PostSection> postSectionRepository
-         
+         IRepository<PostSection> postSectionRepository,
+         IRepository<HealthEntityDoctor> healthEntityDoctor
+
             )
         {
             _appVersionReposirory = appVersionRepository;
@@ -232,6 +233,7 @@ namespace SalamTech.BLL
             _v_testRepository = v_testRepository; 
             _HomeService = homeService;
             _postSectionRepository = postSectionRepository;
+            this._healthEntityDoctor = healthEntityDoctor;
         }
         public async Task<IResponse<List<GetDaysDto>>> GetDays(string lang)
         {
@@ -340,7 +342,10 @@ namespace SalamTech.BLL
         {
             var response = new Response<List<GetMedicalExaminationTypeDto>>();
 
-            var medicalExaminationTypes = await _medicalExaminationTypeRepository.GetAllListAsync();
+            var medicalExaminationTypes = await _medicalExaminationTypeRepository.GetAllAsNoTracking()
+                .OrderBy(m => lang == "ar" ? m.NameAr : m.Name)
+                .ToListAsync();
+
             response.Data = _mapper.Map<List<GetMedicalExaminationTypeDto>>(medicalExaminationTypes, opts => opts.Items["Lang"] = lang);
             return response;
         }
@@ -964,13 +969,25 @@ namespace SalamTech.BLL
         {
             var response = new Response<List<GetHighlightDto>>();
 
-            var HealthTopics = _highlightRepository.GetAll().Where(s => s.IsHighlight == false && s.inactive == false).ToList();
-            var data = _mapper.Map<List<GetHighlightDto>>(HealthTopics);
-            var References = _highlightRefRepository.GetAll();
+            var healthTopics = await _highlightRepository.GetAllAsNoTracking()
+                .Where(s => s.IsHighlight == false && s.inactive == false)
+                .ToListAsync();
+
+            var references = await _highlightRefRepository.GetAllAsNoTracking()
+                .ToListAsync();
+            var referenceLookup = references
+                .GroupBy(r => r.Highlight_ID)
+                .ToDictionary(g => g.Key, g => g.Select(r => r.referenceLink).ToList());
+
+            var data = _mapper.Map<List<GetHighlightDto>>(healthTopics);
             foreach (var item in data)
             {
-                item.ReferenceLink = References.Where(a => a.Highlight_ID == item.id).Select(a => a.referenceLink).ToList();
+                if (referenceLookup.TryGetValue(item.id, out var links))
+                    item.ReferenceLink = links;
+                else
+                    item.ReferenceLink = new List<string>();
             }
+
             response.Data = data;
             return response;
         }
@@ -1045,7 +1062,11 @@ namespace SalamTech.BLL
             var response = new Response<List<GetBlogDto>>();
             try
             {
-                var blogs = _blogRepository.GetAll().Where(a => a.inactive == false && a.TypeID == (int)salamtakGateEnum).ToList();
+                var blogs = await _blogRepository.GetAll()
+                    .AsNoTracking()
+                    .Where(a => a.inactive == false && a.TypeID == (int)salamtakGateEnum)
+                    .ToListAsync();
+
                 var dto = _mapper.Map<List<GetBlogDto>>(blogs);
                 //var regex = new Regex("[!@#$%\^&*\(\)-+=\/\\\{\}\[\]\|:;\"'<>,.\?\~`;]");
 
@@ -1260,6 +1281,15 @@ namespace SalamTech.BLL
         {
             var pat = _patientRepository.Get(pat => pat.UserId == userId);
             var response = new Response<GetQandADto>();
+
+            if (pat == null)
+            {
+                response.Success = false;
+                response.MessageCode = 404;
+                response.Message = "Patient not found";
+                return response;
+            }
+
             try
             {
                 var QandA = _mapper.Map<QandA>(createQandADto);
@@ -1267,6 +1297,8 @@ namespace SalamTech.BLL
                 QandA.QDate = DateTime.Now;
                 QandA.Chronic_disease = createQandADto.Chronic_disease;
                 QandA.PrevSurgery = createQandADto.PrevSurgery;
+                QandA.IsActive = true;
+                QandA.IsNoShow = true;
                 var outputEntity = await _QandARepository.AddAsync(QandA);
 
                 _unitOfWork.Commit();
@@ -1284,7 +1316,7 @@ namespace SalamTech.BLL
             return response;
         }
 
-        public async Task<IResponse<List<GetQandADto>>> GetAllQandA(int? userID)
+        public async Task<IResponse<List<GetQandADto>>> GetAllQandA(int? userID, string lang = "en")
         {
             var response = new Response<List<GetQandADto>>();
             try
@@ -1293,14 +1325,24 @@ namespace SalamTech.BLL
                 {
                     var AllQandA = _QandARepository.GetAll().OrderByDescending(a => a.id).ToList();
 
-                    var data = _mapper.Map<List<GetQandADto>>(AllQandA);
-                    for (int i = 0; i < data.Count; i++)
+                    var data = _mapper.Map<List<GetQandADto>>(AllQandA, opts => opts.Items["Lang"] = lang);
+                    foreach (var item in data)
                     {
-                        var answers = _qandA_AnswersRepository.Where(a => a.QandAID == data[i].id).ToList();
-                        //if (answers == null || answers.Count == 0)
-                        //    data.RemoveAt(i);
-                        //else
-                            data[i].getAnswers = _mapper.Map<List<getAnswerQandADto>>(answers);
+                        var specialist = _specialistRepository.GetById(item.SpecialistID);
+                        item.SpecialityName = lang == "en"
+                            ? (specialist?.Name ?? string.Empty)
+                            : (specialist?.NameAr ?? string.Empty);
+                        var answers = _qandA_AnswersRepository.Where(a => a.QandAID == item.id).ToList();
+                        var ansDtos = _mapper.Map<List<getAnswerQandADto>>(answers, opts => opts.Items["Lang"] = lang);
+                        foreach (var ans in ansDtos)
+                        {
+                            var doc = _doctorRepository.GetById(ans.DoctorID);
+                            // اختر الاسم حسب اللغة المطلوبة
+                            ans.DoctorName = lang == "en" 
+                                ? (doc?.FullName ?? string.Empty).Replace("*", " ")
+                                : (doc?.FullNameAr ?? string.Empty).Replace("*", " ");
+                        }
+                        item.getAnswers = ansDtos;
 
                     }
 
@@ -1316,18 +1358,38 @@ namespace SalamTech.BLL
                         var allDoctorAnswers = _qandA_AnswersRepository.Where(a => a.DoctorID == outputEntity.Id).ToList();
                         var result = AllQandA.Where(p => !allDoctorAnswers.Any(p2 => p2.QandAID == p.id)).ToList();
 
-
-                        response.Data = _mapper.Map<List<GetQandADto>>(result);
+                        var data = _mapper.Map<List<GetQandADto>>(result, opts => opts.Items["Lang"] = lang);
+                        foreach (var item in data)
+                        {
+                            var specialist = _specialistRepository.GetById(item.SpecialistID);
+                            item.SpecialityName = lang == "en"
+                                ? (specialist?.Name ?? string.Empty)
+                                : (specialist?.NameAr ?? string.Empty);
+                        }
+                        response.Data = data;
                     }
                     else
                     {
                         var AllQandA = _QandARepository.GetAll().OrderByDescending(a => a.id).ToList();
 
-                        var data = _mapper.Map<List<GetQandADto>>(AllQandA);
+                        var data = _mapper.Map<List<GetQandADto>>(AllQandA, opts => opts.Items["Lang"] = lang);
                         foreach (var item in data)
                         {
+                            var specialist = _specialistRepository.GetById(item.SpecialistID);
+                            item.SpecialityName = lang == "en"
+                                ? (specialist?.Name ?? string.Empty)
+                                : (specialist?.NameAr ?? string.Empty);
                             var answers = _qandA_AnswersRepository.Where(a => a.QandAID == item.id).ToList();
-                            item.getAnswers = _mapper.Map<List<getAnswerQandADto>>(answers);
+                            var ansDtos = _mapper.Map<List<getAnswerQandADto>>(answers, opts => opts.Items["Lang"] = lang);
+                            foreach (var ans in ansDtos)
+                            {
+                                var doc = _doctorRepository.GetById(ans.DoctorID);
+                                // اختر الاسم حسب اللغة المطلوبة
+                                ans.DoctorName = lang == "en" 
+                                    ? (doc?.FullName ?? string.Empty).Replace("*", "")
+                                    : (doc?.FullNameAr ?? string.Empty).Replace("*", "");
+                            }
+                            item.getAnswers = ansDtos;
 
                         }
 
@@ -1344,25 +1406,42 @@ namespace SalamTech.BLL
             return response;
         }
 
-        public async Task<IResponse<List<GetQandADto>>> GetAllQandAByPatientId(int userId)
+        public async Task<IResponse<List<GetQandADto>>> GetAllQandAByPatientId(int userId, string lang)
         {
             var pat = _patientRepository.Get(pat => pat.UserId == userId);
 
             var response = new Response<List<GetQandADto>>();
             try
             {
+                if (pat == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.DataNotFound;
+                    return response;
+                }
+
                 var AllQandA = _QandARepository.GetAll().Where(a => a.PatientID == pat.Id).OrderByDescending(a => a.id).ToList();
 
-                var data = _mapper.Map<List<GetQandADto>>(AllQandA);
+                var data = _mapper.Map<List<GetQandADto>>(AllQandA, opts => opts.Items["Lang"] = lang);
                 foreach (var item in data)
                 {
                     var answers = _qandA_AnswersRepository.Where(a => a.QandAID == item.id).ToList();
-                    item.getAnswers = _mapper.Map<List<getAnswerQandADto>>(answers);
+                    var answersDto = _mapper.Map<List<getAnswerQandADto>>(answers, opts => opts.Items["Lang"] = lang);
 
+                    foreach (var ans in answersDto)
+                    {
+                        var doc = _doctorRepository.GetById(ans.DoctorID);
+                        // اختر الاسم حسب اللغة المطلوبة
+                        ans.DoctorName = lang == "en" 
+                            ? (doc?.FullName ?? string.Empty).Replace("*", " ")
+                            : (doc?.FullNameAr ?? string.Empty).Replace("*", " ");
+                    }
+
+                    item.getAnswers = answersDto;
                 }
 
                 response.Data = data;
-                // response.Data = _mapper.Map<List<GetQandADto>>(AllQandA);
 
             }
             catch (Exception ex)
@@ -1374,8 +1453,9 @@ namespace SalamTech.BLL
             return response;
         }
 
-        public async Task<IResponse<List<GetQandADto>>> GetAllQandAByDoctorId(int userId, int? DoctorID)
+        public async Task<IResponse<List<GetQandADto>>> GetAllQandAByDoctorId(int userId, int? DoctorID, string lang = "en")
         {
+
             int doctorId = 0;
             if (DoctorID.HasValue)
                 doctorId = DoctorID.Value;
@@ -1388,12 +1468,22 @@ namespace SalamTech.BLL
                 var AllQandA = from q in _QandARepository.GetAll()
                                join qa in _qandA_AnswersRepository.Where(a => a.DoctorID == doctorId)
                                on q.id equals qa.QandAID
+                               orderby q.QDate descending
                                select q;
-                var data = _mapper.Map<List<GetQandADto>>(AllQandA);
+                var data = _mapper.Map<List<GetQandADto>>(AllQandA, opts => opts.Items["Lang"] = lang);
                 foreach (var item in data)
                 {
-                    var answers = _qandA_AnswersRepository.Where(a => a.QandAID == item.id).ToList();
-                    item.getAnswers = _mapper.Map<List<getAnswerQandADto>>(answers);
+                    var answers = _qandA_AnswersRepository.Where(a => a.QandAID == item.id).OrderByDescending(a => a.AnswerDate).ToList();
+                    var ansDtos = _mapper.Map<List<getAnswerQandADto>>(answers, opts => opts.Items["Lang"] = lang);
+                    foreach (var ans in ansDtos)
+                    {
+                        var doc = _doctorRepository.GetById(ans.DoctorID);
+                        // اختر الاسم حسب اللغة المطلوبة
+                        ans.DoctorName = lang == "en" 
+                            ? (doc?.FullName ?? string.Empty).Replace("*", " ")
+                            : (doc?.FullNameAr ?? string.Empty).Replace("*", " ");
+                    }
+                    item.getAnswers = ansDtos;
 
                 }
                 response.Data = data;
@@ -1406,6 +1496,113 @@ namespace SalamTech.BLL
                 response.Message = ErrorMessage.InternalServerError;
             }
             return response;
+        }
+
+        public async Task<IResponse<List<GetQandADto>>> GetAllQandABySpecID(int userId, string lang)
+        {
+            var response = new Response<List<GetQandADto>>();
+            try
+            {
+                var doctor = await _doctorRepository.GetAsync(d => d.UserId == userId && d.StatusId == 1);
+                if (doctor == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Doctor not found";
+                    return response;
+                }
+
+                // Set IsActive to false for questions older than 48 hours
+                var cutoffDate = DateTime.Now.AddHours(-48);
+                var oldQuestions = _QandARepository.Where(q => q.SpecialistID == doctor.SpecialistId && q.QDate < cutoffDate && q.IsActive == true).ToList();
+                foreach (var oldQuestion in oldQuestions)
+                {
+                    oldQuestion.IsActive = false;
+                    _QandARepository.Update(oldQuestion);
+                }
+                if (oldQuestions.Any())
+                {
+                     _unitOfWork.Commit();
+                }
+
+                var AllQandA = _QandARepository.GetAll()
+      .Where(q =>
+          q.SpecialistID == doctor.SpecialistId &&
+          q.IsActive == true &&
+          !_qandA_AnswersRepository.GetAll().Any(a =>
+              a.QandAID == q.id &&
+              a.DoctorID == doctor.Id &&
+              (
+              a.Answer != null ||
+              a.IsCancelled == true
+              )
+          )
+      )
+      .OrderByDescending(q => q.QDate)
+      .ToList();
+
+
+
+                // Try manual mapping to avoid AutoMapper issues for now
+                var data = new List<GetQandADto>();
+                foreach (var qanda in AllQandA)
+                {
+                    // Get related entities manually
+                    var specialist = _specialistRepository.GetById(qanda.SpecialistID);
+                    var patient = _patientRepository.GetById(qanda.PatientID);
+                    
+                    var dto = new GetQandADto
+                    {
+                        id = qanda.id,
+                        Question = qanda.Question ?? string.Empty,
+                        Chronic_disease = qanda.Chronic_disease ?? string.Empty,
+                        PrevSurgery = qanda.PrevSurgery ?? string.Empty,
+                        IsForMe = qanda.IsForMe ?? false,
+                        GenderID = qanda.GenderID,
+                        Age = qanda.Age,
+                        QDate = qanda.QDate,
+                        SpecialistID = qanda.SpecialistID,
+                        PatientID = qanda.PatientID,
+                        SpecialityName = (lang == "en" ? (specialist?.Name ?? string.Empty) : (specialist?.NameAr ?? string.Empty)),
+                        SpecialityImage = ConvertImagePath(specialist?.Image ?? string.Empty),
+                        PatientFirstname = (lang == "en"
+                            ? (patient?.FullName?.Split(' ').FirstOrDefault() ?? patient?.FullNameAr?.Split(' ').FirstOrDefault() ?? string.Empty)
+                            : (patient?.FullNameAr?.Split(' ').FirstOrDefault() ?? patient?.FullName?.Split(' ').FirstOrDefault() ?? string.Empty)),
+                        PatientFulltname = (lang == "en"
+                            ? ((patient?.FullName ?? patient?.FullNameAr ?? string.Empty).Replace("*", " "))
+                            : ((patient?.FullNameAr ?? patient?.FullName ?? string.Empty).Replace("*", " "))),
+                        IsNoShow = qanda.IsNoShow ?? false,
+                        DoctorImage = string.Empty // Will be populated if needed
+                    };
+
+                    var answers = _qandA_AnswersRepository.Where(a => a.QandAID == qanda.id).ToList();
+                    var ansDtos = _mapper.Map<List<getAnswerQandADto>>(answers, opts => opts.Items["Lang"] = lang);
+                    foreach (var ans in ansDtos)
+                    {
+                        var doc = _doctorRepository.GetById(ans.DoctorID);
+                        ans.DoctorName = lang == "en"
+                            ? (doc?.FullName ?? string.Empty).Replace("*", "")
+                            : (doc?.FullNameAr ?? string.Empty).Replace("*", "");
+                    }
+                    dto.getAnswers = ansDtos;
+
+                    data.Add(dto);
+                }
+
+                response.Data = data;
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError + ": " + ex.Message;
+            }
+            return response;
+        }
+
+        private string ConvertImagePath(string imagePath)
+        {
+            return ImagePathHelper.ToBlobImageUrl(imagePath);
         }
 
         public async Task<IResponse<List<GetSalamtakGateDto>>> GetSalamtakGate()
@@ -1778,12 +1975,708 @@ namespace SalamTech.BLL
             }
             return response;
         }
+
+        public async Task<IResponse<bool>> UpdateQandAIsNoShow(int qAndAId)
+        {
+            var response = new Response<bool>();
+            try
+            {
+                var qAndA = await _QandARepository.GetByIdAsync(qAndAId);
+                if (qAndA == null)
+                {
+                    response.Success = false;
+                    response.Message = "Q&A not found";
+                    response.MessageCode = 404;
+                    return response;
+                }
+
+                if (qAndA.IsNoShow != true)
+                {
+                    qAndA.IsNoShow = true;
+                }
+                _QandARepository.Update(qAndA);
+                _unitOfWork.Commit();
+
+                response.Data = true;
+                response.Message = "Q&A IsNoShow status updated successfully";
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+
+            return response;
+        }
+
+        public async Task<IResponse<OperationStatues>> UpdateQandAIsNoShowByUser(int userId)
+        {
+            var response = new Response<OperationStatues>();
+            try
+            {
+                var pat = _patientRepository.Get(p => p.UserId == userId);
+                if (pat == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.DataNotFound;
+                    return response;
+                }
+
+                var items = _QandARepository
+                    .Where(q => q.PatientID == pat.Id && (q.IsNoShow != true))
+                    .ToList();
+
+                if (items.Any())
+                {
+                    items.ForEach(q => q.IsNoShow = true);
+                    _unitOfWork.Commit();
+                }
+
+                response.Data = new OperationStatues { Statues = true };
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
         public async Task<IResponse<List<GetHomeServiceDto>>> GetHomeService(string lang)
         {
             var response = new Response<List<GetHomeServiceDto>>();
             var days = await _HomeService.GetAllListAsync();
             response.Data = _mapper.Map<List<GetHomeServiceDto>>(days, opts => opts.Items["Lang"] = lang);
             return response;
+        }
+
+        public async Task<IResponse<ImportCountriesResultDto>> ImportCountriesFromExcelAsync(Stream excelStream)
+        {
+            var response = new Response<ImportCountriesResultDto>();
+            var result = new ImportCountriesResultDto();
+
+            try
+            {
+                using (var package = new OfficeOpenXml.ExcelPackage(excelStream))
+                {
+                    if (package.Workbook.Worksheets.Count == 0)
+                    {
+                        response.Success = false;
+                        response.Message = "Excel file does not contain any worksheets";
+                        return response;
+                    }
+
+                    var worksheet = package.Workbook.Worksheets[0];
+                    int rowCount = worksheet.Dimension?.Rows ?? 0;
+
+                    if (rowCount < 2)
+                    {
+                        response.Success = false;
+                        response.Message = "Excel file must contain at least one data row (header + data)";
+                        return response;
+                    }
+
+                    // Get existing country names for duplicate checking (case-insensitive)
+                    var existingCountriesAsync = await _countryRepository.GetAllListAsync();
+                    var existingCountryDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    await foreach (var country in existingCountriesAsync)
+                    {
+                        if (!string.IsNullOrWhiteSpace(country.Name))
+                        {
+                            existingCountryDict[country.Name.ToLower()] = country.Name;
+                        }
+                    }
+
+                    // Collect all countries to add (validate first, then add all)
+                    var countriesToAdd = new List<Country>();
+                    var processedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                    // Process each row starting from row 2 (row 1 is header)
+                    for (int row = 2; row <= rowCount; row++)
+                    {
+                        try
+                        {
+                            var nameCell = worksheet.Cells[row, 1];
+                            var nameArCell = worksheet.Cells[row, 2];
+
+                            string name = nameCell?.Value?.ToString()?.Trim();
+                            string nameAr = nameArCell?.Value?.ToString()?.Trim();
+
+                            // Validation
+                            if (string.IsNullOrWhiteSpace(name))
+                            {
+                                result.FailedCount++;
+                                result.ErrorMessages.Add($"Row {row}: Name is required");
+                                continue;
+                            }
+
+                            if (string.IsNullOrWhiteSpace(nameAr))
+                            {
+                                result.FailedCount++;
+                                result.ErrorMessages.Add($"Row {row}: Name (Arabic) is required");
+                                continue;
+                            }
+
+                            // Check if country already exists in database
+                            if (existingCountryDict.ContainsKey(name.ToLower()))
+                            {
+                                result.DuplicateCount++;
+                                result.DuplicateNames.Add(name);
+                                continue;
+                            }
+
+                            // Check if we've already processed this name in the current import
+                            if (processedNames.Contains(name.ToLower()))
+                            {
+                                result.DuplicateCount++;
+                                result.DuplicateNames.Add(name);
+                                continue;
+                            }
+
+                            // Create new country
+                            var newCountry = new Country
+                            {
+                                Name = nameAr,
+                                NameAr = name,
+                                Inactive = false,
+                                Isdefault = false
+                            };
+
+                            countriesToAdd.Add(newCountry);
+                            processedNames.Add(name.ToLower());
+                            result.SuccessCount++;
+                        }
+                        catch (Exception ex)
+                        {
+                            result.FailedCount++;
+                            result.ErrorMessages.Add($"Row {row}: {ex.Message}");
+                        }
+                    }
+
+                    // Add all validated countries to the repository
+                    foreach (var country in countriesToAdd)
+                    {
+                        _countryRepository.Add(country);
+                    }
+
+                    // Save all changes to database
+                    if (countriesToAdd.Count > 0)
+                    {
+                        _unitOfWork.Commit();
+                    }
+
+                    response.Success = true;
+                    response.Data = result;
+                    response.Message = $"Import completed. Success: {result.SuccessCount}, Duplicates: {result.DuplicateCount}, Failed: {result.FailedCount}";
+                }
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.Message = $"Error processing Excel file: {ex.Message}";
+            }
+
+            return response;
+        }
+
+        public async Task<IResponse<OperationStatues>> ImportHealthEntityDoctorData(
+            string nationalId,
+            string healthEntityNameAr,
+            string cityName,
+            string areaName,
+            string address,
+            string blockNo,
+            string floorNo,
+            string apartmentNo,
+            string street,
+            List<string> mobilePhones,
+            string days,
+            string startTimes,
+            string endTimes,
+            string bookingFees
+        )
+        {
+            var response = new Response<OperationStatues>();
+
+            try
+            {
+                // Find doctor by NationalId
+                var doctor = await _doctorRepository.Where(d => d.NationalId == nationalId).FirstOrDefaultAsync();
+                if (doctor == null)
+                {
+                    response.Success = false;
+                    response.Message = $"Doctor with NationalId '{nationalId}' not found";
+                    return response;
+                }
+
+             
+
+                // Resolve City and Area first to use in matching
+                int? cityId = null;
+                int? areaId = null;
+
+                if (!string.IsNullOrWhiteSpace(cityName))
+                {
+                    var city = await _cityRepository.Where(c => c.NameAr == cityName).FirstOrDefaultAsync();
+                    if (city != null)
+                    {
+                        cityId = city.Id;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(areaName))
+                {
+                    var area = await _areaRepository.Where(a => a.NameAr == areaName).FirstOrDefaultAsync();
+                    if (area != null)
+                    {
+                        areaId = area.Id;
+                    }
+                }
+                var healthEntityDoctors = await _healthEntityDoctor
+                    .GetAllAsNoTracking()
+                    .Include(hd => hd.HealthEntity)
+                    .Where(e => e.DoctorId == doctor.Id)
+                    .ToListAsync();
+
+                var healthEntityDoctor = healthEntityDoctors
+                    .FirstOrDefault(hd => hd.HealthEntity?.AreaId == areaId);  // Added null-conditional operator
+
+                if (healthEntityDoctor?.HealthEntity == null)
+                {
+                    response.Success = false;
+                    response.Message = $"No health entity found for doctor ID {doctor.Id} in area ID {areaId}";
+                    return response;
+                }
+
+                // Now it's safe to access healthEntityDoctor.HealthEntity
+                var healthEntity = healthEntityDoctor.HealthEntity;
+
+                // No need to query again, you already have the health entity
+                // The following line is not needed and causes a duplicate variable error
+                // var healthEntity = await _healthEntityRepository.Where(...).FirstOrDefaultAsync();
+
+                if (healthEntity == null)
+                {
+                    response.Success = false;
+                    response.Message = $"HealthEntity with NameAr '{healthEntityNameAr}' not found";
+                    return response;
+                }
+                // Check if doctor and health entity have relation including City and Area match
+                //var healthEntityDoctor = await _healthEntityDoctorRepository
+                //    .Where(hed => hed.DoctorId == doctor.Id  &&
+                //                  (cityId == null || hed.HealthEntity.CityId == cityId) &&
+                //                  (areaId == null || hed.HealthEntity.AreaId == areaId))
+                //    .FirstOrDefaultAsync();
+
+                if (healthEntityDoctor == null)
+                {
+                    response.Success = false;
+                    response.Message = $"No relationship found between Doctor (NationalId: {nationalId}) and HealthEntity (Name: {healthEntityNameAr}) with matching City/Area";
+                    return response;
+                }
+
+                // Update HealthEntity with City and Area
+                if (cityId.HasValue)
+                {
+                    healthEntity.CityId = cityId.Value;
+                }
+
+                if (areaId.HasValue)
+                {
+                    healthEntity.AreaId = areaId.Value;
+                }
+
+                // Update address fields
+             
+                    healthEntity.Address = address;
+                    healthEntity.BlockNo = blockNo;
+                if (!string.IsNullOrWhiteSpace(floorNo) && int.TryParse(floorNo, out int floorNumber))
+                    healthEntity.FloorNo = floorNumber;
+                    healthEntity.ApartmentNo = apartmentNo;
+                    healthEntity.Street = street;
+
+                _healthEntityRepository.Update(healthEntity);
+
+                // Update HealthEntityPhones
+                if (mobilePhones != null && mobilePhones.Count > 0)
+                {
+                    // Delete existing phones for this health entity
+                    var existingPhones = _healthEntityPhoneRepository.Where(p => p.HealthEntityId == healthEntity.Id).ToList();
+                    foreach (var phone in existingPhones)
+                    {
+                        _healthEntityPhoneRepository.Delete(phone);
+                    }
+
+                    // Add new phones
+                    foreach (var phone in mobilePhones)
+                    {
+                        _healthEntityPhoneRepository.Add(new HealthEntityPhone
+                        {
+                            HealthEntityId = healthEntity.Id,
+                            Phone = phone
+                        });
+                    }
+                }
+
+                // Process working schedule if days provided
+                if (!string.IsNullOrWhiteSpace(days) && !string.IsNullOrWhiteSpace(startTimes) && 
+                    !string.IsNullOrWhiteSpace(endTimes) && !string.IsNullOrWhiteSpace(bookingFees))
+                {
+                    // Delete old DoctorWorkingDays and DoctorWorkingDayTimes for this HealthEntityDoctor
+                    var existingWorkingDays = await _healthEntityDoctorRepository.GetAll()
+                        .Where(hed => hed.Id == healthEntityDoctor.Id)
+                        .SelectMany(hed => hed.DoctorWorkingDays)
+                        .ToListAsync();
+
+                    foreach (var workingDay in existingWorkingDays)
+                    {
+                        // Delete all working day times first
+                        var workingDayTimes = workingDay.DoctorWorkingDayTimes?.ToList() ?? new List<DoctorWorkingDayTime>();
+                        foreach (var time in workingDayTimes)
+                        {
+                            _doctorWorkingDayTimeRepository.Delete(time);
+                        }
+                    }
+                    _unitOfWork.Commit();
+
+                    // Split the data
+                    var dayList = days.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(d => d.Trim()).ToList();
+                    var startTimeList = startTimes.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(t => t.Trim()).ToList();
+                    var endTimeList = endTimes.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(t => t.Trim()).ToList();
+                    var feeList = bookingFees.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(f => f.Trim()).ToList();
+
+                    // Ensure all lists have same count
+                    if (dayList.Count != startTimeList.Count || dayList.Count != endTimeList.Count || dayList.Count != feeList.Count)
+                    {
+                        response.Success = false;
+                        response.Message = "Mismatch in count of Days, StartTimes, EndTimes, and Fees";
+                        return response;
+                    }
+
+                    // Get or create DoctorMedicalExaminationType with MedicalExaminationTypeId = 1
+                    var doctorMedicalExaminationType = await _doctorRepository.GetAll()
+                        .Where(d => d.Id == doctor.Id)
+                        .SelectMany(d => d.DoctorMedicalExaminationTypes)
+                        .Where(dmet => dmet.MedicalExaminationTypeId == 1)
+                        .FirstOrDefaultAsync();
+
+                    if (doctorMedicalExaminationType == null)
+                    {
+                        doctorMedicalExaminationType = new DoctorMedicalExaminationType
+                        {
+                            DoctorId = doctor.Id,
+                            MedicalExaminationTypeId = 1
+                        };
+                        _doctorRepository.GetAll()
+                            .Where(d => d.Id == doctor.Id)
+                            .FirstOrDefault()
+                            ?.DoctorMedicalExaminationTypes.Add(doctorMedicalExaminationType);
+                    }
+
+                    _unitOfWork.Commit();
+
+                    // Get the DoctorMedicalExaminationType Id after commit
+                    doctorMedicalExaminationType = await _doctorRepository.GetAll()
+                        .Where(d => d.Id == doctor.Id)
+                        .SelectMany(d => d.DoctorMedicalExaminationTypes)
+                        .Where(dmet => dmet.MedicalExaminationTypeId == 1)
+                        .FirstOrDefaultAsync();
+
+                    // Process each day schedule
+                    for (int i = 0; i < dayList.Count; i++)
+                    {
+                        // Find day by NameAr
+                        var dayEntity = await _dayRepository.Where(d => d.NameAr == dayList[i]).FirstOrDefaultAsync();
+                        if (dayEntity == null)
+                        {
+                            continue; // Skip if day not found
+                        }
+
+                        // Parse times
+                        if (!TryParseTime(startTimeList[i], out TimeSpan startTime) || 
+                            !TryParseTime(endTimeList[i], out TimeSpan endTime))
+                        {
+                            continue; // Skip if time parsing fails
+                        }
+
+                        // Parse fee
+                        if (!decimal.TryParse(feeList[i], NumberStyles.Any, CultureInfo.InvariantCulture, out decimal fee))
+                        {
+                            continue; // Skip if fee parsing fails
+                        }
+
+                        // Create new DoctorWorkingDay
+                        var doctorWorkingDay = new DoctorWorkingDay
+                        {
+                            HealthEntityDoctorId = healthEntityDoctor.Id,
+                            DayId = dayEntity.Id,
+                            DoctorMedicalExaminationTypeId = doctorMedicalExaminationType.Id,
+                            Inactive = false
+                        };
+                        healthEntityDoctor.DoctorWorkingDays.Add(doctorWorkingDay);
+                        _unitOfWork.Commit();
+
+                        // Reload to get the Id
+                        doctorWorkingDay = await _healthEntityDoctorRepository.GetAll()
+                            .Where(hed => hed.Id == healthEntityDoctor.Id)
+                            .SelectMany(hed => hed.DoctorWorkingDays)
+                            .Where(dwd => dwd.DayId == dayEntity.Id && 
+                                         dwd.DoctorMedicalExaminationTypeId == doctorMedicalExaminationType.Id)
+                            .FirstOrDefaultAsync();
+
+                        // Create DoctorWorkingDayTime
+                        var doctorWorkingDayTime = new DoctorWorkingDayTime
+                        {
+                            DoctorWorkingDayId = doctorWorkingDay.Id,
+                            TimeFrom = startTime,
+                            TimeTo = endTime,
+                            Fees = fee,
+                            Inactive = false
+                        };
+
+                        doctorWorkingDay.DoctorWorkingDayTimes.Add(doctorWorkingDayTime);
+                    }
+                }
+
+                _unitOfWork.Commit();
+
+                response.Success = true;
+                response.Data = new OperationStatues { Statues = true };
+                response.Message = "Data imported successfully";
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.Message = $"Error importing data: {ex.Message}";
+                response.Data = new OperationStatues { Statues = false };
+            }
+
+            return response;
+        }
+
+        public async Task<IResponse<OperationStatues>> UpdateDoctorByNationalId(UpdateDoctorByNationalIdDto input)
+        {
+            var response = new Response<OperationStatues>
+            {
+                Data = new OperationStatues { Statues = false }
+            };
+            var skippedSubSpecialists = new List<string>();
+
+            try
+            {
+                if (input == null || string.IsNullOrWhiteSpace(input.NationalId))
+                {
+                    response.Success = false;
+                    response.MessageCode = 400;
+                    response.Message = "NationalId is required";
+                    return response;
+                }
+
+                var normalizedNationalId = input.NationalId.Trim();
+                var doctor = await _doctorRepository
+                    .GetAll()
+                    .Include(d => d.User)
+                    .FirstOrDefaultAsync(d => d.NationalId == normalizedNationalId);
+
+                if (doctor == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = $"Doctor with NationalId '{normalizedNationalId}' not found";
+                    return response;
+                }
+
+                if (!string.IsNullOrWhiteSpace(input.Specialist))
+                {
+                    var specialistName = input.Specialist.Trim();
+                    var specialist = await _specialistRepository
+                        .GetAll()
+                        .FirstOrDefaultAsync(s => s.Name == specialistName || s.NameAr == specialistName);
+
+                    if (specialist == null)
+                    {
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = $"Specialist '{specialistName}' not found";
+                        return response;
+                    }
+
+                    doctor.SpecialistId = specialist.Id;
+                }
+
+                if (!string.IsNullOrWhiteSpace(input.SeniorityLevel))
+                {
+                    var seniorityName = input.SeniorityLevel.Trim();
+                    var seniorityLevel = await _seniorityLevelRepository
+                        .GetAll()
+                        .FirstOrDefaultAsync(s => s.Name == seniorityName || s.NameAr == seniorityName);
+
+                    if (seniorityLevel == null)
+                    {
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = $"SeniorityLevel '{seniorityName}' not found";
+                        return response;
+                    }
+
+                    doctor.SeniorityLevelId = seniorityLevel.Id;
+                }
+
+                if (input.SubSpecialists != null)
+                {
+                    var requestedSubSpecialists = input.SubSpecialists
+                        .Where(s => !string.IsNullOrWhiteSpace(s))
+                        .Select(s => s.Trim())
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+
+                    var newSubSpecialistIds = new List<int>();
+                    foreach (var subSpecialistValue in requestedSubSpecialists)
+                    {
+                        Specialist subSpecialist = null;
+                        if (int.TryParse(subSpecialistValue, out var parsedSubSpecialistId))
+                        {
+                            subSpecialist = await _specialistRepository
+                                .GetAll()
+                                .FirstOrDefaultAsync(s => s.Id == parsedSubSpecialistId);
+                        }
+                        else
+                        {
+                            subSpecialist = await _specialistRepository
+                                .GetAll()
+                                .FirstOrDefaultAsync(s => s.Name == subSpecialistValue || s.NameAr == subSpecialistValue);
+                        }
+
+                        if (subSpecialist == null)
+                        {
+                            // Do not block doctor update when a sub-specialist cannot be resolved.
+                            skippedSubSpecialists.Add(subSpecialistValue);
+                            continue;
+                        }
+
+                        newSubSpecialistIds.Add(subSpecialist.Id);
+                    }
+
+                    // Replace existing relations only when there are resolved sub-specialists,
+                    // or when caller intentionally sends an empty list to clear them.
+                    if (newSubSpecialistIds.Any() || requestedSubSpecialists.Count == 0)
+                    {
+                        var existingSubSpecialists = await _doctorSubSpecialistRepository
+                            .GetAll()
+                            .Where(ds => ds.DoctorId == doctor.Id)
+                            .ToListAsync();
+
+                        foreach (var existingSubSpecialist in existingSubSpecialists)
+                        {
+                            _doctorSubSpecialistRepository.Delete(existingSubSpecialist);
+                        }
+
+                        foreach (var newSubSpecialistId in newSubSpecialistIds)
+                        {
+                            await _doctorSubSpecialistRepository.AddAsync(new DoctorSubSpecialist
+                            {
+                                DoctorId = doctor.Id,
+                                SubSpecialistId = newSubSpecialistId
+                            });
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(input.FullNameAr))
+                    doctor.FullName = input.FullNameAr.Trim();
+
+                if (!string.IsNullOrWhiteSpace(input.NickNameAr))
+                    doctor.NickName = input.NickNameAr.Trim();
+
+                if (!string.IsNullOrWhiteSpace(input.Website))
+                    doctor.Website = input.Website.Trim();
+
+                if (!string.IsNullOrWhiteSpace(input.FacebookAccount))
+                    doctor.FacebookAccount = input.FacebookAccount.Trim();
+
+                    doctor.DoctorInfo = input.DoctorInfoAr.Trim();
+
+                if (input.Birthday.HasValue)
+                {
+                    doctor.Birthday = input.Birthday.Value;
+                }
+                else if (!string.IsNullOrWhiteSpace(input.BirthdayStr))
+                {
+                    if (!DateTime.TryParse(input.BirthdayStr.Trim(), out var parsedBirthday))
+                    {
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = "Invalid BirthdayStr format";
+                        return response;
+                    }
+
+                    doctor.Birthday = parsedBirthday;
+                }
+
+                if (!string.IsNullOrWhiteSpace(input.Email) && doctor.User != null)
+                    doctor.User.Email = input.Email.Trim();
+
+                doctor.UpdatedDate = DateTime.Now;
+
+                _doctorRepository.Update(doctor);
+                _unitOfWork.Commit();
+
+                response.Success = true;
+                response.MessageCode = 200;
+                response.Message = skippedSubSpecialists.Any()
+                    ? $"Doctor updated successfully. Skipped unknown SubSpecialists: {string.Join(", ", skippedSubSpecialists)}"
+                    : "Doctor updated successfully";
+                response.Data = new OperationStatues { Statues = true };
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = $"Error updating doctor: {ex.Message}";
+                response.Data = new OperationStatues { Statues = false };
+            }
+
+            return response;
+        }
+
+       
+
+        private bool TryParseTime(string timeString, out TimeSpan time)
+        {
+            time = TimeSpan.Zero;
+
+            try
+            {
+                // Try parsing with AM/PM format
+                if (DateTime.TryParse(timeString, out DateTime dateTime))
+                {
+                    time = dateTime.TimeOfDay;
+                    return true;
+                }
+
+                // Try parsing as TimeSpan directly (HH:mm format)
+                if (TimeSpan.TryParse(timeString, out time))
+                {
+                    return true;
+                }
+
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         #endregion

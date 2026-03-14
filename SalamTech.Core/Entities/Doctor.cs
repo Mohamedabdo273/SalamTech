@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
 
 #nullable disable
 
@@ -57,6 +58,35 @@ namespace SalamTech.Core.Entities
         public virtual Specialist Specialist { get; set; }
         public virtual Status Status { get; set; }
         public virtual User User { get; set; }
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string FirstNameArNormalized { get; private set; }
+
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string FirstNameEnNormalized { get; private set; }
+
+
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string NickFirstNameArNormalized { get; private set; }
+
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string NickFirstNameEnNormalized { get; private set; }
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string FullNameArNormalizedAll { get; private set; }
+
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string NickNameArNormalizedAll { get; private set; }
+
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string FullNameEnNormalizedAll { get; private set; }
+
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string NickNameEnNormalizedAll { get; private set; }
+
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string NormalizedNameAr { get; private set; }
+
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public string NormalizedNameEn { get; private set; }
         public virtual ICollection<Contract> Contracts { get; set; }
         public virtual ICollection<DoctorCertificate> DoctorCertificates { get; set; }
         public virtual ICollection<DoctorDocument> DoctorDocuments { get; set; }

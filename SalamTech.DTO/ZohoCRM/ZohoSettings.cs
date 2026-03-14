@@ -10,5 +10,9 @@ namespace SalamTech.DTO.ZohoCRM
         public string AuthUrl { get; set; } = "https://accounts.zoho.com/oauth/v2/token";
         public string RedirectUri { get; set; }
         public string Scope { get; set; } = "ZohoCRM.modules.ALL,ZohoCRM.settings.ALL,ZohoCRM.users.READ";
+        /// <summary>
+        /// API name of the Clinic Schedule module (default: DoctorClinicSchedule1)
+        /// </summary>
+        public string ClinicScheduleModuleName { get; set; } = "Clinic";
     }
 }

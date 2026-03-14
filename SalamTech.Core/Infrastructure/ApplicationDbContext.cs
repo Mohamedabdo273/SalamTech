@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using SalamTech.Core.Entities;
+using SalamTech.Core.Infrastructure.Configurations;
 using System;
 using System.Collections.Generic;
 using System.Data.Entity;
@@ -55,6 +56,7 @@ namespace SalamTech.Core.Infrastructure
             #endregion
 
             // IntegrationState unique key
+            modelBuilder.ApplyConfiguration(new PatientRelationshipTypeConfiguration());
             modelBuilder.Entity<IntegrationState>()
                         .HasIndex(x => x.Key)
                         .IsUnique();
@@ -189,7 +191,8 @@ namespace SalamTech.Core.Infrastructure
 
             modelBuilder.Entity<V_Packages>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive).HasNoKey();
             modelBuilder.Entity<Blog_Links>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
-            modelBuilder.Entity<Offer_Categories>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<Offer_Categories>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive).HasKey(x => x.id);
+            modelBuilder.Entity<Offer_Categories>().Property(x => x.id).ValueGeneratedOnAdd().UseIdentityColumn();
             modelBuilder.Entity<CRM_Activities>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<CRM_Tickets>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<CRM_Ticket_Reply>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);

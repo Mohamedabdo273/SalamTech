@@ -22,6 +22,47 @@ namespace SalamTech.DTO.Offers
 
 
     }
+    public class CreateActiveOffers_TotalsDto
+    {
+        [Required]
+        public string NameEn { get; set; }
+
+        [Required]
+        public string NameAr { get; set; }
+
+        public string Image { get; set; }
+
+        [Required]
+        public int SpecID { get; set; }
+
+        public int OfferCount { get; set; } = 0;
+    }
+
+    public class UpdateActiveOffers_TotalsDto
+    {
+        [Required]
+        public int Id { get; set; }
+
+        public string NameEn { get; set; }
+
+        public string NameAr { get; set; }
+
+        public string Image { get; set; }
+
+        public int? SpecID { get; set; }
+
+        public int? OfferCount { get; set; }
+    }
+
+    public class GetActiveOffers_TotalsDto
+    {
+        public int Id { get; set; }
+        public string NameEn { get; set; }
+        public string NameAr { get; set; }
+        public string Image { get; set; }
+        public int SpecID { get; set; }
+        public int OfferCount { get; set; }
+    }
     public class Offer_CategoriesSubDTO
     {
         public int id { get; set; }

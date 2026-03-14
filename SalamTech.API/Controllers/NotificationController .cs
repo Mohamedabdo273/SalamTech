@@ -42,14 +42,14 @@ namespace SalamTech.API.Controllers
             _patientBll = patientBll;
         }
 
-        //[Route("send")]
-        //[HttpPost]
-        //[AllowAnonymous]
-        //public async Task<IActionResult> SendNotification(NotificationModel notificationModel)
-        //{
-        //    var result = await _notificationService.SendNotification(notificationModel);
-        //    return Ok(result);
-        //}
+        [Route("send")]
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<IActionResult> SendNotification(NotificationModel notificationModel)
+        {
+            var result = await _notificationService.SendNotification(notificationModel);
+            return Ok(result);
+        }
 
         [Route("[action]")]
         [HttpGet]
@@ -82,11 +82,6 @@ namespace SalamTech.API.Controllers
                       MessageCode = StatusCodes.Status204NoContent,
                   });
             }
-
-
-
-
-
         }
         [Route("[action]")]
         [HttpGet]

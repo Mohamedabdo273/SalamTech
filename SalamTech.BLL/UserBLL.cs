@@ -13,13 +13,18 @@ using Helper.Secuirty;
 using SalamTech.BLL.Validation;
 using System.Linq;
 using SalamTech.BLL.BaseReponse;
-using Localization;
 using SalamTech.BLL.Enums;
+using System.Net.Http;
+using Newtonsoft.Json;
 
 namespace SalamTech.BLL
 {
     public class UserBLL : BaseBLL, IUserBLL
     {
+        // OTP Rate Limiting: Track last OTP send time per phone number
+        private static Dictionary<string, DateTime> _otpSendTracker = new Dictionary<string, DateTime>();
+        private static readonly object _lockObject = new object();
+        private const int OTP_COOLDOWN_MINUTES = 30; // Allow resend after 30 minutes
 
 
         private IRepository<Patient> _patRepository;
@@ -319,7 +324,7 @@ namespace SalamTech.BLL
                         response.Data = _mapper.Map<GetUserDto>(createUser.Entity);
 
                     }
-                    catch (Exception ex)
+                    catch (Exception)
                     {
 
                         response.Message = ErrorMessage.InternalServerError;
@@ -387,7 +392,7 @@ namespace SalamTech.BLL
                     response.Data = _mapper.Map<GetUserDto>(createUser.Entity);
 
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
 
                     response.Message = ErrorMessage.InternalServerError;
@@ -756,7 +761,7 @@ namespace SalamTech.BLL
                 bll.CreateLog(outputEntity, null, EnumChange.User, userId, userId, "", "", 0);
 
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 _unitOfWork.Dispose();
                 response.Success = false;
@@ -776,7 +781,7 @@ namespace SalamTech.BLL
                 _unitOfWork.Commit();
 
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 _unitOfWork.Dispose();
                 response.Success = false;
@@ -804,7 +809,7 @@ namespace SalamTech.BLL
                 response.MessageCode = 200;
 
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 _unitOfWork.Dispose();
                 response.Success = false;
@@ -846,7 +851,7 @@ namespace SalamTech.BLL
                 response.Success = true;
                 response.MessageCode = 200;
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 _unitOfWork.Dispose();
                 response.Success = false;
@@ -1000,6 +1005,286 @@ namespace SalamTech.BLL
             var services = await _userTypesRepository.GetAll().Where(a=>a.active==true).ToListAsync();
 
             response.Data = _mapper.Map<List<GetAllUserTypesDto>>(services, opts => opts.Items["Lang"] = lang);
+            return response;
+        }
+
+        public async Task<IResponse<User>> GetUser(int UserId)
+        {
+            var response = new Response<User>();
+            try
+            {
+                var user = await _userRepository.GetAllAsNoTracking().Where(x => x.Id == UserId).FirstOrDefaultAsync();
+                if (user != null)
+                {
+                    response.Data = user;
+                    response.Success = true;
+                    response.MessageCode = 200;
+                }
+                else
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.UserIdInvalid;
+                }
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
+        /// <summary>
+        /// Format phone number to +20 format (e.g., 01212353202 -> +201212353202)
+        /// </summary>
+        private string FormatPhoneNumber(string phone)
+        {
+            if (string.IsNullOrWhiteSpace(phone))
+                return phone;
+
+            // Remove any spaces or dashes
+            phone = phone.Trim().Replace(" ", "").Replace("-", "");
+
+            // Remove leading + if exists
+            if (phone.StartsWith("+"))
+                phone = phone.Substring(1);
+
+            // If starts with 20 (after removing +), return with +20
+            if (phone.StartsWith("20"))
+            {
+                return "+20" + phone.Substring(2);
+            }
+
+            // If starts with 0, replace with +20
+            if (phone.StartsWith("0"))
+            {
+                return "+20" + phone.Substring(1);
+            }
+
+            // Otherwise, add +20
+            return "+20" + phone;
+        }
+
+        /// <summary>
+        /// Check if OTP can be sent to this phone number (rate limiting)
+        /// </summary>
+        private string CheckOTPRateLimit(string phone)
+        {
+            lock (_lockObject)
+            {
+                if (_otpSendTracker.ContainsKey(phone))
+                {
+                    var lastSendTime = _otpSendTracker[phone];
+                    var timeSinceLastSend = DateTime.Now - lastSendTime;
+
+                    if (timeSinceLastSend.TotalMinutes < OTP_COOLDOWN_MINUTES)
+                    {
+                        return "OTP already sent to this number. Please wait 30 minutes before requesting again.";
+                    }
+                }
+
+                // Update the last send time
+                _otpSendTracker[phone] = DateTime.Now;
+                return null; // No error, can send OTP
+            }
+        }
+
+        /// <summary>
+        /// Send OTP via WhatsApp using Plink1 API
+        /// </summary>
+        public async Task<IResponse<VerificationCodeDto>> SendOTPByWhatsApp(string phone)
+        {
+            var response = new Response<VerificationCodeDto>();
+            
+            // Check rate limiting first
+            //var rateLimitError = CheckOTPRateLimit(phone);
+            //if (!string.IsNullOrEmpty(rateLimitError))
+            //{
+            //    response.Success = false;
+            //    response.MessageCode = 429; // Too Many Requests
+            //    response.Message = rateLimitError;
+            //    return response;
+            //}
+
+            HttpClient client = null;
+            try
+            {
+                string formattedPhone = FormatPhoneNumber(phone);
+
+                // Create HttpClientHandler to bypass SSL certificate validation
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true;
+
+                client = new HttpClient(handler);
+                client.Timeout = TimeSpan.FromSeconds(30);
+
+                // Add headers
+                client.DefaultRequestHeaders.Add("Accept", "application/json");
+
+                var requestBody = new { phone = formattedPhone };
+                var json = JsonConvert.SerializeObject(requestBody);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Sending to: https://whatsappotp-b6hshmhwephhbzf8.eastus-01.azurewebsites.net/sendotp");
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Formatted Phone: {formattedPhone}");
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Request Body: {json}");
+
+                var result = await client.PostAsync("https://whatsappotp-b6hshmhwephhbzf8.eastus-01.azurewebsites.net/sendotp", content);
+
+                var responseContent = await result.Content.ReadAsStringAsync();
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Response Status: {result.StatusCode}");
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Response Body: {responseContent}");
+
+                if (result.IsSuccessStatusCode)
+                {
+                    try
+                    {
+                        // Parse the API response to extract the OTP code
+                        var apiResponse = JsonConvert.DeserializeObject<dynamic>(responseContent);
+                        string otpCodeStr = apiResponse?.code?.ToString();
+
+                        if (!string.IsNullOrEmpty(otpCodeStr) && int.TryParse(otpCodeStr, out int otpCode))
+                        {
+                            response.Data = new VerificationCodeDto();
+                            response.Data.Code = otpCode;
+                            response.Data.ReSendCounter = 900;
+                            response.Success = true;
+                            response.MessageCode = 200;
+                            System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] OTP Code extracted: {otpCode}");
+                        }
+                        else
+                        {
+                            response.Success = false;
+                            response.MessageCode = 400;
+                            response.Message = "OTP code not found in API response or invalid format";
+                        }
+                    }
+                    catch (JsonException jex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] JSON Parse Error: {jex.Message}");
+                        response.Success = false;
+                        response.MessageCode = 500;
+                        response.Message = $"Failed to parse OTP response: {jex.Message}";
+                    }
+                }
+                else
+                {
+                    response.Success = false;
+                    response.MessageCode = (int)result.StatusCode;
+                    response.Message = $"Failed to send OTP: {result.StatusCode}";
+                }
+            }
+            catch (HttpRequestException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] HttpRequestException: {ex.Message}");
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = $"Network error: {ex.InnerException?.Message ?? ex.Message}";
+            }
+            catch (TaskCanceledException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] TaskCanceledException: {ex.Message}");
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = "Request timeout while sending OTP";
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Exception: {ex.Message}");
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = $"Error: {ex.Message}";
+            }
+            finally
+            {
+                client?.Dispose();
+            }
+            return response;
+        }
+
+        /// <summary>
+        /// Verify OTP via Plink1 API and set IsVerified = true if successful
+        /// </summary>
+        public async Task<IResponse<bool>> VerifyOTP(string phone, string otp)
+        {
+            var response = new Response<bool>();
+            HttpClient client = null;
+            try
+            {
+                string formattedPhone = FormatPhoneNumber(phone);
+
+                // Create HttpClientHandler to bypass SSL certificate validation
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true;
+
+                client = new HttpClient(handler);
+                client.Timeout = TimeSpan.FromSeconds(30);
+
+                // Add headers
+                client.DefaultRequestHeaders.Add("Accept", "application/json");
+
+                var requestBody = new { phone = formattedPhone, otp = otp };
+                var json = JsonConvert.SerializeObject(requestBody);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Sending to: https://whatsappotp-b6hshmhwephhbzf8.eastus-01.azurewebsites.net/verifyotp");
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Formatted Phone: {formattedPhone}");
+
+                var result = await client.PostAsync("https://whatsappotp-b6hshmhwephhbzf8.eastus-01.azurewebsites.net/verifyotp", content);
+
+                var responseContent = await result.Content.ReadAsStringAsync();
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Response Status: {result.StatusCode}");
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Response Body: {responseContent}");
+
+                if (result.IsSuccessStatusCode)
+                {
+                    // Find user by phone and set IsVerified = true
+                    var user = await _userRepository.GetAsync(u => u.Phone == phone && u.Inactive == false);
+                    if (user != null)
+                    {
+                        user.IsVerified = true;
+                        _unitOfWork.Commit();
+                        System.Diagnostics.Debug.WriteLine($"[VerifyOTP] User {phone} verified successfully");
+                    }
+
+                    response.Data = true;
+                    response.Success = true;
+                    response.MessageCode = 200;
+                }
+                else
+                {
+                    response.Success = false;
+                    response.MessageCode = (int)result.StatusCode;
+                    response.Message = "Invalid OTP";
+                }
+            }
+            catch (HttpRequestException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] HttpRequestException: {ex.Message}");
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = $"Network error: {ex.InnerException?.Message ?? ex.Message}";
+            }
+            catch (TaskCanceledException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] TaskCanceledException: {ex.Message}");
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = "Request timeout while verifying OTP";
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Exception: {ex.Message}");
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = $"Error: {ex.Message}";
+            }
+            finally
+            {
+                client?.Dispose();
+            }
             return response;
         }
     }

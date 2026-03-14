@@ -30,5 +30,6 @@ namespace SalamTech.DTO
     public class OperationStatues
     {
         public bool Statues { get; set; }
+        public DateTime? AnswerDate { get; set; }
     }
 }

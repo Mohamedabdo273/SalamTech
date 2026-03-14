@@ -1,11 +1,16 @@
 using AutoMapper;
 using Helper;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 using Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using SalamTech.BLL;
 using SalamTech.BLL.Enums;
+using SalamTech.BLL.Interfaces;
+using SalamTech.Core.Entities;
 using SalamTech.DTO;
 using SalamTech.DTO.Day;
 using SalamTech.DTO.DoctorRate;
@@ -19,7 +24,6 @@ using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO;
 using System.Linq;
-using System.Net.Http.Headers;
 using System.Threading.Tasks;
 using static System.Net.WebRequestMethods;
 
@@ -34,15 +38,21 @@ namespace SalamTech.API.Controllers
     {
         public readonly IDoctorBLL _doctorBLL;
         public readonly ILookUpBLL _lookUpBLL;
+        public readonly IDoctorWebhookService _doctorWebhookService;
+        private readonly IConfiguration _configuration;
         /// <summary>
         /// 
         /// </summary>
         /// <param name="doctorBLL"></param>
-        public DoctorController(IDoctorBLL doctorBLL, ILookUpBLL lookUpBLL)
+        /// <param name="lookUpBLL"></param>
+        /// <param name="doctorWebhookService"></param>
+        public DoctorController(IDoctorBLL doctorBLL, ILookUpBLL lookUpBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration)
         {
 
             _doctorBLL = doctorBLL;
             _lookUpBLL = lookUpBLL;
+            _doctorWebhookService = doctorWebhookService;
+            _configuration = configuration;
 
         }
         #region Admin panel APIs
@@ -290,23 +300,26 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(profileImage.OpenReadStream()), 700, 700);
 
-                    //  var folderName = Path.Combine("Images", "Doctor\\Profile");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Profile");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(profileImage.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Profile/", fileName);
-
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Profile");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
-                    var response = await _doctorBLL.CreateProfile(createProfileDto, int.Parse(userId), dbPath,false);
+                    var response = await _doctorBLL.CreateProfile(createProfileDto, int.Parse(userId), imageUrl,false);
                     if (response.Success)
                     {
+                        // Trigger webhook to sync doctor to Zoho
+                        if (response.Data?.Id > 0)
+                        {
+                            _ = _doctorWebhookService.OnDoctorCreatedAsync(response.Data.Id);
+                        }
                         return Ok(response);
                     }
                     else
@@ -366,18 +379,16 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(profileImage.OpenReadStream()), 700, 700);
 
-
-                    // var folderName = Path.Combine("Images", "Doctor\\Profile");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Profile");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(profileImage.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    dbPath = Path.Combine("/wwwroot/Images/Doctor/Profile/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    dbPath = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Profile");
+                    if (string.IsNullOrWhiteSpace(dbPath))
                     {
-                        imageResize.SaveAsJpeg(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
@@ -446,18 +457,16 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(profileImage.OpenReadStream()), 700, 700);
 
-
-                    // var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Profile");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Profile");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(profileImage.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    dbPath = Path.Combine("/wwwroot/Images/Doctor/Profile/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    dbPath = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Profile");
+                    if (string.IsNullOrWhiteSpace(dbPath))
                     {
-                        imageResize.SaveAsJpeg(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
@@ -596,23 +605,20 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(certificateImage.OpenReadStream()), 700, 700);
 
-                    //  var folderName = Path.Combine("Images", "Doctor\\Certificate");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Certificate");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(certificateImage.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Certificate/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Certificate");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        // certificateImage.CopyTo(stream);
-                        //createDoctorCertificateDto.DocumentUrl = dbPath;
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
-                    var response = await _doctorBLL.CreateDoctorCertificate(createDoctorCertificateDto, int.Parse(userId), dbPath,false);
+                    var response = await _doctorBLL.CreateDoctorCertificate(createDoctorCertificateDto, int.Parse(userId), imageUrl,false);
 
                     if (response.Success)
                     {
@@ -669,23 +675,20 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(certificateImage.OpenReadStream()), 700, 700);
 
-                    // var folderName = Path.Combine("Images", "Doctor\\Certificate");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Certificate");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(certificateImage.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Certificate/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Certificate");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        // certificateImage.CopyTo(stream);
-                        //createDoctorCertificateDto.DocumentUrl = dbPath;
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
-                    var response = await _doctorBLL.CreateDoctorCertificatePolyclinic(createDoctorCertificateDto, dbPath);
+                    var response = await _doctorBLL.CreateDoctorCertificatePolyclinic(createDoctorCertificateDto, imageUrl);
                     
                     if (response.Success)
                     {
@@ -745,23 +748,20 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(certificateImage.OpenReadStream()), 700, 700);
 
-                    //  var folderName = Path.Combine("Images", "Doctor\\Certificate");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Certificate");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(certificateImage.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Certificate/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Certificate");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        //certificateImage.CopyTo(stream);
-                        //createDoctorCertificateDto.DocumentUrl = dbPath;
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
-                    var response = await _doctorBLL.UpdateDoctorCertificate(updateDoctorCertificateDto,Convert.ToInt32( userId), dbPath);
+                    var response = await _doctorBLL.UpdateDoctorCertificate(updateDoctorCertificateDto,Convert.ToInt32( userId), imageUrl);
                     if (response != null)
                     {
                         if (response.Success)
@@ -981,24 +981,20 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(document.OpenReadStream()), 700, 700);
 
-
-                    // var folderName = Path.Combine("Images", "Doctor\\Document");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Document");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(document.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Document/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Document");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        //document.CopyTo(stream);
-                        //doctorDocumentDto.DocumentUrl = dbPath;
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
-                    var response = await _doctorBLL.CreateDoctorDocument(doctorDocumentDto, int.Parse(userId), dbPath,false);
+                    var response = await _doctorBLL.CreateDoctorDocument(doctorDocumentDto, int.Parse(userId), imageUrl,false);
 
                     if (response.Success)
                     {
@@ -1055,27 +1051,54 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(document.OpenReadStream()), 700, 700);
 
-
-                    // var folderName = Path.Combine("Images", "Doctor\\Document");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Document");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(document.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/Images/Doctor/Document/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Document");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        //document.CopyTo(stream);
-                        //doctorDocumentDto.DocumentUrl = dbPath;
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
-                    var response = await _doctorBLL.CreateDoctorDocumentPolyClinic(doctorDocumentDto,  dbPath);
+                    var response = await _doctorBLL.CreateDoctorDocumentPolyClinic(doctorDocumentDto,  imageUrl);
 
                     if (response.Success)
                     {
+                        // Trigger Zoho webhook based on document type/order
+                        if (response.Data?.Id > 0)
+                        {
+                            var doctorDoc = new DoctorDocument
+                            {
+                                Id = response.Data.Id,
+                                DoctorId = doctorDocumentDto.DoctorID,
+                                LegalDocumentTypeId = doctorDocumentDto.LegalDocumentTypeId,
+                                DocumentUrl = imageUrl,
+                                DocumentOrder = doctorDocumentDto.DocumentOrder
+                            };
+
+                            switch (doctorDocumentDto.LegalDocumentTypeId)
+                            {
+                                case 1: // National ID
+                                        _ = _doctorWebhookService.OnDoctorNationalIdPhoto1CreatedAsync(doctorDoc);                                  
+                                    break;
+                                case 2: // Syndicate
+                                    _ = _doctorWebhookService.OnDoctorSyndicateIdPhotoCreatedAsync(doctorDoc);
+                                    break;
+                                case 3: // Medical License
+                                        _ = _doctorWebhookService.OnDoctorMedicalLicensePhoto1CreatedAsync(doctorDoc);                                 
+                                    break;
+                                case 5: // Form
+                                    _ = _doctorWebhookService.OnDoctorFormCreatedAsync(doctorDoc);
+                                    break;
+                                case 6: // Approval
+                                    _ = _doctorWebhookService.OnDoctorApprovalCreatedAsync(doctorDoc);
+                                    break;
+                            }
+                        }
                         return Ok(response);
                     }
                     else
@@ -1262,21 +1285,19 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(profileImage.OpenReadStream()), 700, 700);
 
-                    // var folderName = Path.Combine("Images", "Doctor\\Profile");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Profile");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(profileImage.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Profile/", fileName);
-
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Profile");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
-                    var response = await _doctorBLL.CreateDoctorToPolyClinic(createProfileDto, userId, dbPath, clinicId);
+                    var response = await _doctorBLL.CreateDoctorToPolyClinic(createProfileDto, userId, imageUrl, clinicId);
                     if (response.Success)
                     {
                         return Ok(response);
@@ -1380,23 +1401,20 @@ namespace SalamTech.API.Controllers
 
                     var imageResize = reSizeImage.ResizeImage(Image.Load(documentUrl.OpenReadStream()), 700, 700);
 
-                    // var folderName = Path.Combine("Images", "Doctor\\Document");
-                    var folderName = Path.Combine("wwwroot", "Images\\Doctor\\Document");
-                    var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                    var fileName = ContentDispositionHeaderValue.Parse(documentUrl.ContentDisposition).FileName.Trim('"');
-                    fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                    var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = Path.Combine("/wwwroot/Images/Doctor/Document/", fileName);
-                    using (var stream = new FileStream(fullPath, FileMode.Create))
+                    var imageUrl = await UploadDoctorImageToBlobAsync(imageResize, "Doctor/Document");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        imageResize.SaveAsJpeg(stream);
-                        //certificateImage.CopyTo(stream);
-                        //createDoctorCertificateDto.DocumentUrl = dbPath;
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new BaseResponse
+                            {
+                                Message = "Failed to upload image to Azure Blob Storage",
+                                MessageCode = StatusCodes.Status500InternalServerError,
+                                Sucess = false
+                            });
                     }
 
 
-                    var response = await _doctorBLL.UpdateDoctorDocument(updateDoctorDocumentDto, Convert.ToInt32(userId), dbPath);
+                    var response = await _doctorBLL.UpdateDoctorDocument(updateDoctorDocumentDto, Convert.ToInt32(userId), imageUrl);
                     if (response != null)
                     {
                         if (response.Success)
@@ -1458,16 +1476,14 @@ namespace SalamTech.API.Controllers
             }
         }
 
-
-
-
-
         [Route("[action]")]
         [HttpGet]
         public async Task<ActionResult<List<GetQandADto>>> GetAllQandAByDoctorId(int? DoctorID)
         {
             var userId = GetUserIdFromToken();
-            var patient = await _lookUpBLL.GetAllQandAByDoctorId(int.Parse(userId), DoctorID);
+            // Validate language parameter (only en/ar)
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var patient = await _lookUpBLL.GetAllQandAByDoctorId(int.Parse(userId), DoctorID, lang);
             if (patient != null)
             {
                 if (patient.Success)
@@ -1569,12 +1585,6 @@ namespace SalamTech.API.Controllers
                       MessageCode = StatusCodes.Status404NotFound,
                   });
             }
-
-
-
-
-
-
         }
         [Route("[action]")]
         [HttpPost]
@@ -1613,6 +1623,37 @@ namespace SalamTech.API.Controllers
 
         }
 
+        private async Task<string> UploadDoctorImageToBlobAsync(Image image, string blobFolder)
+        {
+            var connectionString = _configuration["AzureBlob:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connectionString))
+                return null;
+
+            var containerName = _configuration["AzureBlob:ContainerName"];
+            if (string.IsNullOrWhiteSpace(containerName))
+                containerName = "images";
+
+            var blobPath = $"{blobFolder.Trim('/')}/{Guid.NewGuid():N}.jpg";
+
+            var containerClient = new BlobContainerClient(connectionString, containerName);
+            await containerClient.CreateIfNotExistsAsync(PublicAccessType.Blob);
+
+            var blobClient = containerClient.GetBlobClient(blobPath);
+            using var stream = new MemoryStream();
+            image.SaveAsJpeg(stream);
+            stream.Position = 0;
+
+            await blobClient.UploadAsync(stream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders
+                {
+                    ContentType = "image/jpeg"
+                }
+            });
+
+            return blobClient.Uri.ToString();
+        }
+
         ///// <summary>
         ///// 
         ///// </summary>
@@ -1647,6 +1688,42 @@ namespace SalamTech.API.Controllers
 
         //}
 
+        /// <summary>
+        /// <summary>
+        /// Get complete profile information for all approved doctors with search and pagination
+        /// Searchable fields: Phone, Name (EN & AR), NationalId, SyndicateId, LicenseNumber, NickName, NickNameAr
+        /// </summary>
+        /// <param name="searchText">Search text (optional) - searches in phone, names, IDs, and nicknames</param>
+        /// <param name="skipCount">Number of records to skip for pagination (default: 0)</param>
+        /// <param name="maxResultCount">Number of records to return (default: 10)</param>
+        /// <param name="lang">Language code (en or ar)</param>
+        /// <returns>Paginated list of complete doctor profiles with all details</returns>
+        [HttpGet("GetDoctorsCompleteProfile")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetDoctorsCompleteProfile(string searchText = "", int skipCount = 0, int maxResultCount = 10)
+        {
+            try
+            {
+                var lang = Request.Path.ToUriComponent().Split('/')[2];
+                var searchDto = new DoctorCompleteProfileSearchDto
+                {
+                    SearchText = searchText,
+                    SkipCount = skipCount,
+                    MaxResultCount = maxResultCount
+                };
+
+                var response = await _doctorBLL.GetDoctorsCompleteProfile(searchDto, lang);
+                return Ok(response);
+            }
+            catch (Exception)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new BaseResponse()
+                {
+                    MessageCode = StatusCodes.Status500InternalServerError,
+                    Message = ErrorMessage.InternalServerError
+                });
+            }
+        }
 
 
 

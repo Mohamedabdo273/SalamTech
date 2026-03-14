@@ -40,7 +40,8 @@ using Localization;
 using SalamTech.BLL.Interfaces;
 using SalamTech.API.Configuration;
 using SalamTech.BLL.Services;
-//using SalamTech.API.Background;
+using SalamTech.API.Background;
+using SalamTech.API.Services;
 
 namespace SalamTech.API
 {
@@ -132,19 +133,63 @@ namespace SalamTech.API
             services.AddScoped<IInsurance_CompaniesBLL, Insurance_CompaniesBLL>();
             services.AddScoped<IDoctorAccountBLL, DoctorAccountBLL>();
             services.AddScoped<IOffersBLL, OffersBLL>();
+            services.AddScoped<IPatientRelationshipTypeBLL, PatientRelationshipTypeBLL>();
             
             // Register Zoho CRM service with proper configuration
             services.Configure<SalamTech.DTO.ZohoCRM.ZohoSettings>(Configuration.GetSection("Zoho"));
             services.AddScoped<IZohoCrmService, ZohoCrmService>();
+            services.AddScoped<IZohoProductService, ZohoProductService>();
+            services.AddScoped<IZohoClinicScheduleService, ZohoClinicScheduleService>();
+            services.AddScoped<IDoctorWebhookService, DoctorWebhookService>();
+            services.AddScoped<IPolyClinicService, PolyClinicService>();
+            services.AddScoped<IPolyClinic, PolyClinic>();
+            
+            // Register Zoho Token Refresh Background Service (refreshes token every 23 hours)
+            services.AddHostedService<ZohoTokenRefreshWorker>();
             //services.AddHostedService<ZohoUsersImportWorker>();
 
+            // Register Twilio OTP Service
+            services.AddScoped<TwilioOtpService>();
+
+            // Configure AutoMapper
             services.AddScoped(provider => new MapperConfiguration(cfg =>
             {
-
                 cfg.AddProfile(new EntityToDtoMappingProfile());
                 cfg.AddProfile(new DtoToEntityMappingProfile());
             }).CreateMapper());
-            services.AddScoped<IDbFactory, DbFactory>(s => new DbFactory(new SqlConnection(Configuration.GetConnectionString("Connectionstring"))));
+
+            // Configure database connection with retry policy
+            services.AddScoped<IDbFactory>(provider => 
+            {
+                var connectionString = Configuration.GetConnectionString("Connectionstring");
+                var connection = new SqlConnection(connectionString);
+                
+                var retryCount = 3;
+                var retryDelay = TimeSpan.FromSeconds(5);
+                
+                connection.StatisticsEnabled = true;
+
+                Console.WriteLine($"Attempting to connect to database at: {connection.DataSource}");
+                
+                try
+                {
+                    connection.Open();
+                    Console.WriteLine("Successfully connected to the database.");
+                    connection.Close();
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error connecting to database: {ex.Message}");
+                    if (ex.InnerException != null)
+                    {
+                        Console.WriteLine($"Inner exception: {ex.InnerException.Message}");
+                    }
+                    throw;
+                }
+                
+                return new DbFactory(connection);
+            });
+            
             services.AddScoped(typeof(IRepository<>), typeof(BaseRepository<>));
 
 

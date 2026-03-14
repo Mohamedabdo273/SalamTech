@@ -1,4 +1,4 @@
-﻿using SalamTech.DTO.DoctorSearchOutput;
+using SalamTech.DTO.DoctorSearchOutput;
 using SalamTech.DTO.HealthEntityDto;
 using System;
 using System.Collections.Generic;
@@ -102,6 +102,9 @@ namespace SalamTech.DTO
         public string StatusName { get; set; }
         public bool IsFavoiritDoctor { get; set; }
         public List<GetDoctorClinicDto> clinicDtos { get; set; }
+        public decimal? FeesFrom { get; set; }
+        public decimal? FeesTo { get; set; }
+        public List<FeatureDto> Features { get; set; } = new List<FeatureDto>();
 
     }
     public class GetDoctorProfileAndClinicDto : GetDoctorProfileDto

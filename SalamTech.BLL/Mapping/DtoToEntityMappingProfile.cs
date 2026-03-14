@@ -89,7 +89,8 @@ namespace SalamTech.BLL.Mapping
             #endregion
 
             #region HealthEntity Dtos To HealthEntity Entity
-            CreateMap<HealthEntityDto, HealthEntity>(); 
+            CreateMap<HealthEntityDto, HealthEntity>()
+                .ForMember(dest => dest.Code, opt => opt.Condition(src => src.Code != Guid.Empty)); // Don't map empty GUID
             CreateMap<CreateHealthEntityDoctorDto, HealthEntityDoctor>();
              CreateMap<CreateExtraInfoInHealthEntityDto, HealthEntity>().ForMember(dest => dest.Id, opts => opts.MapFrom(o => o.ClinicId));
             CreateMap<UpdateHealthEntityDoctorDto, HealthEntityDoctor>().ForMember(dest => dest.Id, opts => opts.MapFrom(o => o.ClinicId));
@@ -109,7 +110,9 @@ namespace SalamTech.BLL.Mapping
             CreateMap<CreateDoctorClinicWorkingSchedualDto, DoctorWorkingDayTime>();
             CreateMap<HealthEntityDoctorWorkingSchedualDto, DoctorWorkingDay>()
               .ForMember(dest => dest.DoctorWorkingDayTimes, opts => opts.Ignore());
-            CreateMap<HealthEntityDoctorWorkingSchedualDto, DoctorWorkingDayTime>();
+            CreateMap<HealthEntityDoctorWorkingSchedualDto, DoctorWorkingDayTime>()
+                .ForMember(dest => dest.DurationMedicalExaminationId, 
+                    opts => opts.MapFrom(src => src.DurationMedicalExaminationId == 0 ? null : (int?)src.DurationMedicalExaminationId));
 
 
             CreateMap<HealthEntityDoctorWorkingSchedualByCSDto, DoctorWorkingDay>()
@@ -197,6 +200,13 @@ namespace SalamTech.BLL.Mapping
 
             CreateMap<CreatePostSectionDto, PostSection>();
             CreateMap<UpdatePostSectionDto, PostSection>()
+                .ForAllMembers(opts => opts.Condition((src, dest, srcMember) => 
+                    srcMember != null && 
+                    (!(srcMember is string str) || !string.IsNullOrEmpty(str))));
+
+            // ActiveOffers_Totals Mappings
+            CreateMap<CreateActiveOffers_TotalsDto, ActiveOffers_Totals>();
+            CreateMap<UpdateActiveOffers_TotalsDto, ActiveOffers_Totals>()
                 .ForAllMembers(opts => opts.Condition((src, dest, srcMember) => 
                     srcMember != null && 
                     (!(srcMember is string str) || !string.IsNullOrEmpty(str))));

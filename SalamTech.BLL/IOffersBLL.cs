@@ -15,6 +15,11 @@ namespace SalamTech.BLL
         Task<IResponse<List<ActiveOffersDTO>>> GetActiveOffersDetails(string lang,int OfferCategoryID);
         Task<IResponse<ActiveOffersDTO>> GetActiveOffersByOfferID(string lang, int OfferID);
 
-
+        // ActiveOffers_Totals Methods
+        Task<IResponse<GetActiveOffers_TotalsDto>> CreateActiveOffers_Totals(CreateActiveOffers_TotalsDto dto);
+        Task<IResponse<GetActiveOffers_TotalsDto>> UpdateActiveOffers_Totals(UpdateActiveOffers_TotalsDto dto);
+        Task<IResponse<GetActiveOffers_TotalsDto>> GetActiveOffers_TotalsById(int id);
+        Task<IResponse<List<GetActiveOffers_TotalsDto>>> GetAllActiveOffers_Totals();
+        Task<IResponse<bool>> DeleteActiveOffers_Totals(int id);
     }
 }

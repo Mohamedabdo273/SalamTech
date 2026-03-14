@@ -1,8 +1,10 @@
 ﻿using AutoMapper;
+using Castle.Core.Internal;
 using Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json;
+using Org.BouncyCastle.Utilities.Net;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
 using SalamTech.Core.Entities;
@@ -14,6 +16,7 @@ using SalamTech.DTO.Patient;
 using SalamTech.Repositroy.Base;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -474,7 +477,7 @@ namespace SalamTech.BLL
             return response;
 
         }
-        public async Task<IResponse<OperationStatues>> CancelPatientAppointment(CancelPatientAppointment cancelAppointmentDto, int UserID)
+        public async Task<IResponse<OperationStatues>> CancelPatientAppointment(CancelPatientAppointment cancelAppointmentDto, int UserID, string lang)
         {
             var response = new Response<OperationStatues>();
             try
@@ -485,75 +488,193 @@ namespace SalamTech.BLL
                     response.Success = false;
                     response.MessageCode = 500;
                     response.Message = "Appointment Does not exist";
+                    return response;
                 }
-                //else if (appointment.AppointmentDate < DateTime.Now.AddHours(3))
-                //{
-                //    response.Success = false;
-                //    response.MessageCode = 400;
-                //    response.Message = "Can not Cancel Appointment - only one hour remain till the Appointment";
-                //}
-                else
+
+                var app = _patientAppointmentRepository
+                    .Where(a => a.Id == appointment.Id)
+                    .Include(a => a.Patient)
+                    .ThenInclude(p => p.User)
+                    .FirstOrDefault();
+
+                if (app == null)
                 {
-                    var app = _patientAppointmentRepository.Where(a => a.Id == appointment.Id).FirstOrDefault();
-                    var he = app.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity;
-                    var adress = he.City.NameAr + " - " + he.Area.NameAr + "- ";
-                    if (he.Address != null)
-
-                        adress += " الشارع " + he.Street + " ";
-                    if (he.BlockNo != null)
-                        adress += " رقم البلوك " + he.BlockNo + " ";
-                    if (he.FloorNo != null)
-                        adress += " رقم الدور " + he.FloorNo + " ";
-                    if (he.ApartmentNo != null)
-                        adress += " رقم الشقة " + he.ApartmentNo + " ";
-
-                    appointment.IsCancel = true;
-                    appointment.CanceledBy_UserID = UserID;
-                    appointment.CancelBy = (int)CancelBy.Patient;
-                    appointment.CancelReason = cancelAppointmentDto.CancelReason;
-                    appointment.ChangeStatusDate = DateTime.Now.AddHours(3);
-
-                    string title = " الغاء الموعد";
-                    var user = _doctorRepository.Where(a => a.Id == appointment.DoctorId).FirstOrDefault().User;
-                    var fcm = user.FCM;
-                    if (fcm != null && fcm.Length > 10)
-                    {
-                        StringBuilder body = new StringBuilder();
-                        body.Append("لقد قام المريض بالغاء الموعد   ");
-                        body.Append(" المريض ");
-
-                        body.Append(appointment.Patient.FullNameAr);
-                        body.AppendLine();
-                        body.Append(" تاريخ الموعد : ");
-                        body.Append(appointment.AppointmentDate.ToString("yyyy-MM-dd hh:mm tt"));
-                        body.AppendLine();
-
-                        body.Append(" العنوان ");
-                        body.Append(adress);
-                        body.AppendLine();
-                        body.Append(" برجاء مراجعة جدول مواعيدك ");
-
-
-
-                        await _notificationSrv.Sendreminder(title, body.ToString(), fcm, user.Id);
-
-                    }
-                    _unitOfWork.Commit();
-                    response.Data = new OperationStatues { Statues = true };
-                    response.Success = true;
-                    response.Message = "App Date=" + appointment.AppointmentDate.ToString("yyyy-MM-dd hh:mm tt") + "Date now=" + DateTime.Now.ToString("yyyy-MM-dd hh:mm tt");
-                    response.MessageCode = 200;
+                    response.Success = false;
+                    response.MessageCode = 500;
+                    response.Message = "Appointment details not found";
+                    return response;
                 }
+
+                var he = app.DoctorWorkingDayTime?.DoctorWorkingDay?.HealthEntityDoctor?.HealthEntity;
+                if (he == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 500;
+                    response.Message = "Health entity details not found";
+                    return response;
+                }
+
+                // Get doctor and patient with their user details
+                var doctor = await _doctorRepository
+                    .Where(d => d.Id == appointment.DoctorId)
+                    .Include(d => d.User)
+                    .FirstOrDefaultAsync();
+
+                if (doctor?.User == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 500;
+                    response.Message = "Doctor details not found";
+                    return response;
+                }
+
+                var patient = app.Patient;
+                if (patient?.User == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 500;
+                    response.Message = "Patient details not found";
+                    return response;
+                }
+
+                // Get language preferences
+                bool isDoctorEnglish = lang == "en";
+                bool isPatientEnglish = lang == "en";
+
+                // Format address for notifications
+                string FormatAddress(HealthEntity healthEntity, bool isEnglish)
+                {
+                    var cityName = isEnglish ? healthEntity.City?.Name : healthEntity.City?.NameAr;
+                    var areaName = isEnglish ? healthEntity.Area?.Name : healthEntity.Area?.NameAr;
+                    var address = $"{cityName} - {areaName} - ";
+
+                    if (!string.IsNullOrEmpty(healthEntity.Address))
+                    {
+                        if (isEnglish)
+                        {
+                            if (!string.IsNullOrEmpty(healthEntity.Street))
+                                address += healthEntity.Street;
+                            if (!string.IsNullOrEmpty(healthEntity.BlockNo))
+                                address += $", Block {healthEntity.BlockNo}";
+                            if (healthEntity.FloorNo.HasValue)
+                                address += $", Floor {healthEntity.FloorNo.Value}";
+                            if (!string.IsNullOrEmpty(healthEntity.ApartmentNo))
+                                address += $", Apartment {healthEntity.ApartmentNo}";
+                        }
+                        else
+                        {
+                            if (!string.IsNullOrEmpty(healthEntity.Street))
+                                address += " الشارع " + healthEntity.Street + " ";
+                            if (!string.IsNullOrEmpty(healthEntity.BlockNo))
+                                address += " رقم البلوك " + healthEntity.BlockNo + " ";
+                            if (healthEntity.FloorNo.HasValue)
+                                address += " الدور " + healthEntity.FloorNo.Value + " ";
+                            if (!string.IsNullOrEmpty(healthEntity.ApartmentNo))
+                                address += " رقم الشقة " + healthEntity.ApartmentNo + " ";
+                        }
+                    }
+                    return address;
+                }
+
+                string address = FormatAddress(he, isDoctorEnglish);
+
+                // Update appointment status
+                appointment.IsCancel = true;
+                appointment.CanceledBy_UserID = UserID;
+                appointment.CancelBy = (int)CancelBy.Patient;
+                appointment.CancelReason = cancelAppointmentDto.CancelReason;
+                appointment.ChangeStatusDate = DateTime.Now.AddHours(3);
+
+                // Send notification to doctor
+                if (!string.IsNullOrEmpty(doctor.User.FCM) && doctor.User.FCM.Length > 10)
+                {
+                    string doctorTitle = isDoctorEnglish ? "Appointment Cancellation" : "إلغاء الموعد";
+                    var doctorBody = new StringBuilder();
+
+                    if (isDoctorEnglish)
+                    {
+                        doctorBody.Append("The patient has canceled the appointment. ");
+                        doctorBody.Append("Patient: ");
+                        doctorBody.Append(patient.FullName.Replace("*"," "));
+                        doctorBody.AppendLine();
+                        doctorBody.Append("Appointment Date: ");
+                        doctorBody.Append(appointment.AppointmentDate.ToString("dd-MM-yyyy hh:mm tt"));
+                        doctorBody.AppendLine();
+                        doctorBody.Append("Address: ");
+                        doctorBody.Append(address);
+                        doctorBody.AppendLine();
+                        doctorBody.Append("Please check your schedule.");
+                    }
+                    else
+                    {
+                        doctorBody.Append("لقد قام المريض بإلغاء الموعد. ");
+                        doctorBody.Append("المريض: ");
+                        doctorBody.Append(patient.FullNameAr.Replace("*", " "));
+                        doctorBody.AppendLine();
+                        doctorBody.Append("تاريخ الموعد: ");
+                        doctorBody.Append(appointment.AppointmentDate.ToString("dd-MM-yyyy hh:mm tt"));
+                        doctorBody.AppendLine();
+                        doctorBody.Append("العنوان: ");
+                        doctorBody.Append(address);
+                        doctorBody.AppendLine();
+                        doctorBody.Append("برجاء مراجعة جدول مواعيدك.");
+                    }
+
+                    await _notificationSrv.Sendreminder(doctorTitle, doctorBody.ToString(), doctor.User.FCM, doctor.User.Id);
+                }
+
+                // Send notification to patient
+                if (!string.IsNullOrEmpty(patient.User.FCM) && patient.User.FCM.Length > 10)
+                {
+                    string patientTitle = isPatientEnglish ? "Appointment Cancellation" : "إلغاء الموعد";
+                    var patientBody = new StringBuilder();
+
+                    if (isPatientEnglish)
+                    {
+                        patientBody.Append("Your appointment has been canceled. ");
+                        patientBody.Append("Doctor: ");
+                        patientBody.Append(doctor.FullName.Replace("*", " "));
+                        patientBody.AppendLine();
+                        patientBody.Append("Appointment Date: ");
+                        patientBody.Append(appointment.AppointmentDate.ToString("dd-MM-yyyy hh:mm tt"));
+                        patientBody.AppendLine();
+                        patientBody.Append("Address: ");
+                        patientBody.Append(address);
+                        patientBody.AppendLine();
+                        patientBody.Append("Thank you for using our service.");
+                    }
+                    else
+                    {
+                        patientBody.Append("تم إلغاء موعدك. ");
+                        patientBody.Append("الدكتور: ");
+                        patientBody.Append(doctor.FullNameAr.Replace("*", " "));
+                        patientBody.AppendLine();
+                        patientBody.Append("تاريخ الموعد: ");
+                        patientBody.Append(appointment.AppointmentDate.ToString("dd-MM-yyyy hh:mm tt"));
+                        patientBody.AppendLine();
+                        patientBody.Append("العنوان: ");
+                        patientBody.Append(address);
+                        patientBody.AppendLine();
+                        patientBody.Append("شكراً لاستخدامك خدمتنا.");
+                    }
+
+                    await _notificationSrv.Sendreminder(patientTitle, patientBody.ToString(), patient.User.FCM, patient.User.Id);
+                }
+
+                _unitOfWork.Commit();
+                response.Data = new OperationStatues { Statues = true };
+                response.Success = true;
+                response.Message = "Appointment cancelled successfully";
+                response.MessageCode = 200;
             }
             catch (Exception ex)
             {
-
                 response.Success = false;
                 response.MessageCode = 500;
                 response.Message = ErrorMessage.InternalServerError;
+              
             }
             return response;
-
         }
         private static bool PostJson(string uri, Fawrypay_Refund postParameters)
         {
@@ -673,7 +794,7 @@ namespace SalamTech.BLL
             return response;
         }
 
-        public async Task<IResponse<OperationStatues>> SendPatientAppointmentesForNotifications()
+        public async Task<IResponse<OperationStatues>> SendPatientAppointmentesForNotifications(string lang = "ar")
         {
             var response = new Response<OperationStatues>();
             try
@@ -690,97 +811,200 @@ namespace SalamTech.BLL
                 var ReminderappointmentList = await _patientAppointmentRepository.GetManyAsync(a => a.NotifiedBefore24H == null
                      && (a.IsCancel == false) && (a.IsNoShow == false) && (a.IsCompleted == null || a.IsCompleted == false) && a.AppointmentDate < DateTime.Now.AddHours(26) && a.AppointmentDate > DateTime.Now);
 
-                string title = "تذكير بالموعد";
+                string arTitle = "تذكير بالموعد";
+                string enTitle = "Appointment Reminder";
 
-                var appointments = _mapper.Map<List<GetPatientAppointmentDto>>(ReminderappointmentList, opts => opts.Items["Lang"] = "ar");
+                var appointments = _mapper.Map<List<GetPatientAppointmentDto>>(ReminderappointmentList, opts => opts.Items["Lang"] = lang);
 
                 foreach (var item in appointments)
                 {
-                    var user = _patientRepository.Where(a => a.Id == item.PatientId).FirstOrDefault().User;
-                    var app = _patientAppointmentRepository.Where(a => a.Id == item.AppointmentId).FirstOrDefault();
-                    var he = app.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity;
-                    var adress = he.City.NameAr + " - " + he.Area.NameAr + "- ";
-                    if (he.Address != null)
+                    var patient = _patientRepository.Where(a => a.Id == item.PatientId).FirstOrDefault();
+                    var user = patient?.User;
+                    var isEnglish = lang?.ToLower() == "en";
 
-                        adress += " الشارع " + he.Street + " ";
-                    if (he.BlockNo != null)
-                        adress += " رقم البلوك " + he.BlockNo + " ";
-                    if (he.FloorNo != null)
-                        adress += " رقم الدور " + he.FloorNo + " ";
-                    if (he.ApartmentNo != null)
-                        adress += " رقم الشقة " + he.ApartmentNo + " ";
+                    var app = _patientAppointmentRepository
+                        .Where(a => a.Id == item.AppointmentId)
+                        .Include(a => a.DoctorWorkingDayTime)
+                            .ThenInclude(d => d.DoctorWorkingDay)
+                                .ThenInclude(d => d.HealthEntityDoctor)
+                                    .ThenInclude(h => h.HealthEntity)
+                                        .ThenInclude(h => h.City)
+                        .Include(a => a.DoctorWorkingDayTime)
+                            .ThenInclude(d => d.DoctorWorkingDay)
+                                .ThenInclude(d => d.HealthEntityDoctor)
+                                    .ThenInclude(h => h.HealthEntity)
+                                        .ThenInclude(h => h.Area)
+                        .FirstOrDefault();
+
+                    if (app?.DoctorWorkingDayTime?.DoctorWorkingDay?.HealthEntityDoctor?.HealthEntity == null)
+                        continue;
+
+                    var he = app.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity;
+
+                    // Format address based on language
+                    var address = isEnglish
+                        ? $"{he.City?.Name} - {he.Area?.Name}"
+                        : $"{he.City?.NameAr} - {he.Area?.NameAr}";
+
+                    if (!string.IsNullOrEmpty(he.Street))
+                        address += isEnglish
+                            ? $", {he.Street}"
+                            : $" - الشارع {he.Street}";
+                    if (!string.IsNullOrEmpty(he.BlockNo))
+                        address += isEnglish
+                            ? $", Block {he.BlockNo}"
+                            : $" - بلوك {he.BlockNo}";
+                    if (he.FloorNo.HasValue)
+                        address += isEnglish
+                            ? $", Floor {he.FloorNo}"
+                            : $" - الدور {he.FloorNo}";
+                    if (!string.IsNullOrEmpty(he.ApartmentNo))
+                        address += isEnglish
+                            ? $", Apartment {he.ApartmentNo}"
+                            : $" - شقة {he.ApartmentNo}";
+
                     if (user != null)
                     {
                         var fcm = user.FCM;
                         if (fcm != null && fcm.Length > 10)
                         {
                             StringBuilder body = new StringBuilder();
-                            body.Append(" الدكتور : ");
-                            body.Append(item.DoctorName);
-                            body.AppendLine();
-                            body.Append(" تاريخ الموعد : ");
-                            body.Append(item.AppointmentDate.ToString("yyyy-MM-dd hh:mm tt"));
-                            body.AppendLine();
-                            body.Append(" العنوان : ");
-                            body.Append(adress);
+                            string titleToUse = isEnglish ? enTitle : arTitle;
 
+                            if (isEnglish)
+                            {
+                                body.AppendLine("Dear Patient,");
+                                body.Append("You have an appointment with Dr. ");
+                                body.AppendLine(item.DoctorName);
+                                body.Append("Date: ");
+                                body.AppendLine(item.AppointmentDate.ToString("dddd, MMMM dd, yyyy hh:mm tt", CultureInfo.InvariantCulture));
+                                body.Append("Address: ");
+                                body.AppendLine(address);
+                                body.Append("Please arrive 15 minutes before your appointment time.");
+                            }
+                            else
+                            {
+                                body.AppendLine("عزيزي/عزيزتي المريض،");
+                                body.Append("لديك موعد مع د. ");
+                                body.AppendLine(item.DoctorName);
+                                body.Append("التاريخ: ");
+                                body.AppendLine(item.AppointmentDate.ToString("dddd, dd MMMM yyyy hh:mm tt", new CultureInfo("ar-SA")));
+                                body.Append("العنوان: ");
+                                body.AppendLine(address);
+                                body.Append("نرجو الحضور قبل الموعد بربع ساعة");
+                            }
 
-                            await _notificationSrv.Sendreminder(title, body.ToString(), fcm, user.Id);
-                            var i = _patientAppointmentRepository.Where(a => a.Id == item.AppointmentId).FirstOrDefault();
-                            i.NotifiedBefore24H = true;
-                            _unitOfWork.Commit();
+                            await _notificationSrv.Sendreminder(titleToUse, body.ToString(), fcm, user.Id);
+
+                            var appointmentToUpdate = await _patientAppointmentRepository.GetByIdAsync(item.AppointmentId);
+                            if (appointmentToUpdate != null)
+                            {
+                                appointmentToUpdate.NotifiedBefore24H = true;
+                                 _unitOfWork.Commit();
+                            }
                         }
                     }
-
                 }
 
+                // Handle the second set of notifications (3-hour reminder)
+                var ReminderappointmentList2 = await _patientAppointmentRepository.GetManyAsync(a =>
+                    (a.IsCancel == false) &&
+                    (a.IsNoShow == false) &&
+                    (a.IsCompleted == null || a.IsCompleted == false) &&
+                    a.AppointmentDate <= DateTime.Now.AddHours(3).AddMinutes(-5) &&
+                    (a.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationTypeId == 3 ||
+                     a.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationTypeId == 4));
 
+                appointments = _mapper.Map<List<GetPatientAppointmentDto>>(ReminderappointmentList2, opts => opts.Items["Lang"] = lang);
 
-                var ReminderappointmentList2 = await _patientAppointmentRepository.GetManyAsync(a => (a.IsCancel == false) && (a.IsNoShow == false)
-                && (a.IsCompleted == null || a.IsCompleted == false) && a.AppointmentDate <= DateTime.Now.AddHours(3).AddMinutes(-5)
-                && (a.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationTypeId == 3 || a.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationTypeId == 4));
-                appointments = _mapper.Map<List<GetPatientAppointmentDto>>(ReminderappointmentList2, opts => opts.Items["Lang"] = "ar");
                 foreach (var item in appointments)
                 {
-                    var app = _patientAppointmentRepository.Where(a => a.Id == item.AppointmentId).FirstOrDefault();
+                    var patient = _patientRepository.Where(a => a.Id == item.PatientId).FirstOrDefault();
+                    var user = patient?.User;
+                    var isEnglish = lang?.ToLower() == "en";
+
+                    var app = _patientAppointmentRepository
+                        .Where(a => a.Id == item.AppointmentId)
+                        .Include(a => a.DoctorWorkingDayTime)
+                            .ThenInclude(d => d.DoctorWorkingDay)
+                                .ThenInclude(d => d.HealthEntityDoctor)
+                                    .ThenInclude(h => h.HealthEntity)
+                                        .ThenInclude(h => h.City)
+                        .Include(a => a.DoctorWorkingDayTime)
+                            .ThenInclude(d => d.DoctorWorkingDay)
+                                .ThenInclude(d => d.HealthEntityDoctor)
+                                    .ThenInclude(h => h.HealthEntity)
+                                        .ThenInclude(h => h.Area)
+                        .FirstOrDefault();
+
+                    if (app?.DoctorWorkingDayTime?.DoctorWorkingDay?.HealthEntityDoctor?.HealthEntity == null)
+                        continue;
+
                     var he = app.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity;
-                    var adress = he.City.NameAr + " - " + he.Area.NameAr + "- ";
-                    if (he.Address != null)
 
-                        adress += " الشارع " + he.Street + " ";
-                    if (he.BlockNo != null)
-                        adress += " رقم البلوك " + he.BlockNo + " ";
-                    if (he.FloorNo != null)
-                        adress += " رقم الدور " + he.FloorNo + " ";
-                    if (he.ApartmentNo != null)
-                        adress += " رقم الشقة " + he.ApartmentNo + " ";
+                    // Format address based on language
+                    var address = isEnglish
+                        ? $"{he.City?.Name} - {he.Area?.Name}"
+                        : $"{he.City?.NameAr} - {he.Area?.NameAr}";
 
-                    var user = _patientRepository.Where(a => a.Id == item.PatientId).FirstOrDefault().User;
-                    var fcm = user.FCM;
-                    if (fcm != null && fcm.Length > 10)
+                    if (!string.IsNullOrEmpty(he.Street))
+                        address += isEnglish
+                            ? $", {he.Street}"
+                            : $" - الشارع {he.Street}";
+                    if (!string.IsNullOrEmpty(he.BlockNo))
+                        address += isEnglish
+                            ? $", Block {he.BlockNo}"
+                            : $" - بلوك {he.BlockNo}";
+                    if (he.FloorNo.HasValue)
+                        address += isEnglish
+                            ? $", Floor {he.FloorNo}"
+                            : $" - الدور {he.FloorNo}";
+                    if (!string.IsNullOrEmpty(he.ApartmentNo))
+                        address += isEnglish
+                            ? $", Apartment {he.ApartmentNo}"
+                            : $" - شقة {he.ApartmentNo}";
+
+                    if (user != null)
                     {
-                        StringBuilder body = new StringBuilder();
-                        body.Append(" الدكتور : ");
-                        body.Append(item.DoctorName);
-                        body.AppendLine();
-                        body.Append(" تاريخ الموعد : ");
-                        body.Append(item.AppointmentDate.ToString("yyyy-MM-dd hh:mm tt"));
-                        body.AppendLine();
+                        var fcm = user.FCM;
+                        if (fcm != null && fcm.Length > 10)
+                        {
+                            StringBuilder body = new StringBuilder();
+                            string titleToUse = isEnglish ? enTitle : arTitle;
 
-                        body.Append(" العنوان ");
-                        body.Append(adress);
+                            if (isEnglish)
+                            {
+                                body.AppendLine("Reminder: Your appointment is in 3 hours");
+                                body.Append("Doctor: Dr. ");
+                                body.AppendLine(item.DoctorName);
+                                body.Append("Date: ");
+                                body.AppendLine(item.AppointmentDate.ToString("dddd, MMMM dd, yyyy hh:mm tt", CultureInfo.InvariantCulture));
+                                body.Append("Address: ");
+                                body.AppendLine(address);
+                                body.Append("Please don't be late.");
+                            }
+                            else
+                            {
+                                body.AppendLine("تذكير: موعدك بعد 3 ساعات");
+                                body.Append("الدكتور: د. ");
+                                body.AppendLine(item.DoctorName);
+                                body.Append("التاريخ: ");
+                                body.AppendLine(item.AppointmentDate.ToString("dddd, dd MMMM yyyy hh:mm tt", new CultureInfo("ar-SA")));
+                                body.Append("العنوان: ");
+                                body.AppendLine(address);
+                                body.Append("نرجو عدم التأخير");
+                            }
 
-                        await _notificationSrv.Sendreminder(title, body.ToString(), fcm, user.Id);
-
+                            await _notificationSrv.Sendreminder(titleToUse, body.ToString(), fcm, user.Id);
+                        }
                     }
                 }
+
                 response.Success = true;
                 response.MessageCode = 200;
-
             }
             catch (Exception ex)
             {
-
                 response.Success = false;
                 response.MessageCode = 500;
                 response.Message = ErrorMessage.InternalServerError;
@@ -823,8 +1047,6 @@ namespace SalamTech.BLL
                 var count = new GetNewPatientAppointment();
                 count.NewNotificationCount = appointment;
                 response.Data = _mapper.Map<GetNewPatientAppointment>(count);
-
-
             }
             else
             {
@@ -833,15 +1055,14 @@ namespace SalamTech.BLL
                 response.MessageCode = 400;
             }
             return response;
-
         }
+
 
         public async Task<IResponse<List<GetPatientAppointmentDto>>> GetBookedAppointmentes(int doctorWorkingDayTimeId, string lang, DateTime bookingDate)
         {
             var response = new Response<List<GetPatientAppointmentDto>>();
             try
             {
-
                 var appointmentList = await _patientAppointmentRepository.GetManyAsync(sa => sa.DoctorWorkingDayTimeId == doctorWorkingDayTimeId && (sa.AppointmentDate.Date == bookingDate.Date));
                 response.Data = _mapper.Map<List<GetPatientAppointmentDto>>(appointmentList, opts => opts.Items["Lang"] = lang);
 
@@ -859,6 +1080,7 @@ namespace SalamTech.BLL
             return response;
 
         }
+
 
         public async Task<IResponse<OperationStatues>> ChangeAppointmentStatus(AppointmentStatusDto appointmentStatusDto)
         {

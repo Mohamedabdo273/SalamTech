@@ -54,7 +54,8 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<MilitaryStatus> MilitaryStatuses { get; set; }
         public virtual DbSet<Occupation> Occupations { get; set; }
         public virtual DbSet<Patient> Patients { get; set; }
-        public virtual DbSet<PatientAppointment> PatientAppointments { get; set; }
+        public virtual DbSet<PatientAccount> PatientAccounts { get; set; }
+        public virtual DbSet<PatientRelationshipType> PatientRelationshipTypes { get; set; }
         public virtual DbSet<PatientEmr> PatientEmrs { get; set; }
         public virtual DbSet<PatientEmrdetail> PatientEmrdetails { get; set; }
         public virtual DbSet<PatientEmrdocument> PatientEmrdocuments { get; set; }
@@ -75,13 +76,26 @@ namespace SalamTech.Core.Entities
         public DbSet<PatientSymptomDetails> PatientSymptomDetails { get; set; }
         public DbSet<PatientSymptoms> PatientSymptoms { get; set; }
         public DbSet<Symptoms> Symptoms { get; set; }
-       
+        public DbSet<AreaOrderOverride> AreaOrderOverrides { get; set; }
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
             if (!optionsBuilder.IsConfigured)
             {
 #warning To protect potentially sensitive information in your connection string, you should move it out of source code. You can avoid scaffolding the connection string by using the Name= syntax to read it from configuration - see https://go.microsoft.com/fwlink/?linkid=2131148. For more guidance on storing connection strings, see http://go.microsoft.com/fwlink/?LinkId=723263.
-                optionsBuilder.UseLazyLoadingProxies().UseSqlServer("Data source=.;initial catalog=SalamTechDB;Integrated security=True");
+                optionsBuilder
+                    .UseLazyLoadingProxies()
+                    .UseSqlServer(
+                        "Data source=.;initial catalog=SalamTechDB;Integrated security=True",
+                        sql =>
+                        {
+                            sql.EnableRetryOnFailure(
+                                maxRetryCount: 5,
+                                maxRetryDelay: TimeSpan.FromSeconds(10),
+                                errorNumbersToAdd: null);
+                            sql.CommandTimeout(120);
+                        }
+                    );
                 optionsBuilder.EnableSensitiveDataLogging();
               
             }
@@ -122,7 +136,18 @@ namespace SalamTech.Core.Entities
                     .HasForeignKey(d => d.PatientSymptomsId)
                     .OnDelete(DeleteBehavior.Cascade);
             });
+            modelBuilder.Entity<AreaOrderOverride>(entity =>
+            {
+                entity.ToTable("AreaOrderOverrides", "dbo"); // غيّر السكيمـا لو مختلفة
+                entity.HasKey(e => new { e.RequestAreaId, e.AreaId }); // ← PK مركّب
 
+                entity.Property(e => e.IsActive)
+                      .HasDefaultValue(true);
+
+                // فهرس لمسرّعة القراءة حسب RequestAreaId
+                entity.HasIndex(e => e.RequestAreaId)
+                      .IncludeProperties(e => new { e.AreaId, e.Rank }); // مدعوم مع SQL Server
+            });
             modelBuilder.Entity<PatientSymptomDetails>(entity =>
             {
                 entity.ToTable("PatientSymptomDetails");
@@ -569,17 +594,14 @@ namespace SalamTech.Core.Entities
                 // entity.Property(e => e.Latitude).HasMaxLength(150);
 
                 entity.Property(e => e.Logo)
-                    .IsRequired()
                     .HasMaxLength(100);
 
                 entity.Property(e => e.Longitude).HasMaxLength(150);
 
                 entity.Property(e => e.Name)
-                    .IsRequired()
                     .HasMaxLength(100);
 
                 entity.Property(e => e.NameAr)
-                    .IsRequired()
                     .HasMaxLength(100);
 
                 //entity.HasOne(d => d.Area)

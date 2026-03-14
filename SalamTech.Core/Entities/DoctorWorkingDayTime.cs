@@ -18,11 +18,11 @@ namespace SalamTech.Core.Entities
         public TimeSpan TimeTo { get; set; }
         public decimal Fees { get; set; }
         public decimal? FollowUp_Fees { get; set; }
-
-
         public int? DurationMedicalExaminationId { get; set; }
         public int? MaxNoOfPatients { get; set; }
         public bool Inactive { get; set; }
+        public string ZohoScheduleId { get; set; }
+        public string Code { get; set; }
 
         public virtual DoctorWorkingDay DoctorWorkingDay { get; set; }
         public virtual DurationMedicalExamination DurationMedicalExamination { get; set; }

@@ -4,17 +4,23 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using OfficeOpenXml;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Twilio;
+using Twilio.Rest.Verify.V2.Service;
 
 namespace SalamTech.API
 {
     public class Program
     {
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
+            // Set EPPlus License Context
+            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+
             var hasher = new PasswordHasher();
             string rawPassword = "123456";
             string hashedPassword = hasher.HashPassword(rawPassword);

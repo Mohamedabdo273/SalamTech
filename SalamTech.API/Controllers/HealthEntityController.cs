@@ -1,12 +1,16 @@
 using Helper;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 using Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using SalamTech.BLL;
 using SalamTech.BLL.Enums;
 using SalamTech.DTO;
 using SalamTech.DTO.HealthEntityDto;
+using SalamTech.Core.Entities;
 using SixLabors.ImageSharp;
 using System;
 using System.Collections.Generic;
@@ -14,15 +18,21 @@ using System.IO;
 using System.Linq;
 using System.Net.Http.Headers;
 using System.Threading.Tasks;
+using OfficeOpenXml;
+using System.Globalization;
+using SalamTech.BLL.BaseReponse;
+
 namespace SalamTech.API.Controllers
 {
-    [Authorize]
+    //[Authorize]
     [Route("api/{culture}/[controller]")]
     [ApiController]
     public class HealthEntityController : BaseController
     {
         public readonly IHealthEntityBLL _healthEntityBLL;
         public readonly IDoctorBLL _doctorBLL;
+        private readonly IUserBLL _userBLL;
+        private readonly IConfiguration _configuration;
 
 
 
@@ -30,13 +40,13 @@ namespace SalamTech.API.Controllers
         /// 
         /// </summary>
         /// <param name="healthEntityBLL"></param>
-        public HealthEntityController(IHealthEntityBLL healthEntityBLL, IDoctorBLL doctorBLL)
+        public HealthEntityController(IHealthEntityBLL healthEntityBLL, IDoctorBLL doctorBLL,IUserBLL userBLL, IConfiguration configuration)
         {
 
             _healthEntityBLL = healthEntityBLL;
             _doctorBLL = doctorBLL;
-
-
+            this._userBLL = userBLL;
+            _configuration = configuration;
         }
 
         /// <summary>
@@ -62,18 +72,16 @@ namespace SalamTech.API.Controllers
                         var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
 
 
-                        //     var folderName = Path.Combine("Images", "HealthEntity\\Logo");
-                        var folderName = Path.Combine("wwwroot", "Images\\HealthEntity\\Logo");
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                        var fileName = ContentDispositionHeaderValue.Parse(clinicLogo.ContentDisposition).FileName.Trim('"');
-                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                        var fullPath = Path.Combine(pathToSave, fileName);
-                        var dbPath = Path.Combine("/wwwroot/Images/HealthEntity/Logo/", fileName);
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
+                        var dbPath = await UploadImageToBlobAsync(imageResize, "HealthEntity/Logo");
+                        if (string.IsNullOrWhiteSpace(dbPath))
                         {
-                            imageResize.SaveAsJpeg(stream);
-                            //clinicLogo.CopyTo(stream);
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                new BaseResponse
+                                {
+                                    Message = "Failed to upload image to Azure Blob Storage",
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Sucess = false
+                                });
                         }
 
                         var response = await _healthEntityBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, healthEntityTypeEnum, dbPath, Convert.ToInt32(userId));
@@ -447,18 +455,16 @@ namespace SalamTech.API.Controllers
                         var imageResize = reSizeImage.ResizeImage(Image.Load(ID_Front.OpenReadStream()), 700, 700);
 
 
-                        //  var folderName = Path.Combine("Images", "HealthEntity\\Poly_Owner");
-                        var folderName = Path.Combine("wwwroot", "Images\\HealthEntity\\Poly_Owner");
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                        var fileName = ContentDispositionHeaderValue.Parse(ID_Front.ContentDisposition).FileName.Trim('"');
-                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                        var fullPath = Path.Combine(pathToSave, fileName);
-                        dbPath = Path.Combine("/wwwroot/Images/HealthEntity/Poly_Owner/", fileName);
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
+                        dbPath = await UploadImageToBlobAsync(imageResize, "HealthEntity/Poly_Owner");
+                        if (string.IsNullOrWhiteSpace(dbPath))
                         {
-                            imageResize.SaveAsJpeg(stream);
-                            //clinicLogo.CopyTo(stream);
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                new BaseResponse
+                                {
+                                    Message = "Failed to upload image to Azure Blob Storage",
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Sucess = false
+                                });
                         }
 
 
@@ -533,18 +539,16 @@ namespace SalamTech.API.Controllers
                         var imageResize = reSizeImage.ResizeImage(Image.Load(TaxCertificateImage.OpenReadStream()), 700, 700);
 
 
-                        //  var folderName = Path.Combine("Images", "HealthEntity\\Poly_Info");
-                        var folderName = Path.Combine("wwwroot", "Images\\HealthEntity\\Poly_Info");
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                        var fileName = ContentDispositionHeaderValue.Parse(TaxCertificateImage.ContentDisposition).FileName.Trim('"');
-                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                        var fullPath = Path.Combine(pathToSave, fileName);
-                        dbPath = Path.Combine("/wwwroot/Images/HealthEntity/Poly_Info/", fileName);
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
+                        dbPath = await UploadImageToBlobAsync(imageResize, "HealthEntity/Poly_Info");
+                        if (string.IsNullOrWhiteSpace(dbPath))
                         {
-                            imageResize.SaveAsJpeg(stream);
-                            //clinicLogo.CopyTo(stream);
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                new BaseResponse
+                                {
+                                    Message = "Failed to upload image to Azure Blob Storage",
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Sucess = false
+                                });
                         }
 
 
@@ -640,6 +644,79 @@ namespace SalamTech.API.Controllers
 
         //}
 
+        /// <summary>
+        /// Delete HealthEntity and all its related records (offers, gallery, videos, appointments, etc.)
+        /// Only Admin users (UserTypeId == 1) are authorized to delete
+        /// </summary>
+        /// <param name="healthEntityId">The ID of the HealthEntity to delete</param>
+        /// <returns>Operation status</returns>
+        [Route("[action]")]
+        [HttpDelete]
+        public async Task<ActionResult<OperationStatues>> DeleteHealthEntityWithRelations(int healthEntityId)
+        {
+            try
+            {
+                // Get user ID from token
+                var userId = GetUserIdFromToken();
+                if (string.IsNullOrEmpty(userId))
+                {
+                    return Unauthorized(
+                      new BaseResponse()
+                      {
+                          Message = "User not authenticated",
+                          MessageCode = StatusCodes.Status401Unauthorized,
+                          Sucess = false
+                      });
+                }
+
+                // Check user role authorization - only UserTypeId 1 (Admin) can delete
+                var userResponse = await _userBLL.GetUser(int.Parse(userId));
+                if (userResponse == null || userResponse.Data == null || userResponse.Data.RoleID != 1)
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                      new BaseResponse()
+                      {
+                          Message = "You are not authorized to delete HealthEntity. Only Admin users can perform this action.",
+                          MessageCode = StatusCodes.Status403Forbidden,
+                          Sucess = false
+                      });
+                }
+
+                var response = await _doctorBLL.DeleteHealthEntityWithRelations(healthEntityId);
+                if (response != null)
+                {
+                    if (response.Success)
+                    {
+                        return Ok(response);
+                    }
+                    else
+                    {
+                        return BadRequest(response);
+                    }
+                }
+                else
+                {
+                    return NotFound(
+                      new BaseResponse()
+                      {
+                          Message = "HealthEntity not found",
+                          MessageCode = StatusCodes.Status404NotFound,
+                          Sucess = false
+                      });
+                }
+            }
+            catch (Exception)
+            {
+                return BadRequest(
+                    new BaseResponse()
+                    {
+                        Message = ErrorMessage.InternalServerError,
+                        MessageCode = 500,
+                        Sucess = false
+                    });
+            }
+        }
+
 
 
         ///Poly Clinic
@@ -661,18 +738,16 @@ namespace SalamTech.API.Controllers
                         var imageResize = reSizeImage.ResizeImage(Image.Load(ID_Front.OpenReadStream()), 700, 700);
 
 
-                        //    var folderName = Path.Combine("Images", "HealthEntity\\Poly_Owner");
-                        var folderName = Path.Combine("wwwroot", "Images\\HealthEntity\\Poly_Owner");
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                        var fileName = ContentDispositionHeaderValue.Parse(ID_Front.ContentDisposition).FileName.Trim('"');
-                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                        var fullPath = Path.Combine(pathToSave, fileName);
-                        dbPath = Path.Combine("/Images/HealthEntity/Poly_Owner/", fileName);
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
+                        dbPath = await UploadImageToBlobAsync(imageResize, "HealthEntity/Poly_Owner");
+                        if (string.IsNullOrWhiteSpace(dbPath))
                         {
-                            imageResize.SaveAsJpeg(stream);
-                            //clinicLogo.CopyTo(stream);
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                new BaseResponse
+                                {
+                                    Message = "Failed to upload image to Azure Blob Storage",
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Sucess = false
+                                });
                         }
 
 
@@ -748,18 +823,16 @@ namespace SalamTech.API.Controllers
                         var imageResize = reSizeImage.ResizeImage(Image.Load(ID_Back.OpenReadStream()), 700, 700);
 
 
-                        //    var folderName = Path.Combine("Images", "HealthEntity\\Poly_Owner");
-                        var folderName = Path.Combine("wwwroot", "Images\\HealthEntity\\Poly_Owner");
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                        var fileName = ContentDispositionHeaderValue.Parse(ID_Back.ContentDisposition).FileName.Trim('"');
-                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                        var fullPath = Path.Combine(pathToSave, fileName);
-                        var dbPath = Path.Combine("/Images/HealthEntity/Poly_Owner/", fileName);
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
+                        var dbPath = await UploadImageToBlobAsync(imageResize, "HealthEntity/Poly_Owner");
+                        if (string.IsNullOrWhiteSpace(dbPath))
                         {
-                            imageResize.SaveAsJpeg(stream);
-                            //clinicLogo.CopyTo(stream);
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                new BaseResponse
+                                {
+                                    Message = "Failed to upload image to Azure Blob Storage",
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Sucess = false
+                                });
                         }
 
                         var response = await _healthEntityBLL.CreatePolyClinicOwnerBackImg(ownerDTO, dbPath);
@@ -846,18 +919,16 @@ namespace SalamTech.API.Controllers
                         var imageResize = reSizeImage.ResizeImage(Image.Load(TaxCertificateImage.OpenReadStream()), 700, 700);
 
 
-                        //    var folderName = Path.Combine("Images", "HealthEntity\\Poly_Info");
-                        var folderName = Path.Combine("wwwroot", "Images\\HealthEntity\\Poly_Info");
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                        var fileName = ContentDispositionHeaderValue.Parse(TaxCertificateImage.ContentDisposition).FileName.Trim('"');
-                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                        var fullPath = Path.Combine(pathToSave, fileName);
-                        dbPath = Path.Combine("/Images/HealthEntity/Poly_Info/", fileName);
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
+                        dbPath = await UploadImageToBlobAsync(imageResize, "HealthEntity/Poly_Info");
+                        if (string.IsNullOrWhiteSpace(dbPath))
                         {
-                            imageResize.SaveAsJpeg(stream);
-                            //clinicLogo.CopyTo(stream);
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                new BaseResponse
+                                {
+                                    Message = "Failed to upload image to Azure Blob Storage",
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Sucess = false
+                                });
                         }
 
 
@@ -932,18 +1003,16 @@ namespace SalamTech.API.Controllers
                         var imageResize = reSizeImage.ResizeImage(Image.Load(TaxCertificateImage2.OpenReadStream()), 700, 700);
 
 
-                        //    var folderName = Path.Combine("Images", "HealthEntity\\Poly_Info");
-                        var folderName = Path.Combine("wwwroot", "Images\\HealthEntity\\Poly_Info");
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-
-                        var fileName = ContentDispositionHeaderValue.Parse(TaxCertificateImage2.ContentDisposition).FileName.Trim('"');
-                        fileName = Guid.NewGuid() + Path.GetExtension(fileName);
-                        var fullPath = Path.Combine(pathToSave, fileName);
-                        var dbPath = Path.Combine("/wwwroot/Images/HealthEntity/Poly_Info/", fileName);
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
+                        var dbPath = await UploadImageToBlobAsync(imageResize, "HealthEntity/Poly_Info");
+                        if (string.IsNullOrWhiteSpace(dbPath))
                         {
-                            imageResize.SaveAsJpeg(stream);
-                            //clinicLogo.CopyTo(stream);
+                            return StatusCode(StatusCodes.Status500InternalServerError,
+                                new BaseResponse
+                                {
+                                    Message = "Failed to upload image to Azure Blob Storage",
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Sucess = false
+                                });
                         }
 
                         var response = await _healthEntityBLL.CreatePolyClinicInfoImg2(info, dbPath);
@@ -1294,8 +1363,351 @@ namespace SalamTech.API.Controllers
             return NotFound(response.Message);
         }
 
+        /// <summary>
+        /// Import HealthEntity data from Excel file
+        /// </summary>
+        /// <param name="file">Excel file containing HealthEntity data</param>
+        /// <param name="healthEntityTypeId">Type of HealthEntity to import</param>
+        /// <returns>Operation status with count of imported records</returns>
+        [HttpPost("import-from-excel")]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)] // 100MB limit
+        [RequestSizeLimit(104857600)]
+        public async Task<ActionResult<Response<int>>> ImportFromExcel(IFormFile file, int healthEntityTypeId) 
+        {
+            try
+            {
+                if (file == null || file.Length == 0)
+                {
+                    return BadRequest(new Response<int> 
+                    { 
+                        Success = false, 
+                        Message = "Please select a file to upload.",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                if (!Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new Response<int> 
+                    { 
+                        Success = false, 
+                        Message = "Only .xlsx files are allowed.",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                //var userId = GetUserIdFromToken();
+                //if (string.IsNullOrEmpty(userId))
+                //{
+                //    return Unauthorized(new Response<int> 
+                //    { 
+                //        Success = false, 
+                //        Message = "User not authenticated.",
+                //        MessageCode = StatusCodes.Status401Unauthorized
+                //    });
+                //}
+
+                var healthEntities = new List<HealthEntity>();
+                var errors = new List<string>();
+                int rowNumber = 2; // Start from row 2 (1-based) to skip header
+
+                using (var stream = new MemoryStream())
+                {
+                    await file.CopyToAsync(stream);
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var worksheet = package.Workbook.Worksheets[0];
+                        var rowCount = worksheet.Dimension?.Rows ?? 0;
+
+                        // Validate header row
+                        var headerRow = 1;
+                        var expectedHeaders = new[] { "Name", "NameAr", "CityId", "PhoneNumbers", "Address" };
+                        for (int i = 0; i < expectedHeaders.Length; i++)
+                        {
+                            var header = worksheet.Cells[headerRow, i + 1].Text?.Trim();
+                            if (header != expectedHeaders[i])
+                            {
+                                return BadRequest(new Response<int>
+                                {
+                                    Success = false,
+                                    Message = $"Invalid Excel format. Expected header at column {i + 1} to be '{expectedHeaders[i]}' but found '{header}'",
+                                    MessageCode = StatusCodes.Status400BadRequest
+                                });
+                            }
+                        }
+
+                        // Process data rows
+                        for (rowNumber = 2; rowNumber <= rowCount; rowNumber++)
+                        {
+                            try
+                            {
+                                var name = worksheet.Cells[rowNumber, 1].Text?.Trim();
+                                var nameAr = worksheet.Cells[rowNumber, 2].Text?.Trim();
+                                var cityIdStr = worksheet.Cells[rowNumber, 3].Text?.Trim();
+                                var phone = worksheet.Cells[rowNumber, 4].Text?.Trim();
+                                var address = worksheet.Cells[rowNumber, 5].Text?.Trim();
+
+                                var rowErrors = new List<string>();
+                                if (string.IsNullOrWhiteSpace(name))
+                                    rowErrors.Add("Name is required");
+                                if (string.IsNullOrWhiteSpace(nameAr))
+                                    rowErrors.Add("NameAr is required");
+                                if (string.IsNullOrWhiteSpace(address))
+                                    rowErrors.Add("address is required");
+                                int cityId = 0; 
+                                if (string.IsNullOrWhiteSpace(cityIdStr) || !int.TryParse(cityIdStr, out cityId))
+                                {
+                                    rowErrors.Add("Valid CityId is required");
+                                }
+
+                                if (rowErrors.Any())
+                                {
+                                    errors.Add($"Row {rowNumber}: {string.Join(", ", rowErrors)}");
+                                    continue;
+                                }
+
+                               
+
+                                var healthEntity = new HealthEntity
+                                {
+                                    Name = name,
+                                    NameAr = nameAr,
+                                    CityId = cityId,
+                                    CountryId=1,
+                                    Address = address,
+                                    HealthEntityTypeId = healthEntityTypeId,
+                                    CreatedDate = DateTime.Now,
+                                    Inactive = false,
+                                    IsApproved = true,
+                                    HealthEntityPhones = string.IsNullOrWhiteSpace(phone) ? 
+                                        new List<HealthEntityPhone>() : 
+                                        new List<HealthEntityPhone> 
+                                        { 
+                                            new HealthEntityPhone 
+                                            { 
+                                                Phone = phone,
+                                                Name = "Primary",
+                                                NameAr = "رئيسي"
+                                            } 
+                                        }
+                                };
+
+                                healthEntities.Add(healthEntity);
+                            }
+                            catch (Exception ex)
+                            {
+                                errors.Add($"Error processing row {rowNumber}: {ex.Message}");
+                            }
+                        }
+                    }
+                }
 
 
 
+                if (!healthEntities.Any())
+                {
+                    var errorMessage = "No valid data found in the Excel file.";
+                    if (errors.Any())
+                    {
+                        errorMessage += "\n\nErrors:\n" + string.Join("\n", errors);
+                    }
+
+                    return BadRequest(new Response<int> 
+                    { 
+                        Success = false, 
+                        Message = errorMessage,
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                // Save to database
+                var successCount = 0;
+                foreach (var entity in healthEntities)
+                {
+                    try
+                    {
+                        // Use your existing BLL method to save the entity
+                        var result = await _healthEntityBLL.CreateHealthEntityFromImport(entity);
+                        if (result.Success)
+                            successCount++;
+                        else
+                            errors.Add($"Failed to save {entity.Name}: {result.Message}");
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add($"Error saving {entity.Name}: {ex.Message}");
+                    }
+                }
+
+                // Build the response message with success/error details
+                var message = $"Successfully imported {successCount} out of {healthEntities.Count} records.";
+                if (errors.Any())
+                {
+                    message += "\n\nErrors:\n" + string.Join("\n", errors);
+                }
+
+                var response = new Response<int>
+                {
+                    Success = successCount > 0,
+                    Message = message,
+                    Data = successCount,
+                    MessageCode = successCount > 0 ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest
+                };
+
+                if (successCount > 0)
+                    return Ok(response);
+                else
+                    return BadRequest(response);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<int> 
+                { 
+                    Success = false, 
+                    Message = $"An error occurred while processing the file: {ex.Message}",
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        /// <summary>
+        /// Update HealthEntity Address from Excel file (NameAr, Address columns)
+        /// </summary>
+        /// <param name="excelFile">Excel file with NameAr and Address columns</param>
+        /// <returns>Update result summary</returns>
+        [HttpPost("UpdateAddressFromExcel")]
+        public async Task<IActionResult> UpdateAddressFromExcel(
+      IFormFile excelFile)
+        {
+            try
+            {
+                if (excelFile == null || excelFile.Length == 0)
+                {
+                    return BadRequest(new Response<UpdateHealthEntityAddressExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "Please upload a valid Excel file",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                // Validate file extension
+                var fileExtension = Path.GetExtension(excelFile.FileName).ToLower();
+                if (fileExtension != ".xlsx" && fileExtension != ".xls")
+                {
+                    return BadRequest(new Response<UpdateHealthEntityAddressExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "Only Excel files (.xlsx, .xls) are allowed",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var addressUpdates = new List<UpdateHealthEntityAddressDto>();
+
+                // Read Excel file
+                using (var stream = new MemoryStream())
+                {
+                    await excelFile.CopyToAsync(stream);
+                    stream.Position = 0;
+
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var workSheet = package.Workbook.Worksheets[0];
+                        int rowCount = workSheet.Dimension?.Rows ?? 0;
+
+                        if (rowCount == 0)
+                        {
+                            return BadRequest(new Response<UpdateHealthEntityAddressExcelResultDto>
+                            {
+                                Success = false,
+                                Message = "Excel file is empty",
+                                MessageCode = StatusCodes.Status400BadRequest
+                            });
+                        }
+
+                        for (int row = 2; row <= rowCount; row++)
+                        {
+                            var idCell = workSheet.Cells[row, 1]?.Value?.ToString()?.Trim();
+                            var addressCell = workSheet.Cells[row, 2]?.Value?.ToString()?.Trim();
+
+                            if (long.TryParse(idCell, out var id) && id > 0)
+                            {
+                                addressUpdates.Add(new UpdateHealthEntityAddressDto
+                                {
+                                    Id = id,
+                                    Address = addressCell
+                                });
+                            }
+                        }
+
+                    }
+                }
+
+                if (addressUpdates.Count == 0)
+                {
+                    return BadRequest(new Response<UpdateHealthEntityAddressExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "No valid data found in Excel file",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                // Call BLL method
+                var response = await _healthEntityBLL.UpdateHealthEntityAddressFromExcel(addressUpdates);
+
+                if (response.Success)
+                {
+                    return Ok(response);
+                }
+                else
+                {
+                    return BadRequest(response);
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<UpdateHealthEntityAddressExcelResultDto>
+                {
+                    Success = false,
+                    Message = $"An error occurred while processing the file: {ex.Message}",
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        private async Task<string> UploadImageToBlobAsync(Image image, string blobFolder)
+        {
+            var connectionString = _configuration["AzureBlob:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connectionString))
+                return null;
+
+            var containerName = _configuration["AzureBlob:ContainerName"];
+            if (string.IsNullOrWhiteSpace(containerName))
+                containerName = "images";
+
+            var blobPath = $"{blobFolder.Trim('/')}/{Guid.NewGuid():N}.jpg";
+
+            var containerClient = new BlobContainerClient(connectionString, containerName);
+            await containerClient.CreateIfNotExistsAsync(PublicAccessType.Blob);
+
+            var blobClient = containerClient.GetBlobClient(blobPath);
+            using var stream = new MemoryStream();
+            image.SaveAsJpeg(stream);
+            stream.Position = 0;
+
+            await blobClient.UploadAsync(stream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders
+                {
+                    ContentType = "image/jpeg"
+                }
+            });
+
+            return blobClient.Uri.ToString();
+        }
     }
 }
+
+

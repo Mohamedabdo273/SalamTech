@@ -1,29 +1,33 @@
-﻿using AutoMapper;
+using AutoMapper;
 using FluentValidation;
+using Localization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Validation;
 using SalamTech.Core.Entities;
 using SalamTech.Core.Infrastructure;
 using SalamTech.DTO;
+using SalamTech.DTO.Appointment;
+using SalamTech.DTO.HealthEntityDto;
 using SalamTech.DTO.Patient;
+using SalamTech.DTO.PatientAccount;
 using SalamTech.Repositroy.Base;
 using System;
 using System.Collections.Generic;
+using System.Data.Entity.Core.Metadata.Edm;
 using System.Linq;
-using Localization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
-using SalamTech.DTO.Appointment;
-using SalamTech.DTO.PatientAccount;
-using SalamTech.DTO.HealthEntityDto;
-using System.Security.Cryptography;
-using Microsoft.Extensions.Options;
 
 namespace SalamTech.BLL
 {
     public class PatientBLL : BaseBLL, IPatientBLL
     {
+        private readonly ILogger<PatientBLL> _logger;
+        private readonly IPatientRelationshipTypeBLL patientRelationshipTypeBLL;
         private IRepository<Patient> _PatientRepository;
         private IRepository<Doctor> _DoctorRepository;
 
@@ -60,7 +64,7 @@ namespace SalamTech.BLL
                     IDoctorBLL doctorBLL, IRepository<HealthEntity_Offers> healthEntity_OffersRepository, IRepository<DoctorWorkingDayTime> doctorWorkingDayTimeRepository, IRepository<HealthEntity> healthEntityRepository, IRepository<Invoice> invoiceRepository, IRepository<InvoiceItems> invoiceItemRepository, IRepository<Symptoms> symptomsRepository, IRepository<PatientSymptoms> patientSymptomsRepository,
                     IRepository<PatientSymptomDetails> patientSymptomDetailRepository, IRepository<DoctorResponses> doctorResponseRepository,
 
-                    IRepository<User> userRepository, INotificationService notificationSrv
+                    IRepository<User> userRepository, INotificationService notificationSrv, ILogger<PatientBLL> logger,IPatientRelationshipTypeBLL patientRelationshipTypeBLL
                     ) : base(mapper)
         {
             _DoctorRepository = doctorrepository;
@@ -88,6 +92,8 @@ namespace SalamTech.BLL
             _patientSymptomsRepository = patientSymptomsRepository;
             _patientSymptomDetail = patientSymptomDetailRepository;
             _doctorResponseRepository = doctorResponseRepository;
+            _logger = logger;
+            this.patientRelationshipTypeBLL = patientRelationshipTypeBLL;
         }
 
 
@@ -532,16 +538,36 @@ namespace SalamTech.BLL
             var response = new Response<GetPatientDetails>();
             try
             {
-                var outputEntityList = _patientAppointmentRepository.Get(ga => ga.Id == appointmentId);
+                var outputEntityList = _patientAppointmentRepository
+    .Where(ga => ga.Id == appointmentId)
+    .Include(pa => pa.Patient)
+        .ThenInclude(p => p.City)
+    .Include(pa => pa.Patient)
+        .ThenInclude(p => p.Area)
+    .FirstOrDefault();
+
+                if (outputEntityList?.Patient == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Appointment not found";
+                    return response;
+                }
+
                 var mapperOutput = _mapper.Map<GetPatientDetails>(outputEntityList, opts => opts.Items["Lang"] = lang);
                 mapperOutput.PatientAge = GetpatientAgeByBirthday(outputEntityList.Patient.Birthdate);
-                //foreach (var item in mapperOutput)
-                //{
-                //    item.PatientAge = GetpatientAgeByBirthday(item.PatientBirthDate);
-                //}
-                //var patientImage = outputEntityList.Select(o => o.Patient.Image);
+
+                // Map address details
+                mapperOutput.CityName = lang?.ToLower() == "ar" ? outputEntityList.Patient.City?.NameAr : outputEntityList.Patient.City?.Name;
+                mapperOutput.AreaName = lang?.ToLower() == "ar" ? outputEntityList.Patient.Area?.NameAr : outputEntityList.Patient.Area?.Name;
+                mapperOutput.BlockNo = outputEntityList.Patient.BlockNo;
+                mapperOutput.FloorNo = outputEntityList.Patient.FloorNo?.ToString();
+                
                 var outputEntity = await _patientMedicalInfoRepository.GetAsync(us => us.PatientId == outputEntityList.PatientId);
-                mapperOutput.getPatientMedicalInfoDto = _mapper.Map<GetPatientMedicalInfoDto>(outputEntity, opts => opts.Items["Lang"] = lang);
+                if (outputEntity != null)
+                {
+                    mapperOutput.getPatientMedicalInfoDto = _mapper.Map<GetPatientMedicalInfoDto>(outputEntity, opts => opts.Items["Lang"] = lang);
+                }
 
                 response.Data = mapperOutput;
 
@@ -786,40 +812,80 @@ namespace SalamTech.BLL
             var response = new Response<GetBookingInformationDetails>();
             try
             {
+
                 var patient = await _PatientRepository.GetAsync(pa => pa.UserId == userId);
                 if (patient != null)
                 {
+                    // Convert to local timezone (UTC+2 for Egypt)
+                    var localTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time");
+                    var serverNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, localTimeZone);
+                    var appointmentLocalTime = patientAppointmentDto.AppointmentDate.Kind == DateTimeKind.Utc
+                        ? TimeZoneInfo.ConvertTimeFromUtc(patientAppointmentDto.AppointmentDate, localTimeZone)
+                        : patientAppointmentDto.AppointmentDate;
 
-
-                    if (patientAppointmentDto.AppointmentDate.Date < DateTime.Now.Date)
+                    // Validate appointment date
+                    if (appointmentLocalTime.Date < serverNow.Date)
                     {
                         _unitOfWork.Dispose();
                         response.Success = false;
                         response.MessageCode = 206;
-                        response.Message = "Can not book old Dates";
+                        response.Message = lang == "en"
+                            ? $"Cannot book appointments for past dates: {appointmentLocalTime:dd-MM-yyyy}"
+                            : $"لا يمكن حجز موعد في تاريخ سابق: {appointmentLocalTime:dd-MM-yyyy}";
                         return response;
                     }
-                    if (patientAppointmentDto.AppointmentDate.Date == DateTime.Now.Date)
+                    // Validate DoctorWorkingDayTimeId exists and belongs to the doctor before insert to avoid FK errors
+                    if (!patientAppointmentDto.DoctorWorkingDayTimeId.HasValue || patientAppointmentDto.DoctorWorkingDayTimeId.Value <= 0)
                     {
-                        if (patientAppointmentDto.AppointmentDate.TimeOfDay <= DateTime.Now.AddHours(3).TimeOfDay)
-                        {
-                            _unitOfWork.Dispose();
-                            response.Success = false;
-                            response.MessageCode = 207;
-                            response.Message = "Can not book old Dates " + DateTime.Now.ToString();
+                        _unitOfWork.Dispose();
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = lang == "en" ? "Time slot is required" : "يجب اختيار وقت الموعد";
+                        return response;
+                    }
 
-                            return response;
-                        }
+                    var selectedSlot = _doctorWorkingDayTimeRepository.Where(a => a.Id == patientAppointmentDto.DoctorWorkingDayTimeId.Value)
+                        .Include(a => a.DoctorWorkingDay.HealthEntityDoctor)
+                        .Include(a => a.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType)
+                        .FirstOrDefault();
+                    if (selectedSlot == null)
+                    {
+                        _unitOfWork.Dispose();
+                        response.Success = false;
+                        response.MessageCode = 404;
+                        response.Message = lang == "en" ? "Selected time slot not found" : "وقت الموعد المختار غير موجود";
+                        return response;
+                    }
+                    if (selectedSlot.DoctorWorkingDay?.HealthEntityDoctor?.DoctorId != patientAppointmentDto.DoctorId)
+                    {
+                        _unitOfWork.Dispose();
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = lang == "en" ? "Time slot does not belong to this doctor" : "الوقت المختار لا يخص هذا الطبيب";
+                        return response;
+                    }
+
+                    // Validate appointment time for current date
+                    if (appointmentLocalTime.Date == serverNow.Date &&
+                        appointmentLocalTime.TimeOfDay <= serverNow.TimeOfDay)
+                    {
+                        _unitOfWork.Dispose();
+                        response.Success = false;
+                        response.MessageCode = 207;
+                        response.Message = lang == "en"
+                            ? $"Cannot book an appointment for a time that has already passed. Current time is {serverNow:hh}:{serverNow:mm} {(serverNow.Hour < 12 ? "AM" : "PM")}"
+                            : $"لا يمكن حجز موعد في وقت سابق للوقت الحالي. الوقت الحالي هو {serverNow:hh}:{serverNow:mm} {(serverNow.Hour < 12 ? "ص" : "م")}";
+                        return response;
                     }
                     if (patientAppointmentDto.IsBookingForAnotherPatient)
                     {
-                        if (string.IsNullOrEmpty(patientAppointmentDto.AnotherPatientFullName) ||
-                            string.IsNullOrEmpty(patientAppointmentDto.AnotherPatientPhone))
+                        if (string.IsNullOrEmpty(patientAppointmentDto.AnotherPatientFullName) 
+                            )
                         {
                             _unitOfWork.Dispose();
                             response.Success = false;
                             response.MessageCode = 400;
-                            response.Message = "Another patient name and phone are required";
+                            response.Message = "Another patient name is required";
                             return response;
                         }
                     }
@@ -841,8 +907,8 @@ namespace SalamTech.BLL
 
                     if (patientAppointmentDto.IsBookingForAnotherPatient)
                     {
+                        patientAppointment.RelationshipTypeId = patientAppointmentDto.RelationshipTypeId;
                         patientAppointment.AnotherPatientFullName = patientAppointmentDto.AnotherPatientFullName;
-                        patientAppointment.AnotherPatientPhone = patientAppointmentDto.AnotherPatientPhone;
                     }
                     else
                     {
@@ -864,77 +930,211 @@ namespace SalamTech.BLL
                         }
                         else
                         {
-                            var schedule = _doctorWorkingDayTimeRepository.Where(a => a.Id == patientAppointmentDto.DoctorWorkingDayTimeId).FirstOrDefault();
-                            if (schedule != null)
-                            {
-                                patientAppointment.Fees = schedule.Fees;
-                                patientAppointment.MedicalExaminationTypeID = schedule.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId;
-                            }
+                            patientAppointment.Fees = selectedSlot.Fees;
+                            patientAppointment.MedicalExaminationTypeID = selectedSlot.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId;
                         }
                         var rowdata = "sassasaas==" + patientAppointmentDto.Fawryrefnum + "sasasasa" +
-                            patientAppointment.Fees.ToString("0.00") + "ssaassasasasasasa";
+                         patientAppointment.Fees.ToString("0.00") + "ssaassasasasasasa";
                         patientAppointment.FawrySign = ComputeSha256Hash(rowdata);
                         _unitOfWork.Commit();
                         var currentAppointment = _patientAppointmentRepository.Where(s => s.Id == outputEntity.Entity.Id).Include(a => a.Doctor).Include(a => a.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType).FirstOrDefault();
                         var Appointment = _mapper.Map<GetBookingInformationDetails>(currentAppointment);
-                        var doc = _DoctorRepository.Where(a => a.Id == currentAppointment.DoctorId).FirstOrDefault();
+                        var doc = _DoctorRepository.Where(a => a.Id == currentAppointment.DoctorId)
+                            .Include(d => d.User)
+                            .Include(d => d.Specialist)
+                            .Include(d => d.SeniorityLevel)
+                            .FirstOrDefault();
                         Appointment.MedicalExaminationTypeName =
                            lang == "en" ? patientAppointment.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Name
                            : patientAppointment.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.NameAr;
-                        Appointment.doctorDto = _mapper.Map<GetDoctorDto>(doc);
+                        var doctorDto = _mapper.Map<GetDoctorDto>(doc);
+                        // Set doctor name based on language
+                        doctorDto.FullName = lang == "en" ? doc.FullName?.Replace("*", " ") : doc.FullNameAr?.Replace("*", " ") ?? doc.FullName?.Replace("*", " ");
+                        // Set specialization based on language if available
+                        if (doc.Specialist != null)
+                        {
+                            doctorDto.SpecialistName = lang == "en" ? doc.Specialist.Name : doc.Specialist.NameAr;
+                        }
+                        // Set seniority level based on language if available
+                        if (doc.SeniorityLevel != null)
+                        {
+                            doctorDto.SeniorityLevelName = lang == "en" ? doc.SeniorityLevel.Name : doc.SeniorityLevel.NameAr;
+                        }
+                        Appointment.doctorDto = doctorDto;
                         Appointment.DoctorWorkingDayTimeId = patientAppointmentDto.DoctorWorkingDayTimeId;
                         Appointment.IsBook = patientAppointmentDto.IsBook;
                         Appointment.Fees = patientAppointment.DoctorWorkingDayTime.Fees;
                         var clinic = patientAppointment.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity;
-
+                        var relationshipTypeName = "";
+                        if (patientAppointment.RelationshipTypeId.HasValue)
+                        {
+                            var relationshipType = await this.patientRelationshipTypeBLL.GetById(patientAppointment.RelationshipTypeId.Value);
+                            if (relationshipType != null)
+                            {
+                                relationshipTypeName = lang == "en" ? relationshipType.Data.Name : relationshipType.Data.NameAr;
+                            }
+                            else
+                            {
+                                relationshipTypeName = patientAppointment.RelationshipTypeId.ToString();
+                            }
+                        }
                         Appointment.Clinic = _mapper.Map<GetDoctorClinicDto>(clinic);
                         string title = "حجز موعد";
-                        var fcm = doc.User.FCM;
+                        var fcm = doc?.User?.FCM;
                         if (fcm != null && fcm.Length > 10)
                         {
                             StringBuilder body = new StringBuilder();
-                            body.Append(" تم حجز موعد ");
-                            body.Append(" المريض : ");
-                            body.Append(patientAppointment.Patient.FullName);
+                            if (lang == "en")
+                            {
+                                body.Append("New appointment ");
+                                body.Append(patientAppointment.IsBookingForAnotherPatient == true ? "booked for another person" : "booked");
+                                body.AppendLine();
+                                body.Append("Patient: ");
+                                body.Append(patientAppointment.IsBookingForAnotherPatient == true ? 
+                                    $"{patientAppointment.AnotherPatientFullName} (Booked by: {patientAppointment.Patient.FullName})" : 
+                                    patientAppointment.Patient.FullName);
+                                body.AppendLine();
+                                if (patientAppointment.IsBookingForAnotherPatient == true && patientAppointment.RelationshipTypeId.HasValue)
+                                {
+                                    body.Append("Relationship: ");
+                                    // You might want to get the relationship type name from the database
+                                    body.Append(relationshipTypeName);
+                                    body.AppendLine();
+                                }
+                                body.Append("Appointment Date: ");
+                                body.Append(patientAppointment.AppointmentDate.ToString("dd-MM-yyyy hh:mm tt"));
+                            }
+                            else
+                            {
+                                body.Append(patientAppointment.IsBookingForAnotherPatient == true ? 
+                                    "تم حجز موعد لشخص آخر" : "تم حجز موعد");
+                                body.AppendLine();
+                                body.Append("المريض : ");
+                                body.Append(patientAppointment.IsBookingForAnotherPatient == true ? 
+                                    $"{patientAppointment.AnotherPatientFullName} (تم الحجز بواسطة: {patientAppointment.Patient.FullNameAr})" : 
+                                    patientAppointment.Patient.FullNameAr);
+                                body.AppendLine();
+                                if (patientAppointment.IsBookingForAnotherPatient == true && patientAppointment.RelationshipTypeId.HasValue)
+                                {
+                                    body.Append("صلة القرابة: ");
+                                    // You might want to get the relationship type name from the database
+                                    body.Append(relationshipTypeName);
+                                    body.AppendLine();
+                                }
+                                body.Append("تاريخ الموعد : ");
+                                body.Append(patientAppointment.AppointmentDate.ToString("dd-MM-yyyy hh:mm tt"));
+                            }
                             body.AppendLine();
-                            body.Append(" تاريخ الموعد : ");
-                            body.Append(patientAppointment.AppointmentDate.ToString("yyyy-MM-dd hh:mm tt"));
-                            body.AppendLine();
 
+                            await _notificationSrv.Sendreminder(
+                                lang == "en" ? "New Appointment" : "حجز موعد جديد", 
+                                body.ToString(), 
+                                fcm, 
+                                doc.User.Id
+                            );
 
-
-                            await _notificationSrv.Sendreminder(title, body.ToString(), fcm, doc.User.Id);
-
+                        }
+                        else
+                        {
+                            _logger?.LogWarning("Doctor FCM is missing. DoctorId={DoctorId}, UserId={UserId}", doc?.Id, doc?.User?.Id);
                         }
                         var Patfcm = patient.User.FCM;
                         if (Patfcm != null && Patfcm.Length > 10)
                         {
                             var he = patientAppointment.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity;
-                            var adress = he.City.NameAr + " - " + he.Area.NameAr + "- ";
-                            if (he.Address != null)
+                            
+                            // Build address based on language
+                            string address;
+                            if (lang == "en")
+                            {
+                                address = (he.City?.Name ?? "") + " - " + (he.Area?.Name ?? "") + "- ";
+                                if (!string.IsNullOrEmpty(he.Address))
+                                    address += he.Address + " ";
+                                if (!string.IsNullOrEmpty(he.Street))
+                                    address += "Street: " + he.Street + " ";
+                                if (!string.IsNullOrEmpty(he.BlockNo))
+                                    address += "Block: " + he.BlockNo + " ";
+                                if (he.FloorNo.HasValue)
+                                    address += "Floor: " + he.FloorNo.Value + " ";
+                                if (!string.IsNullOrEmpty(he.ApartmentNo))
+                                    address += "Apartment: " + he.ApartmentNo + " ";
+                            }
+                            else
+                            {
+                                address = (he.City?.NameAr ?? "") + " - " + (he.Area?.NameAr ?? "") + "- ";
+                                if (!string.IsNullOrEmpty(he.Address))
+                                    address += he.Address + " ";
+                                if (!string.IsNullOrEmpty(he.Street))
+                                    address += "الشارع " + he.Street + " ";
+                                if (!string.IsNullOrEmpty(he.BlockNo))
+                                    address += "رقم البلوك " + he.BlockNo + " ";
+                                if (he.FloorNo.HasValue)
+                                    address += "رقم الدور " + he.FloorNo.Value + " ";
+                                if (!string.IsNullOrEmpty(he.ApartmentNo))
+                                    address += "رقم الشقة " + he.ApartmentNo + " ";
+                            }
 
-                                adress += " الشارع " + he.Street + " ";
-                            if (he.BlockNo != null)
-                                adress += " رقم البلوك " + he.BlockNo + " ";
-                            if (he.FloorNo != null)
-                                adress += " رقم الدور " + he.FloorNo + " ";
-                            if (he.ApartmentNo != null)
-                                adress += " رقم الشقة " + he.ApartmentNo + " ";
                             StringBuilder Patbody = new StringBuilder();
-                            Patbody.Append(" تم حجز موعد ");
-                            Patbody.Append(" الطبيب : ");
-                            Patbody.Append(patientAppointment.Doctor.FullName);
-                            Patbody.AppendLine();
-                            Patbody.Append(" تاريخ الموعد : ");
-                            Patbody.Append(patientAppointment.AppointmentDate.ToString("yyyy-MM-dd hh:mm tt"));
-                            Patbody.AppendLine();
-                            Patbody.Append(" العنوان ");
-                            Patbody.Append(adress);
+                            if (lang == "en")
+                            {
+                                Patbody.Append(patientAppointment.IsBookingForAnotherPatient == true ? 
+                                    "You have booked an appointment for someone else" : 
+                                    "Your appointment has been booked");
+                                Patbody.Append(" with Dr. ");
+                                Patbody.Append(patientAppointment.Doctor.FullName?.Replace("*", " ") ?? string.Empty);
+                                Patbody.AppendLine();
+                                if (patientAppointment.IsBookingForAnotherPatient == true)
+                                {
+                                    Patbody.Append("Patient: ");
+                                    Patbody.Append(patientAppointment.AnotherPatientFullName);
+                                    Patbody.AppendLine();
+                                    if (patientAppointment.RelationshipTypeId.HasValue)
+                                    {
+                                        Patbody.Append("Relationship: ");
+                                        // You might want to get the relationship type name from the database
+                                        Patbody.Append(relationshipTypeName);
+                                        Patbody.AppendLine();
+                                    }
+                                }
+                                Patbody.Append("Appointment Date: ");
+                                Patbody.Append(patientAppointment.AppointmentDate.ToString("dd-MM-yyyy hh:mm tt"));
+                                Patbody.AppendLine();
+                                Patbody.Append("Location: ");
+                            }
+                            else
+                            {
+                                Patbody.Append(patientAppointment.IsBookingForAnotherPatient == true ? 
+                                    "لقد قمت بحجز موعد لشخص آخر مع د/ " : 
+                                    "تم حجز موعد مع د/ ");
+                                Patbody.Append(patientAppointment.Doctor.FullNameAr?.Replace("*", " ") ?? string.Empty);
+                                Patbody.AppendLine();
+                                if (patientAppointment.IsBookingForAnotherPatient == true)
+                                {
+                                    Patbody.Append("اسم المريض: ");
+                                    Patbody.Append(patientAppointment.AnotherPatientFullName);
+                                    Patbody.AppendLine();
+                                    if (patientAppointment.RelationshipTypeId.HasValue)
+                                    {
+                                        Patbody.Append("صلة القرابة: ");
+                                        // You might want to get the relationship type name from the database
+                                        Patbody.Append(relationshipTypeName);
+                                        Patbody.AppendLine();
+                                    }
+                                }
+                                Patbody.Append("تاريخ الموعد : ");
+                                Patbody.Append(patientAppointment.AppointmentDate.ToString("dd-MM-yyyy hh:mm tt"));
+                                Patbody.AppendLine();
+                                Patbody.Append("العنوان: ");
+                            }
+                            Patbody.Append(address);
                             Patbody.AppendLine();
 
-
-
-                            await _notificationSrv.Sendreminder(title, Patbody.ToString(), Patfcm, patient.User.Id);
+                            await _notificationSrv.Sendreminder(
+                                lang == "en" ? "Appointment Booked" : "تم حجز الموعد", 
+                                Patbody.ToString(), 
+                                Patfcm, 
+                                patient.User.Id
+                            );
                         }
                         response.Data = Appointment;
                         response.Success = true;
@@ -945,11 +1145,14 @@ namespace SalamTech.BLL
 
 
                         GetBookingInformationDetails det = new GetBookingInformationDetails();
-                        det.AppointmentDate = patientAppointmentDto.AppointmentDate.ToString("yyyy-MM-dd HH:mm:ss");
-                        var doctor = _DoctorRepository.GetById(patientAppointmentDto.DoctorId);
+                        det.AppointmentDate = patientAppointmentDto.AppointmentDate.ToString("dd-MM-yyyy HH:mm:ss");
+                        var doctor = _DoctorRepository.Where(d => d.Id == patientAppointmentDto.DoctorId)
+                            .Include(d => d.Specialist)
+                            .Include(d => d.SeniorityLevel)
+                            .FirstOrDefault();
                         det.DoctorName = doctor.FullName.Replace('*', ' ');
                         det.PatientName = patient.FullName.Replace('*', ' ');
-                        det.PatientNumber = patient.User.Phone;
+                        det.PatientNumber = patient?.User?.Phone ?? string.Empty;
                         if (patientAppointmentDto.HealthEntity_OffersID.HasValue)
                         {
                             det.Fees = _healthEntity_OffersRepository.GetById(patientAppointmentDto.HealthEntity_OffersID.Value).PriceAfter;
@@ -963,22 +1166,50 @@ namespace SalamTech.BLL
                                 det.Fees = schedule.Fees;
                             }
                         }
-                        //  det.Fees = _doctorWorkingDayTimeRepository.Where(a => a.Id == patientAppointmentDto.DoctorWorkingDayTimeId).FirstOrDefault().Fees;
-                        det.doctorDto = _mapper.Map<GetDoctorDto>(doctor);
+                        var doctorDto = _mapper.Map<GetDoctorDto>(doctor);
+                        // Set doctor name based on language
+                        doctorDto.FullName = lang == "en" ? doctor.FullName?.Replace("*", " ") : doctor.FullNameAr?.Replace("*", " ") ?? doctor.FullName?.Replace("*", " ");
+                        // Set specialization based on language if available
+                        if (doctor.Specialist != null)
+                        {
+                            doctorDto.SpecialistName = lang == "en" ? doctor.Specialist.Name : doctor.Specialist.NameAr;
+                        }
+                        // Set seniority level based on language if available
+                        if (doctor.SeniorityLevel != null)
+                        {
+                            doctorDto.SeniorityLevelName = lang == "en" ? doctor.SeniorityLevel.Name : doctor.SeniorityLevel.NameAr;
+                        }
+                        det.doctorDto = doctorDto;
                         var dt = _doctorWorkingDayTimeRepository.Where(a => a.Id == patientAppointmentDto.DoctorWorkingDayTimeId)
                                .Include(a => a.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType)
                                .Include(a => a.DoctorWorkingDay.HealthEntityDoctor.HealthEntity)
                                .FirstOrDefault();
 
-                        det.MedicalExaminationTypeName =
-                          lang == "en" ? dt.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Name
-                          : dt.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.NameAr;
-                        det.MedicalExaminationTypeId = dt.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Id;
+                        // Add null checks for MedicalExaminationType
+                        var medicalExaminationType = dt?.DoctorWorkingDay?.DoctorMedicalExaminationType?.MedicalExaminationType;
+                        if (medicalExaminationType != null)
+                        {
+                            det.MedicalExaminationTypeName = lang == "en"
+                                ? medicalExaminationType.Name
+                                : medicalExaminationType.NameAr;
+                            det.MedicalExaminationTypeId = medicalExaminationType.Id;
+                        }
+                        else
+                        {
+                            det.MedicalExaminationTypeName = lang == "en" ? "Not Specified" : "غير محدد";
+                            det.MedicalExaminationTypeId = 0; // Using 0 as default value instead of null
+                        }
+
                         det.DoctorWorkingDayTimeId = patientAppointmentDto.DoctorWorkingDayTimeId;
                         det.IsBook = patientAppointmentDto.IsBook;
 
-
-                        var clinic = dt.DoctorWorkingDay.HealthEntityDoctor.HealthEntity;
+                        // Add null checks for clinic
+                        var clinic = dt?.DoctorWorkingDay?.HealthEntityDoctor?.HealthEntity;
+                        if (clinic == null)
+                        {
+                            // Log warning if logger is available
+                            _logger?.LogWarning("Clinic information is missing for the appointment");
+                        }
 
                         det.Clinic = _mapper.Map<GetDoctorClinicDto>(clinic);
 
@@ -1001,7 +1232,17 @@ namespace SalamTech.BLL
                 _unitOfWork.Dispose();
                 response.Success = false;
                 response.MessageCode = 500;
-                response.Message = string.IsNullOrEmpty(ex.Message) + " - " + string.IsNullOrEmpty(ex.InnerException.Message);
+
+                // Safely get error message with null checks
+                var errorMessage = !string.IsNullOrEmpty(ex.Message) ? ex.Message : "An error occurred";
+                var innerMessage = ex.InnerException != null && !string.IsNullOrEmpty(ex.InnerException.Message)
+                    ? ex.InnerException.Message
+                    : "No additional details";
+
+                response.Message = $"{errorMessage} - {innerMessage}";
+
+                // Log the full exception for debugging
+                _logger?.LogError(ex, "Error in CreatePatientAppointment");
             }
             return response;
         }
@@ -1494,6 +1735,37 @@ namespace SalamTech.BLL
                         return response;
                     }
                 }
+                // Validate DoctorWorkingDayTimeId exists and belongs to the doctor before insert to avoid FK errors
+                if (!patientAppointmentDto.DoctorWorkingDayTimeId.HasValue || patientAppointmentDto.DoctorWorkingDayTimeId.Value <= 0)
+                {
+                    _unitOfWork.Dispose();
+                    response.Success = false;
+                    response.MessageCode = 400;
+                    response.Message = lang == "en" ? "Time slot is required" : "يجب اختيار وقت الموعد";
+                    return response;
+                }
+
+                var selectedSlot = _doctorWorkingDayTimeRepository.Where(a => a.Id == patientAppointmentDto.DoctorWorkingDayTimeId.Value)
+                    .Include(a => a.DoctorWorkingDay.HealthEntityDoctor)
+                    .Include(a => a.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType)
+                    .FirstOrDefault();
+                if (selectedSlot == null)
+                {
+                    _unitOfWork.Dispose();
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = lang == "en" ? "Selected time slot not found" : "وقت الموعد المختار غير موجود";
+                    return response;
+                }
+                if (selectedSlot.DoctorWorkingDay?.HealthEntityDoctor?.DoctorId != patientAppointmentDto.DoctorId)
+                {
+                    _unitOfWork.Dispose();
+                    response.Success = false;
+                    response.MessageCode = 400;
+                    response.Message = lang == "en" ? "Time slot does not belong to this doctor" : "الوقت المختار لا يخص هذا الطبيب";
+                    return response;
+                }
+
                 var exist = _patientAppointmentRepository.Where(a => a.DoctorWorkingDayTimeId == patientAppointmentDto.DoctorWorkingDayTimeId
                        && a.AppointmentDate == patientAppointmentDto.AppointmentDate && a.IsCancel == false);
                 if (exist.Any())
@@ -1522,12 +1794,8 @@ namespace SalamTech.BLL
                     }
                     else
                     {
-                        var schedule = _doctorWorkingDayTimeRepository.Where(a => a.Id == patientAppointmentDto.DoctorWorkingDayTimeId).FirstOrDefault();
-                        if (schedule != null)
-                        {
-                            patientAppointment.Fees = schedule.Fees;
-                            patientAppointment.MedicalExaminationTypeID = schedule.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId;
-                        }
+                        patientAppointment.Fees = selectedSlot.Fees;
+                        patientAppointment.MedicalExaminationTypeID = selectedSlot.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId;
                     }
                     var rowdata = "+/IAAY2notiBHP5krjVCyg==" + patientAppointmentDto.Fawryrefnum + "PAYATFAWRY" +
                         patientAppointment.Fees.ToString("0.00") + "26c56f1a-45aa-4fbd-8928-c11eca24d7a1";
@@ -1535,7 +1803,7 @@ namespace SalamTech.BLL
                     _unitOfWork.Commit();
                     var currentAppointment = _patientAppointmentRepository.Where(s => s.Id == outputEntity.Entity.Id).Include(a => a.Doctor).Include(a => a.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType).FirstOrDefault();
                     var Appointment = _mapper.Map<GetBookingInformationDetails>(currentAppointment);
-                    var doc = _DoctorRepository.Where(a => a.Id == currentAppointment.DoctorId).FirstOrDefault();
+                    var doc = _DoctorRepository.Where(a => a.Id == currentAppointment.DoctorId).Include(d => d.User).FirstOrDefault();
                     Appointment.MedicalExaminationTypeName =
                        lang == "en" ? patientAppointment.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Name
                        : patientAppointment.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.NameAr;
@@ -1547,7 +1815,7 @@ namespace SalamTech.BLL
 
                     Appointment.Clinic = _mapper.Map<GetDoctorClinicDto>(clinic);
                     string title = "حجز موعد";
-                    var fcm = doc.User.FCM;
+                    var fcm = doc?.User?.FCM;
                     if (fcm != null && fcm.Length > 10)
                     {
                         StringBuilder body = new StringBuilder();
@@ -1560,9 +1828,12 @@ namespace SalamTech.BLL
                         body.AppendLine();
 
 
-
                         await _notificationSrv.Sendreminder(title, body.ToString(), fcm, doc.User.Id);
 
+                    }
+                    else
+                    {
+                        _logger?.LogWarning("Doctor FCM is missing. DoctorId={DoctorId}, UserId={UserId}", doc?.Id, doc?.User?.Id);
                     }
                     var Patfcm = patient.User.FCM;
                     if (Patfcm != null && Patfcm.Length > 10)
@@ -1581,7 +1852,7 @@ namespace SalamTech.BLL
                         StringBuilder Patbody = new StringBuilder();
                         Patbody.Append(" تم حجز موعد ");
                         Patbody.Append(" الطبيب : ");
-                        Patbody.Append(patientAppointment.Doctor.FullName);
+                        Patbody.Append(patientAppointment.Doctor.FullName?.Replace("*", " ") ?? string.Empty);
                         Patbody.AppendLine();
                         Patbody.Append(" تاريخ الموعد : ");
                         Patbody.Append(patientAppointment.AppointmentDate.ToString("yyyy-MM-dd hh:mm tt"));
@@ -1606,8 +1877,8 @@ namespace SalamTech.BLL
                     det.AppointmentDate = patientAppointmentDto.AppointmentDate.ToString("yyyy-MM-dd HH:mm:ss");
                     var doctor = _DoctorRepository.GetById(patientAppointmentDto.DoctorId);
                     det.DoctorName = doctor.FullName.Replace('*', ' ');
-                    det.PatientName = patient.FullName.Replace('*', ' ');
-                    det.PatientNumber = patient.User.Phone;
+                    det.PatientName = patient.FullName?.Replace('*', ' ') ?? string.Empty;
+                    det.PatientNumber = patient?.User?.Phone ?? string.Empty;
                     det.Fees = _doctorWorkingDayTimeRepository.Where(a => a.Id == patientAppointmentDto.DoctorWorkingDayTimeId).FirstOrDefault().Fees;
                     det.doctorDto = _mapper.Map<GetDoctorDto>(doctor);
                     var dt = _doctorWorkingDayTimeRepository.Where(a => a.Id == patientAppointmentDto.DoctorWorkingDayTimeId)
@@ -1638,7 +1909,17 @@ namespace SalamTech.BLL
                 _unitOfWork.Dispose();
                 response.Success = false;
                 response.MessageCode = 500;
-                response.Message = string.IsNullOrEmpty(ex.Message) + " - " + string.IsNullOrEmpty(ex.InnerException.Message);
+
+                // Safely get error message with null checks
+                var errorMessage = !string.IsNullOrEmpty(ex.Message) ? ex.Message : "An error occurred";
+                var innerMessage = ex.InnerException != null && !string.IsNullOrEmpty(ex.InnerException.Message)
+                    ? ex.InnerException.Message
+                    : "No additional details";
+
+                response.Message = $"{errorMessage} - {innerMessage}";
+
+                // Log the full exception for debugging
+                _logger?.LogError(ex, "Error in CreatePatientAppointment");
             }
             return response;
         }
@@ -1992,7 +2273,7 @@ namespace SalamTech.BLL
                         .Where(item => item.InvoiceId == invoice.Id)
                         .ToListAsync();
                     var Doctor = await _DoctorRepository.GetByIdAsync(invoice.DoctorId);
-                    string DoctorName = lang.ToLower() == "ar" ? Doctor.FullNameAr : Doctor.FullName;
+                    string DoctorName = (lang.ToLower() == "ar" ? Doctor.FullNameAr : Doctor.FullName)?.Replace("*", " ");
                     var invoiceDto = new InvoiceforPatientDto
                     {
                         Id = invoice.Id,
@@ -2459,7 +2740,7 @@ namespace SalamTech.BLL
 
             try
             {
-                 var patientSymptoms = new PatientSymptoms
+                var patientSymptoms = new PatientSymptoms
                 {
                     PatientId = createPatientSymptomsDto.PatientId,
                     DoctorId = createPatientSymptomsDto.DoctorId,
@@ -2472,7 +2753,7 @@ namespace SalamTech.BLL
                 await _patientSymptomsRepository.AddAsync(patientSymptoms);
                 _unitOfWork.Commit();
 
-                 if (createPatientSymptomsDto.SymptomIds != null && createPatientSymptomsDto.SymptomIds.Any())
+                if (createPatientSymptomsDto.SymptomIds != null && createPatientSymptomsDto.SymptomIds.Any())
                 {
                     if (_patientSymptomDetail == null)
                     {
@@ -2493,7 +2774,7 @@ namespace SalamTech.BLL
                     _unitOfWork.Commit();
                 }
 
-                 var symptomsDtoList = new List<SymptomDto>();
+                var symptomsDtoList = new List<SymptomDto>();
                 if (createPatientSymptomsDto.SymptomIds != null && createPatientSymptomsDto.SymptomIds.Any())
                 {
                     foreach (var symptomId in createPatientSymptomsDto.SymptomIds)

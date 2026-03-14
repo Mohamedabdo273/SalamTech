@@ -31,9 +31,12 @@ namespace SalamTech.BLL
         public async Task<IResponse<List<GetSpecialistDto>>> GetSpecialist(string lang)
         {
             var response = new Response<List<GetSpecialistDto>>();
-            var specialists = await _specialistRepository.GetAll().Where(o => o.ParentId == null && o.Inactive == false).ToListAsync();
+            var specialists = await _specialistRepository.GetAllAsNoTracking()
+                .Where(o => o.ParentId == null && o.Inactive == false)
+                .OrderBy(o => lang == "ar" ? o.NameAr : o.Name)
+                .ToListAsync();
 
-            response.Data = _mapper.Map<List<GetSpecialistDto>>(specialists, opts => opts.Items["Lang"] = lang).OrderBy(a => a.Name).ToList();
+            response.Data = _mapper.Map<List<GetSpecialistDto>>(specialists, opts => opts.Items["Lang"] = lang);
             return response;
 
         }

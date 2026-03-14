@@ -32,8 +32,15 @@ namespace SalamTech.BLL
         public async Task<IResponse<List<GetCityDto>>> GetCityByCountryId(int countryId, string lang)
         {
             var response = new Response<List<GetCityDto>>();
-            var cities = await _cityRepository.Where(ci => ci.CountryId == countryId && ci.Inactive==false).ToListAsync();
-            response.Data = _mapper.Map<List<GetCityDto>>(cities, opts => opts.Items["Lang"] = lang).OrderBy(a=>a.Name).ToList();
+            var query = _cityRepository.GetAllAsNoTracking()
+                .Where(ci => ci.CountryId == countryId && ci.Inactive == false);
+
+            query = lang == "ar"
+                ? query.OrderBy(ci => ci.NameAr)
+                : query.OrderBy(ci => ci.Name);
+
+            var cities = await query.ToListAsync();
+            response.Data = _mapper.Map<List<GetCityDto>>(cities, opts => opts.Items["Lang"] = lang);
             return response;
         }
         ///-------------------------------------------------------------------------------------------------

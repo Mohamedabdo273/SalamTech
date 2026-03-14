@@ -144,9 +144,8 @@ namespace SalamTech.API.Controllers
         [HttpGet]
         public async Task<ActionResult<List<GetDoctorCertificateDto>>> GetDoctorReviews(int doctorId)
         {
-
-
-            var response = await _doctorRateBLL.GetDoctorReviews(doctorId);
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var response = await _doctorRateBLL.GetDoctorReviews(doctorId, lang);
             if (response != null)
             {
                 if (response.Success)
