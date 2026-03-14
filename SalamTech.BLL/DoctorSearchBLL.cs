@@ -1339,6 +1339,9 @@ namespace SalamTech.BLL
                 
                 int? specialAreaId = input.AreaId;
                 var raw = (input.DoctorName ?? "").Trim();
+
+            
+
                 var query =
                     from d in doctorsQuery
                     join h in _healthEntityDoctorRepository.GetAllAsNoTracking() on d.Id equals h.DoctorId
@@ -1375,7 +1378,9 @@ namespace SalamTech.BLL
                         d.Image,
                         d.SpecialistId,
                         d.SeniorityOrder,
-                        NickName = lang == "en" ? d.FullName : d.FullNameAr,
+                        d.NickName,
+                        d.NickNameAr,
+                   
                         SpecialistName = d.SpecialistName,
                         SeniortyLevelName = d.SeniortyLevelName,
                         ClinicId = h.HealthEntity.Id,
@@ -1487,6 +1492,16 @@ namespace SalamTech.BLL
                     {
                         decimal minFees = 0;
                         decimal maxFees = 0;
+                        string nickName;
+
+                        if (x.NickName == null || x.NickName == "")
+                        {
+                            nickName = lang == "en" ? x.FullName : x.FullNameAr;
+                        }
+                        else
+                        {
+                            nickName = lang == "en" ? x.NickName : x.NickNameAr;
+                        }
 
                         if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
                         {
@@ -1511,7 +1526,7 @@ namespace SalamTech.BLL
                             x.DoctorName,
                             x.GenderId,
                             x.Image,
-                            x.NickName,
+                            NickName = nickName,
                             x.SpecialistId,
                             x.SpecialistName,
                             x.SeniortyLevelName,

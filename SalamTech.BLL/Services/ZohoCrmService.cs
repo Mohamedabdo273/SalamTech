@@ -521,7 +521,9 @@ namespace SalamTech.BLL.Services
                 if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(5))
                     return _accessToken;
 
-                _logger.LogInformation("Refreshing Zoho CRM access token...");
+                ValidateZohoAuthSettings();
+                var authUrl = GetEffectiveAuthUrl();
+                _logger.LogInformation("Refreshing Zoho CRM access token from {AuthUrl}...", authUrl);
 
                 // Retry logic with exponential backoff for rate limiting
                 int maxRetries = 3;
@@ -532,7 +534,8 @@ namespace SalamTech.BLL.Services
                     try
                     {
                         var client = _httpClientFactory.CreateClient();
-                        var request = new HttpRequestMessage(HttpMethod.Post, _zohoSettings.AuthUrl);
+                        client.Timeout = TimeSpan.FromSeconds(30);
+                        var request = new HttpRequestMessage(HttpMethod.Post, authUrl);
 
                         var formData = new Dictionary<string, string>
                         {
@@ -551,7 +554,7 @@ namespace SalamTech.BLL.Services
                         {
                             // Check if it's a rate limit error
                             if (response.StatusCode == System.Net.HttpStatusCode.BadRequest && 
-                                responseContent.Contains("too many requests"))
+                                IsZohoTokenRateLimit(responseContent))
                             {
                                 if (attempt < maxRetries)
                                 {
@@ -563,8 +566,9 @@ namespace SalamTech.BLL.Services
                                 }
                             }
 
-                            _logger.LogError("Zoho Auth Error - Status: {StatusCode}, Response: {Response}", response.StatusCode, responseContent);
-                            throw new HttpRequestException($"Zoho auth failed with status {(int)response.StatusCode}: {responseContent}");
+                            var zohoError = ExtractZohoErrorSummary(responseContent);
+                            _logger.LogError("Zoho Auth Error - Status: {StatusCode}, Error: {ZohoError}", response.StatusCode, zohoError);
+                            throw new HttpRequestException($"Zoho auth failed with status {(int)response.StatusCode}: {zohoError}");
                         }
 
                         var tokenResponse = JsonSerializer.Deserialize<ZohoTokenResponse>(responseContent);
@@ -584,9 +588,26 @@ namespace SalamTech.BLL.Services
                             attempt, maxRetries, waitTime);
                         await Task.Delay(TimeSpan.FromSeconds(waitTime));
                     }
+                    catch (TaskCanceledException ex) when (attempt < maxRetries)
+                    {
+                        int waitTime = retryDelaySeconds * attempt;
+                        _logger.LogWarning(ex, "⏳ Timeout refreshing Zoho token (attempt {Attempt}/{Max}), retrying after {Wait}s...",
+                            attempt, maxRetries, waitTime);
+                        await Task.Delay(TimeSpan.FromSeconds(waitTime));
+                    }
                 }
 
                 throw new ApplicationException("Failed to refresh Zoho CRM access token after all retries");
+            }
+            catch (HttpRequestException httpEx)
+            {
+                _logger.LogError(httpEx, "Network error while refreshing Zoho CRM access token from {AuthUrl}", GetEffectiveAuthUrl());
+                throw new ApplicationException("Failed to connect to Zoho authentication service. Check internet/firewall and Zoho auth URL.", httpEx);
+            }
+            catch (TaskCanceledException timeoutEx)
+            {
+                _logger.LogError(timeoutEx, "Timeout while refreshing Zoho CRM access token from {AuthUrl}", GetEffectiveAuthUrl());
+                throw new ApplicationException("Timeout while refreshing Zoho CRM access token.", timeoutEx);
             }
             catch (Exception ex)
             {
@@ -615,6 +636,106 @@ namespace SalamTech.BLL.Services
             return $"{_zohoSettings.ApiBaseUrl.TrimEnd('/')}/{endpoint.TrimStart('/')}";
         }
 
+        private void ValidateZohoAuthSettings()
+        {
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(_zohoSettings?.ClientId)) missing.Add("Zoho:ClientId");
+            if (string.IsNullOrWhiteSpace(_zohoSettings?.ClientSecret)) missing.Add("Zoho:ClientSecret");
+            if (string.IsNullOrWhiteSpace(_zohoSettings?.RefreshToken)) missing.Add("Zoho:RefreshToken");
+            if (string.IsNullOrWhiteSpace(_zohoSettings?.ApiBaseUrl)) missing.Add("Zoho:ApiBaseUrl");
+
+            if (missing.Count > 0)
+                throw new InvalidOperationException("Missing Zoho configuration values: " + string.Join(", ", missing));
+        }
+
+        private string GetEffectiveAuthUrl()
+        {
+            var configured = _zohoSettings?.AuthUrl;
+            if (string.IsNullOrWhiteSpace(configured))
+                configured = "https://accounts.zoho.com/oauth/v2/token";
+
+            if (string.IsNullOrWhiteSpace(_zohoSettings?.ApiBaseUrl) ||
+                !Uri.TryCreate(_zohoSettings.ApiBaseUrl, UriKind.Absolute, out var apiUri))
+            {
+                return configured;
+            }
+
+            var apiHost = apiUri.Host.ToLowerInvariant();
+            string preferredAuthHost = null;
+
+            if (apiHost.Contains("zohoapis.eu")) preferredAuthHost = "accounts.zoho.eu";
+            else if (apiHost.Contains("zohoapis.in")) preferredAuthHost = "accounts.zoho.in";
+            else if (apiHost.Contains("zohoapis.com.au")) preferredAuthHost = "accounts.zoho.com.au";
+            else if (apiHost.Contains("zohoapis.jp")) preferredAuthHost = "accounts.zoho.jp";
+            else if (apiHost.Contains("zohoapis.com.cn")) preferredAuthHost = "accounts.zoho.com.cn";
+            else if (apiHost.Contains("zohoapis.sa")) preferredAuthHost = "accounts.zoho.sa";
+            else if (apiHost.Contains("zohoapis.com")) preferredAuthHost = "accounts.zoho.com";
+
+            if (string.IsNullOrWhiteSpace(preferredAuthHost))
+                return configured;
+
+            if (Uri.TryCreate(configured, UriKind.Absolute, out var configuredUri) &&
+                string.Equals(configuredUri.Host, preferredAuthHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return configured;
+            }
+
+            var resolved = $"https://{preferredAuthHost}/oauth/v2/token";
+            _logger.LogWarning("Zoho auth URL adjusted by API base URL datacenter. Configured: {ConfiguredAuthUrl}, Resolved: {ResolvedAuthUrl}",
+                configured, resolved);
+            return resolved;
+        }
+
+        private static bool IsZohoTokenRateLimit(string responseContent)
+        {
+            if (string.IsNullOrWhiteSpace(responseContent))
+                return false;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(responseContent);
+                if (doc.RootElement.TryGetProperty("error_description", out var desc) && desc.ValueKind == JsonValueKind.String)
+                {
+                    var s = desc.GetString();
+                    return !string.IsNullOrWhiteSpace(s) && s.Contains("too many requests", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch
+            {
+                // Fall back to plain text check if response is not JSON.
+            }
+
+            return responseContent.Contains("too many requests", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string ExtractZohoErrorSummary(string responseContent)
+        {
+            if (string.IsNullOrWhiteSpace(responseContent))
+                return "Empty response body";
+
+            try
+            {
+                using var doc = JsonDocument.Parse(responseContent);
+                var code = doc.RootElement.TryGetProperty("error", out var c) && c.ValueKind == JsonValueKind.String
+                    ? c.GetString()
+                    : null;
+                var description = doc.RootElement.TryGetProperty("error_description", out var d) && d.ValueKind == JsonValueKind.String
+                    ? d.GetString()
+                    : null;
+
+                if (!string.IsNullOrWhiteSpace(code) || !string.IsNullOrWhiteSpace(description))
+                {
+                    return $"{code ?? "unknown_error"}: {description ?? "no description"}";
+                }
+            }
+            catch
+            {
+                // Keep raw body fallback
+            }
+
+            return responseContent.Length > 500 ? responseContent.Substring(0, 500) + "..." : responseContent;
+        }
+
         // ===================== Sync/Upsert/Delete =====================
         public async Task<bool> SyncDoctorsToZohoAsync(int skip,int take)
         {
@@ -637,7 +758,7 @@ namespace SalamTech.BLL.Services
                     .Include(d => d.DoctorSubSpecialists)
                         .ThenInclude(ds => ds.SubSpecialist)
                     .Include(d => d.DoctorCertificates)
-                    .Where(d => d.HealthEntityDoctors.Any(hed => hed.HealthEntity.HealthEntityTypeId == 1))
+                    .Where(d => d.StatusId == 1 && d.HealthEntityDoctors.Any(hed => hed.HealthEntity.HealthEntityTypeId == 1))
                     .Skip(skip).Take(take).ToListAsync();
 
                 _logger.LogInformation("Found {Count} doctors to sync", doctors.Count);
@@ -783,13 +904,13 @@ namespace SalamTech.BLL.Services
                 foreach (var batch in batches)
                 {
                     currentBatch++;
-                    var batchList = batch.ToList();
+                    var batchList = batch.Cast<ZohoDoctorDto>().ToList();
                     try
                     {
                         _logger.LogInformation("📦 Processing batch {Current}/{Total} ({Count} doctors)", 
                             currentBatch, totalBatches, batchList.Count);
                         
-                        var result = await UpsertDoctorsBulkAsync(batchList.AsEnumerable());
+                        var result = await UpsertDoctorsBulkAsync(batchList);
 
                         if (result)
                         {
@@ -3864,10 +3985,13 @@ namespace SalamTech.BLL.Services
             await _tokenLock.WaitAsync();
             try
             {
-                _logger.LogInformation("Force refreshing Zoho CRM access token...");
+                ValidateZohoAuthSettings();
+                var authUrl = GetEffectiveAuthUrl();
+                _logger.LogInformation("Force refreshing Zoho CRM access token from {AuthUrl}...", authUrl);
 
                 var client = _httpClientFactory.CreateClient();
-                var request = new HttpRequestMessage(HttpMethod.Post, _zohoSettings.AuthUrl);
+                client.Timeout = TimeSpan.FromSeconds(30);
+                var request = new HttpRequestMessage(HttpMethod.Post, authUrl);
 
                 var formData = new Dictionary<string, string>
                 {
@@ -3883,8 +4007,9 @@ namespace SalamTech.BLL.Services
                 var responseContent = await response.Content.ReadAsStringAsync();
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogError("Zoho Auth Error - Status: {StatusCode}, Response: {Response}", response.StatusCode, responseContent);
-                    throw new HttpRequestException($"Zoho auth failed with status {(int)response.StatusCode}: {responseContent}");
+                    var zohoError = ExtractZohoErrorSummary(responseContent);
+                    _logger.LogError("Zoho Auth Error - Status: {StatusCode}, Error: {ZohoError}", response.StatusCode, zohoError);
+                    throw new HttpRequestException($"Zoho auth failed with status {(int)response.StatusCode}: {zohoError}");
                 }
 
                 var tokenResponse = JsonSerializer.Deserialize<ZohoTokenResponse>(responseContent);
