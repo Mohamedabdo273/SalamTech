@@ -818,9 +818,914 @@ namespace SalamTech.BLL
         //   }
 
 
-        public async Task<IResponse<PagedResultDto<DoctorSearchOutputDto>>> DoctorSearched(DoctorSearchInputDto input, string lang)
+        //        public async Task<IResponse<PagedResultDto<DoctorSearchOutputDto>>> DoctorSearched(DoctorSearchInputDto input, string lang)
+        //        {
+        //            var response = new Response<PagedResultDto<DoctorSearchOutputDto>>();
+        //            if (input.SpecialistId == 0) input.SpecialistId = null;
+        //            if (input.CityId == 0) input.CityId = null;
+        //            if (input.AreaId == 0) input.AreaId = null;
+        //            if (input.GenderId == 0) input.GenderId = null;
+        //            if (input.SeniortyLevelId == 0) input.SeniortyLevelId = null;
+        //            if (input.MedicalExaminationTypeId == 0) input.MedicalExaminationTypeId = null;
+
+        //            try
+        //            {
+        //                var cleanedName = NormalizeName(input.DoctorName);
+        //                var inputEnStar = (input.DoctorName ?? string.Empty).Trim().ToUpper().Replace(" ", "*");
+        //                var inputEnNoSpace = (input.DoctorName ?? string.Empty).Trim().ToUpper().Replace(" ", string.Empty);
+        //                var inputArStar = (input.DoctorName ?? string.Empty)
+        //                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                    .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
+        //                    .Replace(" ", "*");
+        //                var inputArNoSpace = (input.DoctorName ?? string.Empty)
+        //                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                    .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
+        //                    .Replace(" ", string.Empty);
+        //                var searchLen = (input.DoctorName ?? "")
+        //      .Replace(" ", "")
+        //      .Length;
+        //                var rawInput = (input.DoctorName ?? "").ToUpper().Replace(" ", "");
+
+        //                var inputWithE = rawInput.Replace("I", "E");
+        //                var inputWithI = rawInput.Replace("E", "I");
+        //                var hasToken = !string.IsNullOrWhiteSpace(cleanedName);
+        //                var mainSpecialistId = input.SpecialistId ?? 0;
+        //                List<int> validSpecIds = new List<int>();
+        //                if (input.SpecialistId.HasValue)
+        //                {
+        //                    validSpecIds = await _related_SpecRepository.GetAllAsNoTracking()
+        //                        .Where(rs => rs.MainSpecID == input.SpecialistId.Value || rs.RelatedSpecID == input.SpecialistId.Value)
+        //                        .Select(rs => rs.RelatedSpecID)
+        //                        .Distinct()
+        //                        .ToListAsync();
+        //                    validSpecIds.Add(input.SpecialistId.Value);
+        //                }
+
+        //                // Execute sequentially because repositories share the same DbContext instance.
+        //                // Running these queries concurrently can trigger "A second operation was started on this context...".
+        //                var specViaSubSpecDoctorIdsList = (input.SpecialistId.HasValue && validSpecIds.Count > 0)
+        //                    ? await _doctorSubSpecialistRepository.GetAllAsNoTracking()
+        //                        .Where(s => validSpecIds.Contains(s.SubSpecialistId))
+        //                        .Select(s => s.DoctorId)
+        //                        .Distinct()
+        //                        .ToListAsync()
+        //                    : new List<int>();
+
+        //                var subSpecFilterIdsList = (input.SubSpecialistId != null && input.SubSpecialistId.Count > 0)
+        //                    ? await _doctorSubSpecialistRepository.GetAllAsNoTracking()
+        //                        .Where(s => input.SubSpecialistId.Contains(s.SubSpecialistId))
+        //                        .Select(s => s.DoctorId)
+        //                        .Distinct()
+        //                        .ToListAsync()
+        //                    : new List<int>();
+
+        //                var medExamFilterIdsList = input.MedicalExaminationTypeId.HasValue
+        //                    ? await _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+        //                        .Where(m => m.MedicalExaminationTypeId == input.MedicalExaminationTypeId.Value)
+        //                        .Select(m => m.DoctorId)
+        //                        .Distinct()
+        //                        .ToListAsync()
+        //                    : new List<int>();
+
+        //                HashSet<int> specViaSubSpecDoctorIds = specViaSubSpecDoctorIdsList.Count > 0
+        //                    ? new HashSet<int>(specViaSubSpecDoctorIdsList)
+        //                    : null;
+
+        //                HashSet<int> subSpecFilterIds = subSpecFilterIdsList.Count > 0
+        //                    ? new HashSet<int>(subSpecFilterIdsList)
+        //                    : null;
+
+        //                HashSet<int> medExamFilterIds = medExamFilterIdsList.Count > 0
+        //                    ? new HashSet<int>(medExamFilterIdsList)
+        //                    : null;
+
+        //                var normSearch = cleanedName;
+
+
+
+        //                IQueryable<int> doctorsQuery =
+        //       from doc in _doctorRepository.GetAllAsNoTracking()
+
+        //       where doc.StatusId == 1 &&
+        //       (
+        //           string.IsNullOrWhiteSpace(input.DoctorName)
+        //           ||
+        //           (
+        //               hasToken && (
+        //                   ((doc.FullNameArNormalizedAll ?? "")
+        //                       .ToUpper()
+        //                       .Replace(" ", "*")
+        //                        .Replace(" ", "")
+        //                       .Trim()
+        //                       .StartsWith(inputEnStar)) ||
+
+        //        (doc.FullName ?? "")
+        //        .ToUpper()
+        //        .Replace(" ", "")
+        //        .StartsWith(inputWithE)
+        //    ||
+        //    (doc.FullName ?? "")
+        //        .ToUpper()
+        //        .Replace(" ", "")
+        //        .StartsWith(inputWithI)
+        //        ||
+
+
+        //                   ((doc.NickName ?? "")
+        //                       .ToUpper()
+        //                       .Replace(" ", "*")
+        //                        .Replace(" ", "")
+        //                       .Trim()
+        //                       .StartsWith(inputEnStar))
+        //                       ||
+        //                         ((doc.FullName)
+        //                       == cleanedName)
+        //                        ||
+
+        //                        ((doc.FullName)
+        //                       .StartsWith(cleanedName)) ||
+
+        //                   ((doc.FullName.Replace(" ", ""))
+        //                       == cleanedName) ||
+
+        //                        ((doc.NickName)
+        //                       .StartsWith(cleanedName)) ||
+
+        //                         ((doc.NickName)
+        //                       == cleanedName)
+        //                        ||
+
+
+        //                         ((doc.NickName)
+        //                       == cleanedName)
+        //                        ||
+
+        //                          ((doc.NickName)
+        //                      .Contains(cleanedName))
+        //                        ||
+        //                        ((doc.NickName)
+        //                      .Contains(inputEnStar))
+        //                        ||
+
+        //                        ((doc.NickName)
+        //                       .StartsWith(inputEnStar))
+        //                        ||
+
+        //                        ((doc.NickName)
+        //                       .StartsWith(input.DoctorName))
+        //                        ||
+
+        //                        ((doc.NickName)
+        //                       .Contains(input.DoctorName))
+        //                        ||
+        //                          ((doc.NickName)
+        //                       .StartsWith(input.DoctorName))
+        //                        ||
+
+        //                        ((doc.NickName)
+        //                       .Contains(input.DoctorName))
+        //                        ||
+
+        //                        ((doc.NickName)
+        //                       == input.DoctorName) ||
+
+        //                   ((doc.FullNameAr ?? "")
+        //                       .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                       .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
+        //                       .Replace(" ", "*")
+        //                       .Replace(" ", "")
+        //                       .Trim()
+        //                       .StartsWith(inputArStar)) ||
+
+        //                   ((doc.FullNameAr)
+        //                       == cleanedName)
+        //                        ||
+
+        //                        ((doc.FullNameAr)
+        //                       .StartsWith(cleanedName)) ||
+
+        //                   ((doc.FullNameAr.Replace(" ", ""))
+        //                       == cleanedName) ||
+
+        //                        ((doc.NickNameAr)
+        //                       .StartsWith(cleanedName)) ||
+
+        //                         ((doc.NickNameAr)
+        //                       == cleanedName)
+        //                        ||
+
+
+        //                         ((doc.NickNameAr)
+        //                       == cleanedName)
+        //                        ||
+
+        //                          ((doc.NickNameAr)
+        //                      .Contains(cleanedName))
+        //                        ||
+        //                        ((doc.NickNameAr)
+        //                      .Contains(inputArStar))
+        //                        ||
+
+        //                        ((doc.NickNameAr)
+        //                       .StartsWith(inputArStar))
+        //                        ||
+
+        //                        ((doc.NickNameAr)
+        //                       .StartsWith(input.DoctorName))
+        //                        ||
+
+        //                        ((doc.NickNameAr)
+        //                       .Contains(input.DoctorName))
+        //                        ||
+        //                          ((doc.NickNameAr)
+        //                       .StartsWith(input.DoctorName))
+        //                        ||
+
+        //                        ((doc.NickNameAr)
+        //                       .Contains(input.DoctorName))
+        //                        ||
+
+        //                        ((doc.NickNameAr)
+        //                       == input.DoctorName)
+        //                        ||
+        //                   ((doc.NickNameAr ?? "")
+        //                       .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                       .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
+        //                       .Replace(" ", "*")
+        //                        .Replace(" ", "")
+        //                       .Trim()
+        //                       .StartsWith(inputArStar))
+        //               )
+        //           )
+        //           ||
+        //           (
+        //               !hasToken && (
+        //                   ((doc.FullName ?? "")
+        //                       .ToUpper()
+        //                       .Replace(" ", "")
+        //                       .StartsWith(inputEnNoSpace)) ||
+
+        //                   ((doc.NickName ?? "")
+        //                       .ToUpper()
+        //                       .Replace(" ", "")
+        //                       .StartsWith(inputEnNoSpace)) ||
+
+        //                   ((doc.FullNameAr ?? "")
+        //                       .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                       .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
+        //                       .Replace(" ", "")
+        //                       .Replace("*", "")
+        //                       .Replace(" ", "")
+        //                       .StartsWith(inputArNoSpace)) ||
+
+        //                   ((doc.FullNameAr)
+        //                       == cleanedName) ||
+
+        //                        ((doc.FullNameAr)
+        //                       .Contains(cleanedName)) ||
+        //                       ((doc.NickNameAr)
+        //                       .StartsWith(cleanedName)) ||
+
+        //                         ((doc.NickNameAr)
+        //                       == cleanedName)
+        //                        ||
+
+
+        //                         ((doc.NickNameAr)
+        //                       == cleanedName)
+        //                        ||
+
+        //                          ((doc.NickNameAr)
+        //                      .Contains(cleanedName))
+        //                        ||
+        //                        ((doc.NickNameAr)
+        //                      .Contains(inputArStar))
+        //                        ||
+
+        //                        ((doc.NickNameAr)
+        //                       .StartsWith(inputArStar))
+        //                        ||
+        //                          ((doc.NickNameAr)
+        //                       .StartsWith(input.DoctorName))
+        //                        ||
+
+        //                        ((doc.NickNameAr)
+        //                       .Contains(input.DoctorName))
+        //                        ||
+
+        //                        ((doc.NickNameAr)
+        //                       == input.DoctorName)
+        //                        ||
+        //                   ((doc.NickNameAr ?? "")
+        //                       .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                       .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
+        //                       .Replace(" ", "*")
+        //                        .Replace(" ", "")
+        //                       .Trim()
+        //                       .StartsWith(inputArStar))
+        //               )
+        //           )
+        //       )
+        //       &&
+        //       (!input.GenderId.HasValue || doc.GenderId == input.GenderId)
+        //       &&
+        //       (
+        //           input.SpecialistId == null ||
+        //           doc.SpecialistId == input.SpecialistId ||
+        //           (specViaSubSpecDoctorIds != null && specViaSubSpecDoctorIds.Contains(doc.Id))
+        //       )
+        //       &&
+        //       (
+        //           input.SubSpecialistId == null ||
+        //           input.SubSpecialistId.Count == 0 ||
+        //           (subSpecFilterIds != null && subSpecFilterIds.Contains(doc.Id))
+        //       )
+        //       &&
+        //       (
+        //           !input.MedicalExaminationTypeId.HasValue ||
+        //           (medExamFilterIds != null && medExamFilterIds.Contains(doc.Id))
+        //       )
+        //       select doc.Id;
+
+        //                var hasDoctorsQueryResult = await doctorsQuery.AnyAsync();
+        //                if (!hasDoctorsQueryResult && !string.IsNullOrWhiteSpace(input.DoctorName))
+        //                {
+        //                    string rawName = input.DoctorName.Trim();
+        //                    int spaceIndex = rawName.IndexOf(' ');
+        //                    if (spaceIndex > 0)
+        //                    {
+        //                        string firstToken = rawName.Substring(0, spaceIndex);
+
+        //                        var cleanedFirst = NormalizeName(firstToken);
+
+        //                        var inputEnStarFirst = firstToken.ToUpper().Replace(" ", "*");
+        //                        var inputEnNoSpaceFirst = firstToken.ToUpper().Replace(" ", "");
+        //                        var inputArStarFirst = firstToken
+        //                            .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                            .Replace("ى", "ي").Replace("ة", "ه")
+        //                            .Replace("ؤ", "و").Replace("ئ", "ي")
+        //                            .Replace(" ", "*");
+        //                        var inputArNoSpaceFirst = firstToken
+        //                            .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                            .Replace("ى", "ي").Replace("ة", "ه")
+        //                            .Replace("ؤ", "و").Replace("ئ", "ي")
+        //                            .Replace(" ", "");
+
+        //                        bool hasTokenFirst = !string.IsNullOrWhiteSpace(cleanedFirst);
+
+        //                        doctorsQuery =
+        //                            from doc in _doctorRepository.GetAllAsNoTracking()
+        //                            where doc.StatusId == 1
+        //                            && (
+        //                                ((doc.FullName ?? "").ToUpper().Replace(" ", "*").StartsWith(inputEnStarFirst)) ||
+        //                                ((doc.NickName ?? "").ToUpper().Replace(" ", "*").StartsWith(inputEnStarFirst)) ||
+        //                                ((doc.FullNameAr ?? "")
+        //                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                                    .Replace("ى", "ي").Replace("ة", "ه")
+        //                                    .Replace("ؤ", "و").Replace("ئ", "ي")
+        //                                    .Replace(" ", "*")
+        //                                    .StartsWith(inputArStarFirst)) ||
+        //                                ((doc.NickNameAr ?? "")
+        //                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+        //                                    .Replace("ى", "ي").Replace("ة", "ه")
+        //                                    .Replace("ؤ", "و").Replace("ئ", "ي")
+        //                                    .Replace(" ", "*")
+        //                                    .StartsWith(inputArStarFirst))
+        //                            )
+        //                            && (!input.GenderId.HasValue || doc.GenderId == input.GenderId)
+        //                            && (
+        //                                input.SpecialistId == null ||
+        //                                doc.SpecialistId == input.SpecialistId ||
+        //                                (specViaSubSpecDoctorIds != null && specViaSubSpecDoctorIds.Contains(doc.Id))
+        //                            )
+        //                            && (
+        //                                input.SubSpecialistId == null || input.SubSpecialistId.Count == 0 ||
+        //                                (subSpecFilterIds != null && subSpecFilterIds.Contains(doc.Id))
+        //                            )
+        //                            && (
+        //                                !input.MedicalExaminationTypeId.HasValue ||
+        //                                (medExamFilterIds != null && medExamFilterIds.Contains(doc.Id))
+        //                            )
+        //                            select doc.Id;
+        //                    }
+        //                }
+
+
+
+
+
+
+        //                hasDoctorsQueryResult = await doctorsQuery.AnyAsync();
+        //                if (!hasDoctorsQueryResult && !string.IsNullOrWhiteSpace(input.DoctorName))
+        //                {
+        //                    var fuzzyKey = NormalizeForFuzzy(input.DoctorName);
+        //                    var allDoctors = (await _doctorRepository.GetAllAsNoTracking()
+        //     .Where(d => d.StatusId == 1)
+        //     .Select(d => new { d.Id, d.FullName, d.NickName, d.NickNameAr, d.FullNameAr })
+        //     .ToListAsync()).AsEnumerable();
+
+        //                    var matchedIds = allDoctors
+        //      .SelectMany(d => new[]
+        //      {
+        //        new { d.Id, Name = NormalizeForFuzzy(d.FullName) },
+        //        new { d.Id, Name = NormalizeForFuzzy(d.NickName) },
+        //        new { d.Id, Name = NormalizeForFuzzy(d.FullNameAr) },
+        //        new { d.Id, Name = NormalizeForFuzzy(d.NickNameAr) }
+        //      })
+        //      .Where(x => !string.IsNullOrEmpty(x.Name))
+        //      .GroupBy(x => x.Id)
+        //      .Select(g => new
+        //      {
+        //          Id = g.Key,
+        //          Score = g.Max(x => Fuzz.TokenSetRatio(fuzzyKey, x.Name))
+        //      })
+        //      .Where(x => x.Score >= 65) // ⭐ 60–70 مناسب للعربي
+        //      .OrderByDescending(x => x.Score)
+        //      .Select(x => x.Id)
+        //      .ToList();
+
+
+        //                    if (matchedIds.Any())
+        //                    {
+        //                        doctorsQuery = _doctorRepository.GetAllAsNoTracking().Where(d => d.StatusId == 1 &&
+        //                         matchedIds.Contains(d.Id)
+        //            && (!input.GenderId.HasValue || d.GenderId == input.GenderId)
+        //            && (input.SpecialistId == null || input.SpecialistId == d.SpecialistId
+        //                || (d.SpecialistId.HasValue && validSpecIds.Contains(d.SpecialistId.Value)))
+        //            && (input.SubSpecialistId == null || input.SubSpecialistId.Count == 0 ||
+        //                (subSpecFilterIds != null && subSpecFilterIds.Contains(d.Id)))
+        //            && (!input.MedicalExaminationTypeId.HasValue ||
+        //                (medExamFilterIds != null && medExamFilterIds.Contains(d.Id)))
+        //)
+        //                            .Select(doc => doc.Id)
+        //                            ;
+        //                    }
+        //                }
+        //                var targetDate = input.AvalibleDate?.Date;
+        //                var dayNo = targetDate.HasValue ? (int)targetDate.Value.DayOfWeek : -1;
+        //                //var vacsDocQuery = _doctorVacationsRepository.GetAllAsNoTracking()
+        //                //     .Where(a => a.FromDate <= targetDate && a.ToDate >= targetDate && a.ClinicID == null)
+        //                //     .Select(v => v.DoctorID);
+        //                //var vacsClinicQuery = _doctorVacationsRepository.GetAllAsNoTracking()
+        //                //    .Where(a => a.FromDate <= targetDate && a.ToDate >= targetDate && a.ClinicID != null)
+        //                //    .Select(v => v.ClinicID);
+        //               // doctorsQuery = doctorsQuery.Where(d => !vacsDocQuery.Contains(d.Id));
+        //                IQueryable<int> availableDoctorIdsQuery = null;
+        //                //if (targetDate.HasValue)
+        //                //{
+        //                //    availableDoctorIdsQuery = from wd in _doctorWorkingDayRepository.GetAllAsNoTracking()
+        //                //                              join d in _dayRepository.GetAllAsNoTracking() on wd.DayId equals d.Id
+        //                //                              where d.Id == dayNo
+        //                //                                  && wd.HealthEntityDoctor != null
+        //                //                              select wd.HealthEntityDoctor.DoctorId;
+        //                //}
+        //                int? effectiveCityId = input.CityId;
+        //                bool hasOverrides = false;
+        //                List<int> cityAreaIds = null;
+        //                List<int> overrideAreaIds = null;
+        //                if (input.AreaId.HasValue)
+        //                {
+        //                    hasOverrides = await _areaOrderOverride.GetAllAsNoTracking()
+        //                        .AnyAsync(o => o.IsActive && o.RequestAreaId == input.AreaId.Value);
+
+        //                    if (hasOverrides)
+        //                    {
+        //                        var overrideAreasData = await _areaOrderOverride.GetAllAsNoTracking()
+        //                            .Where(o => o.IsActive && o.RequestAreaId == input.AreaId.Value)
+        //                            .Select(o => new { o.AreaId, o.Rank })
+        //                            .ToListAsync();
+        //                        overrideAreaIds = overrideAreasData.Select(o => o.AreaId).ToList();
+
+        //                        var areaIds = new List<int> { input.AreaId.Value };
+        //                        areaIds.AddRange(overrideAreaIds);
+        //                        effectiveCityId = await _areaRepository.GetAllAsNoTracking()
+        //                            .Where(a => areaIds.Contains(a.Id))
+        //                            .Select(a => (int?)a.CityId)
+        //                            .FirstOrDefaultAsync();
+        //                    }
+        //                    else
+        //                    {
+        //                        effectiveCityId = await _areaRepository.GetAllAsNoTracking()
+        //                            .Where(a => a.Id == input.AreaId.Value)
+        //                            .Select(a => (int?)a.CityId)
+        //                            .FirstOrDefaultAsync();
+
+        //                        if (effectiveCityId.HasValue)
+        //                        {
+        //                            cityAreaIds = await _areaRepository.GetAllAsNoTracking()
+        //                                .Where(a => a.CityId == effectiveCityId.Value)
+        //                                .Select(a => a.Id)
+        //                                .ToListAsync();
+        //                        }
+        //                    }
+        //                }
+
+        //                int? specialAreaId = input.AreaId;
+        //                var raw = (input.DoctorName ?? "").Trim();
+
+
+
+        //                var query =
+        //                    from doctorId in doctorsQuery
+        //                    join d in _doctorRepository.GetAllAsNoTracking() on doctorId equals d.Id
+        //                    join h in _healthEntityDoctorRepository.GetAllAsNoTracking() on d.Id equals h.DoctorId
+        //                    where h.HealthEntity.IsApproved == true
+        //                          && (
+        //                              effectiveCityId == null ||
+        //                              (
+        //                                  input.AreaId.HasValue
+        //                                      ? (
+        //                                          hasOverrides
+        //                                              ? (h.HealthEntity.AreaId.HasValue && overrideAreaIds != null && overrideAreaIds.Contains(h.HealthEntity.AreaId.Value))
+        //                                              : (h.HealthEntity.AreaId.HasValue && cityAreaIds != null && cityAreaIds.Contains(h.HealthEntity.AreaId.Value))
+        //                                        )
+        //                                      : (
+        //                                          (effectiveCityId == 1 || effectiveCityId == 2)
+        //                                              ? (h.HealthEntity.CityId == 1 || h.HealthEntity.CityId == 2)
+        //                                              : h.HealthEntity.CityId == effectiveCityId
+        //                                        )
+        //                              )
+        //                            )
+        //                    select new
+        //                    {
+        //                        d.Id,
+        //                        d.FullNameAr,
+        //                        d.FullName,
+        //                        d.SpecialistId,
+        //                        SeniorityOrder = d.SeniorityLevel.SeniorityOrder,
+        //                        ClinicId = h.HealthEntity.Id,
+        //                        AreaRank = hasOverrides && input.AreaId.HasValue
+        //                            ? (_areaOrderOverride.GetAllAsNoTracking()
+        //                                   .Where(o => o.IsActive
+        //                                            && o.RequestAreaId == input.AreaId.Value
+        //                                            && h.HealthEntity.AreaId.HasValue
+        //                                            && o.AreaId == h.HealthEntity.AreaId.Value)
+        //                                   .Select(o => (int?)o.Rank)
+        //                                   .FirstOrDefault() ?? 999)
+        //                            : 999
+        //                    };
+
+        //                // Will be populated inside the fees-filter block for use in result projection
+        //                Dictionary<(int, int), (decimal MinFees, decimal MaxFees)> doctorClinicFeesDict = null;
+
+        //                if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
+        //                {
+        //                    var doctorClinicFees = await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+        //                        .Where(t => !t.Inactive &&
+        //                                    t.DoctorWorkingDay != null &&
+        //                                    t.DoctorWorkingDay.HealthEntityDoctor != null)
+        //                        .GroupBy(t => new
+        //                        {
+        //                            t.DoctorWorkingDay.HealthEntityDoctor.DoctorId,
+        //                            t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId
+        //                        })
+        //                        .Select(g => new
+        //                        {
+        //                            g.Key.DoctorId,
+        //                            g.Key.HealthEntityId,
+        //                            MinFees = g.Min(t => t.Fees),
+        //                            MaxFees = g.Max(t => t.Fees)
+        //                        })
+        //                        .Where(x =>
+        //                       (input.FeesFrom == null || x.MinFees >= input.FeesFrom.Value) &&
+        //                       (input.FeesTo == null || x.MaxFees <= input.FeesTo.Value)
+        //                         )
+        //                        .ToListAsync();
+
+        //                    doctorClinicFeesDict = doctorClinicFees
+        //                        .ToDictionary(
+        //                            x => (x.DoctorId, x.HealthEntityId),
+        //                            x => (x.MinFees, x.MaxFees)
+        //                        );
+
+        //                    var validPairs = doctorClinicFees
+        //                        .Select(x => new { x.DoctorId, x.HealthEntityId })
+        //                        .ToList();
+
+        //                    var queryResult = await query.ToListAsync();
+
+        //                    var filteredQuery = from item in queryResult
+        //                                        join valid in validPairs on new { item.Id, item.ClinicId } equals new { Id = valid.DoctorId, ClinicId = valid.HealthEntityId }
+        //                                        select item;
+
+        //                    query = filteredQuery.AsQueryable();
+        //                }
+        //                bool hasDoctorName = !string.IsNullOrWhiteSpace(input.DoctorName);
+
+        //                var isArabicInput = Regex.IsMatch(raw, @"\p{IsArabic}");
+
+        //                var orderedQuery = hasDoctorName
+        //                    ? query
+        //                        .OrderByDescending(x =>
+        //                            input.SpecialistId.HasValue &&
+        //                            x.SpecialistId == input.SpecialistId.Value)
+        //                        .ThenBy(x =>
+        //                            Math.Abs(
+        //                                ((isArabicInput ? x.FullNameAr : x.FullName) ?? "")
+        //                                    .Replace(" ", "")
+        //                                    .Length
+        //                                - searchLen
+        //                            )
+        //                        )
+        //                    : query
+        //                        .OrderByDescending(x =>
+        //                            input.SpecialistId.HasValue &&
+        //                            x.SpecialistId == input.SpecialistId.Value)
+        //                        .ThenBy(x => x.SeniorityOrder ?? 999)
+        //                        .ThenBy(x => x.AreaRank)
+        //                        .ThenBy(x => x.FullName ?? x.FullNameAr);
+
+        //                var totalCount = orderedQuery.Count();
+
+        //                var pagedKeys = orderedQuery
+        //                    .Skip(input.SkipCount)
+        //                    .Take(input.MaxResultCount)
+        //                    .Select(x => new
+        //                    {
+        //                        x.Id,
+        //                        x.ClinicId
+        //                    })
+        //                    .ToList();
+
+        //                var pagedDoctorIds = pagedKeys.Select(x => x.Id).Distinct().ToList();
+        //                var pagedClinicIds = pagedKeys.Select(x => x.ClinicId).Distinct().ToList();
+        //                var pagedKeySet = pagedKeys.Select(x => (x.Id, x.ClinicId)).ToHashSet();
+
+        //                var pageDetailsRaw = await (
+        //                    from d in _doctorRepository.GetAllAsNoTracking()
+        //                    join h in _healthEntityDoctorRepository.GetAllAsNoTracking() on d.Id equals h.DoctorId
+        //                    where pagedDoctorIds.Contains(d.Id)
+        //                          && pagedClinicIds.Contains(h.HealthEntity.Id)
+        //                    select new
+        //                    {
+        //                        d.Id,
+        //                        DoctorName = lang == "en" ? d.FullName : d.FullNameAr,
+        //                        d.FullNameAr,
+        //                        d.FullName,
+        //                        d.GenderId,
+        //                        d.Image,
+        //                        d.SpecialistId,
+        //                        d.NickName,
+        //                        d.NickNameAr,
+        //                        SpecialistName = lang == "en" ? d.Specialist.Name : d.Specialist.NameAr,
+        //                        SeniortyLevelName = lang == "en" ? d.SeniorityLevel.Name : d.SeniorityLevel.NameAr,
+        //                        ClinicId = h.HealthEntity.Id,
+        //                        h.HealthEntity.FixedFee,
+        //                        Name = lang == "en" ? h.HealthEntity.Name ?? string.Empty : h.HealthEntity.NameAr ?? string.Empty,
+        //                        Phone = h.HealthEntity.HealthEntityPhones.FirstOrDefault().Phone ?? string.Empty,
+        //                        Address = h.HealthEntity.Address ?? string.Empty,
+        //                        AreaId = h.HealthEntity.AreaId,
+        //                        AreaName = lang == "en" ? h.HealthEntity.Area.Name : h.HealthEntity.Area.NameAr,
+        //                        CityName = lang == "en" ? h.HealthEntity.City.Name : h.HealthEntity.City.NameAr,
+        //                        SubAreaName = h.HealthEntity.SubArea != null ? (lang == "en" ? h.HealthEntity.SubArea.NameEn : h.HealthEntity.SubArea.NameAr) : string.Empty,
+        //                        ClinicLatitude = h.HealthEntity.Latitude ?? string.Empty,
+        //                        ClinicLongitude = h.HealthEntity.Longitude ?? string.Empty
+        //                    })
+        //                    .ToListAsync();
+
+        //                var pageDetailsByKey = pageDetailsRaw
+        //                    .Where(x => pagedKeySet.Contains((x.Id, x.ClinicId)))
+        //                    .GroupBy(x => (x.Id, x.ClinicId))
+        //                    .ToDictionary(g => g.Key, g => g.First());
+
+        //                var result = pagedKeys
+        //                    .Select(k =>
+        //                    {
+        //                        if (!pageDetailsByKey.TryGetValue((k.Id, k.ClinicId), out var x))
+        //                        {
+        //                            return null;
+        //                        }
+
+        //                        decimal minFees = 0;
+        //                        decimal maxFees = 0;
+        //                        string nickName;
+
+        //                        if (x.NickName == null || x.NickName == "")
+        //                        {
+        //                            nickName = lang == "en" ? x.FullName : x.FullNameAr;
+        //                        }
+        //                        else
+        //                        {
+        //                            nickName = lang == "en" ? x.NickName : x.NickNameAr;
+        //                        }
+
+        //                        if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
+        //                        {
+        //                            if (doctorClinicFeesDict != null &&
+        //                                doctorClinicFeesDict.TryGetValue((x.Id, x.ClinicId), out var feeRange))
+        //                            {
+        //                                minFees = feeRange.MinFees;
+        //                                maxFees = feeRange.MaxFees;
+        //                            }
+        //                        }
+
+        //                        return new
+        //                        {
+        //                            x.Id,
+        //                            x.ClinicId,
+        //                            x.DoctorName,
+        //                            x.GenderId,
+        //                            x.Image,
+        //                            NickName = nickName,
+        //                            x.SpecialistId,
+        //                            x.SpecialistName,
+        //                            x.SeniortyLevelName,
+        //                            x.Name,
+        //                            x.FixedFee,
+        //                            x.Phone,
+        //                            x.Address,
+        //                            x.AreaId,
+        //                            x.AreaName,
+        //                            x.CityName,
+        //                            x.SubAreaName,
+        //                            x.ClinicLatitude,
+        //                            x.ClinicLongitude,
+        //                            MinFees = minFees,
+        //                            MaxFees = maxFees
+        //                        };
+        //                    })
+        //                    .Where(x => x != null)
+        //                    .ToList();
+
+        //                var doctorIds = result.Select(x => x.Id).ToList();
+        //                //var specIds = result.Select(x => x.SpecialistId ?? 0).ToList();
+        //                var doctorIdSet = new HashSet<int>(doctorIds);
+        //                var allMedTypes = await _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+        //                    .Where(m => doctorIdSet.Contains(m.DoctorId) && m.MedicalExaminationType != null)
+        //                    .Select(m => new
+        //                    {
+        //                        m.DoctorId,
+        //                        Type = new MedicalExamationTypeDto
+        //                        {
+        //                            Id = m.MedicalExaminationType.Id,
+        //                            Name = m.MedicalExaminationType.Name ?? string.Empty,
+        //                            Image = m.MedicalExaminationType.Image ?? string.Empty
+        //                        }
+        //                    })
+        //                    .ToListAsync();
+        //                // var specIdSet = new HashSet<int>(specIds);
+        //                var allSubSpecs = await _doctorSubSpecialistRepository.GetAllAsNoTracking()
+        //                     .Where(ss => doctorIdSet.Contains(ss.DoctorId))
+        //                     .Select(ss => new
+        //                     {
+        //                         DoctorId = ss.DoctorId,
+        //                         Sub = new Sub_SpecialistList
+        //                         {
+        //                             Id = ss.SubSpecialistId,
+        //                             Name = lang == "en"
+        //                                 ? (ss.SubSpecialist.Name ?? string.Empty)
+        //                                 : (ss.SubSpecialist.NameAr ?? string.Empty)
+        //                         }
+        //                     })
+        //                     .ToListAsync();
+        //                var doctorRatings = await _docRateRepository.GetAllAsNoTracking()
+        //                    .Where(r => doctorIdSet.Contains(r.DoctorId))
+        //                    .GroupBy(r => r.DoctorId)
+        //                    .Select(g => new
+        //                    {
+        //                        DoctorId = g.Key,
+        //                        AverageRate = g.Average(x => x.Rate),
+        //                        RateCount = g.Count()
+        //                    })
+        //                    .ToListAsync();
+        //                var workingDayData = await _doctorWorkingDayRepository.GetAllAsNoTracking()
+        //                    .Where(wd => wd.DayId == dayNo && wd.HealthEntityDoctor != null
+        //                                 && doctorIdSet.Contains(wd.HealthEntityDoctor.DoctorId))
+        //                    .SelectMany(wd => wd.DoctorWorkingDayTimes
+        //                        .Where(t => !t.Inactive &&
+        //                                    (input.FeesFrom == null || t.Fees >= input.FeesFrom) &&
+        //                                    (input.FeesTo == null || t.Fees <= input.FeesTo))
+        //                        .Select(t => new
+        //                        {
+        //                            DoctorId = wd.HealthEntityDoctor.DoctorId,
+        //                            ClinicId = wd.HealthEntityDoctor.HealthEntityId,
+        //                            t.Fees
+        //                        }))
+        //                    .ToListAsync();
+        //                var doctorClinicDayKeys = result
+        //     .Select(r => (DoctorId: r.Id, ClinicId: r.ClinicId))
+        //     .ToHashSet();
+        //                var doctorWorkingFees = workingDayData
+        //                    .Where(x => doctorClinicDayKeys.Contains((x.DoctorId, x.ClinicId)))
+        //                    .GroupBy(x => (x.DoctorId, x.ClinicId))
+        //                    .ToDictionary(g => g.Key, g => new
+        //                    {
+        //                        MinFee = g.Min(f => f.Fees),
+        //                        MaxFee = g.Max(f => f.Fees)
+        //                    });
+
+        //                // Batch-fetch all fees for result doctor-clinic pairs to avoid N+1 fallback queries
+        //                var batchFeeData = await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+        //                    .Where(t => !t.Inactive &&
+        //                                t.DoctorWorkingDay != null &&
+        //                                t.DoctorWorkingDay.HealthEntityDoctor != null &&
+        //                                doctorIdSet.Contains(t.DoctorWorkingDay.HealthEntityDoctor.DoctorId))
+        //                    .Select(t => new
+        //                    {
+        //                        DoctorId = t.DoctorWorkingDay.HealthEntityDoctor.DoctorId,
+        //                        ClinicId = t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId,
+        //                        t.Fees
+        //                    })
+        //                    .ToListAsync();
+        //                var batchFeeDict = batchFeeData
+        //                    .GroupBy(x => (x.DoctorId, x.ClinicId))
+        //                    .ToDictionary(g => g.Key, g => (Min: g.Min(f => f.Fees), Max: g.Max(f => f.Fees)));
+
+        //                var finalList = result
+        //     .Select(item =>
+        //     {
+        //         var subSpecialists = allSubSpecs
+        //              .Where(x => x.DoctorId == item.Id)
+        //               .Select(x => x.Sub)
+        //             .ToList();
+        //         var doctorRate = doctorRatings
+        //             .FirstOrDefault(x => x.DoctorId == item.Id);
+        //         var clinicFees = workingDayData
+        //             .Where(x => x.DoctorId == item.Id && x.ClinicId == item.ClinicId)
+        //             .Select(x => x.Fees)
+        //             .ToList();
+        //         decimal minFee, maxFee;
+        //         if (!clinicFees.Any())
+        //         {
+        //             if (batchFeeDict.TryGetValue((item.Id, item.ClinicId), out var bfr))
+        //             {
+        //                 minFee = bfr.Min;
+        //                 maxFee = bfr.Max;
+        //             }
+        //             else
+        //             {
+        //                 minFee = maxFee = 0;
+        //             }
+        //         }
+        //         else
+        //         {
+        //             minFee = clinicFees.Min();
+        //             maxFee = clinicFees.Max();
+        //         }
+        //         return new DoctorSearchOutputDto
+        //         {
+        //             DoctorId = item.Id,
+        //             GenderID = item.GenderId,
+        //             DoctorName = item.DoctorName?.Replace("*", " ") ?? string.Empty,
+        //             NickName = item.NickName?.Replace("*", " ") ?? string.Empty,
+        //             SpecialityId = item.SpecialistId ?? 0,
+        //             SpecialistName = item.SpecialistName ?? string.Empty,
+        //             SeniortyLevelName = item.SeniortyLevelName ?? string.Empty,
+        //             ClinicId = item.ClinicId,
+        //             Image = BuildDoctorImageUrl(item.Image),
+        //             FeesFrom = minFee,
+        //             FeesTo = maxFee,
+        //             Rate = doctorRate != null ? Convert.ToDecimal(doctorRate.AverageRate) : 5,
+        //             IsFullyBooked = false,
+        //             MedicalExamationTypes = allMedTypes
+        //             .Where(x => x.DoctorId == item.Id && x.Type != null)
+        //             .Select(x => new MedicalExamationTypeDto
+        //             {
+        //                 Id = x.Type.Id,
+        //                 Name = x.Type.Name,
+        //                 Image = SalamTech.BLL.Extensions.ImagePathHelper.ToBlobImageUrl(x.Type.Image)
+        //             })
+        //             .ToList(),
+        //             Sub_SpecialistList = subSpecialists,
+        //             SubSpecialistName = subSpecialists
+        //                 .Select(x => x.Name ?? string.Empty)
+        //                 .ToList(),
+        //             clinicDto = new GetDoctorClinicDto
+        //             {
+        //                 ClinicId = item.ClinicId,
+        //                 Name = item.Name ?? string.Empty,
+        //                 AreaName = item.AreaName ?? string.Empty,
+        //                 Phone = item.Phone?.ToString() ?? string.Empty,
+        //                 Address = item.Address ?? string.Empty,
+        //                 FixedFee = minFee,
+        //                 CityName = item.CityName ?? string.Empty,
+        //                 SubAreaName = item.SubAreaName ?? string.Empty,
+        //                 ClinicLatitude = item.ClinicLatitude ?? string.Empty,
+        //                 ClinicLongitude = item.ClinicLongitude ?? string.Empty
+        //             }
+        //         };
+        //     })
+        //     .ToList();
+        //                response.Data = new PagedResultDto<DoctorSearchOutputDto>
+        //                {
+        //                    Items = finalList,
+        //                    TotalCount = totalCount
+        //                };
+
+        //            }
+        //            catch (Exception ex)
+        //            {
+        //                response.Success = false;
+        //                response.Message = ex.Message + " - " + ex.StackTrace;
+        //            }
+        //            return response;
+        //        }
+
+        public async Task<IResponse<PagedResultDto<DoctorSearchOutputDto>>> DoctorSearched(
+    DoctorSearchInputDto input, string lang)
         {
             var response = new Response<PagedResultDto<DoctorSearchOutputDto>>();
+
             if (input.SpecialistId == 0) input.SpecialistId = null;
             if (input.CityId == 0) input.CityId = null;
             if (input.AreaId == 0) input.AreaId = null;
@@ -830,477 +1735,45 @@ namespace SalamTech.BLL
 
             try
             {
-                var cleanedName = NormalizeName(input.DoctorName);
-                var inputEnStar = (input.DoctorName ?? string.Empty).Trim().ToUpper().Replace(" ", "*");
-                var inputEnNoSpace = (input.DoctorName ?? string.Empty).Trim().ToUpper().Replace(" ", string.Empty);
-                var inputArStar = (input.DoctorName ?? string.Empty)
-                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                    .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
-                    .Replace(" ", "*");
-                var inputArNoSpace = (input.DoctorName ?? string.Empty)
-                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                    .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
-                    .Replace(" ", string.Empty);
-                var searchLen = (input.DoctorName ?? "")
-      .Replace(" ", "")
-      .Length;
-                var rawInput = (input.DoctorName ?? "").ToUpper().Replace(" ", "");
+                var raw = (input.DoctorName ?? "").Trim();
+                var hasDrName = !string.IsNullOrWhiteSpace(raw);
+                var isArabic = hasDrName && Regex.IsMatch(raw, @"\p{IsArabic}");
+                var searchLen = raw.Replace(" ", "").Length;
 
-                var inputWithE = rawInput.Replace("I", "E");
-                var inputWithI = rawInput.Replace("E", "I");
+                var rawUpper = raw.ToUpper().Replace(" ", "");
+                var inputWithE = rawUpper.Replace("I", "E");
+                var inputWithI = rawUpper.Replace("E", "I");
+                var inputEnStar = raw.ToUpper().Replace(" ", "*");
+                var inputEnNoSp = raw.ToUpper().Replace(" ", "");
+
+                string ArNorm(string s) => (s ?? "")
+                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                    .Replace("ى", "ي").Replace("ة", "ه")
+                    .Replace("ؤ", "و").Replace("ئ", "ي");
+
+                var inputArStar = ArNorm(raw).Replace(" ", "*");
+                var inputArNoSp = ArNorm(raw).Replace(" ", "");
+                var cleanedName = NormalizeName(raw);
                 var hasToken = !string.IsNullOrWhiteSpace(cleanedName);
-                var mainSpecialistId = input.SpecialistId ?? 0;
-                List<int> validSpecIds = new List<int>();
+
+                List<int> validSpecIds = new();
                 if (input.SpecialistId.HasValue)
                 {
-                    validSpecIds = _related_SpecRepository.GetAllAsNoTracking()
-                        .Where(rs => rs.MainSpecID == input.SpecialistId.Value || rs.RelatedSpecID == input.SpecialistId.Value)
+                    validSpecIds = await _related_SpecRepository.GetAllAsNoTracking()
+                        .Where(rs => rs.MainSpecID == input.SpecialistId.Value
+                                  || rs.RelatedSpecID == input.SpecialistId.Value)
                         .Select(rs => rs.RelatedSpecID)
                         .Distinct()
-                        .ToList();
+                        .ToListAsync();
+
                     validSpecIds.Add(input.SpecialistId.Value);
                 }
-                var normSearch = cleanedName;
 
-
-              
-                var doctorsQuery =
-       from doc in _doctorRepository.GetAllAsNoTracking()
-
-       where doc.StatusId == 1 &&
-       (
-           string.IsNullOrWhiteSpace(input.DoctorName)
-           ||
-           (
-               hasToken && (
-                   ((doc.FullNameArNormalizedAll ?? "")
-                       .ToUpper()
-                       .Replace(" ", "*")
-                        .Replace(" ", "")
-                       .Trim()
-                       .StartsWith(inputEnStar)) ||
-
-        (doc.FullName ?? "")
-        .ToUpper()
-        .Replace(" ", "")
-        .StartsWith(inputWithE)
-    ||
-    (doc.FullName ?? "")
-        .ToUpper()
-        .Replace(" ", "")
-        .StartsWith(inputWithI)
-        ||
-
-
-                   ((doc.NickName ?? "")
-                       .ToUpper()
-                       .Replace(" ", "*")
-                        .Replace(" ", "")
-                       .Trim()
-                       .StartsWith(inputEnStar))
-                       ||
-                         ((doc.FullName)
-                       == cleanedName)
-                        ||
-
-                        ((doc.FullName)
-                       .StartsWith(cleanedName)) ||
-
-                   ((doc.FullName.Replace(" ", ""))
-                       == cleanedName) ||
-
-                        ((doc.NickName)
-                       .StartsWith(cleanedName)) ||
-
-                         ((doc.NickName)
-                       == cleanedName)
-                        ||
-
-
-                         ((doc.NickName)
-                       == cleanedName)
-                        ||
-
-                          ((doc.NickName)
-                      .Contains(cleanedName))
-                        ||
-                        ((doc.NickName)
-                      .Contains(inputEnStar))
-                        ||
-
-                        ((doc.NickName)
-                       .StartsWith(inputEnStar))
-                        ||
-
-                        ((doc.NickName)
-                       .StartsWith(input.DoctorName))
-                        ||
-
-                        ((doc.NickName)
-                       .Contains(input.DoctorName))
-                        ||
-                          ((doc.NickName)
-                       .StartsWith(input.DoctorName))
-                        ||
-
-                        ((doc.NickName)
-                       .Contains(input.DoctorName))
-                        ||
-
-                        ((doc.NickName)
-                       == input.DoctorName) ||
-
-                   ((doc.FullNameAr ?? "")
-                       .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                       .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
-                       .Replace(" ", "*")
-                       .Replace(" ", "")
-                       .Trim()
-                       .StartsWith(inputArStar)) ||
-
-                   ((doc.FullNameAr)
-                       == cleanedName)
-                        ||
-
-                        ((doc.FullNameAr)
-                       .StartsWith(cleanedName)) ||
-
-                   ((doc.FullNameAr.Replace(" ", ""))
-                       == cleanedName) ||
-
-                        ((doc.NickNameAr)
-                       .StartsWith(cleanedName)) ||
-
-                         ((doc.NickNameAr)
-                       == cleanedName)
-                        ||
-
-
-                         ((doc.NickNameAr)
-                       == cleanedName)
-                        ||
-
-                          ((doc.NickNameAr)
-                      .Contains(cleanedName))
-                        ||
-                        ((doc.NickNameAr)
-                      .Contains(inputArStar))
-                        ||
-
-                        ((doc.NickNameAr)
-                       .StartsWith(inputArStar))
-                        ||
-
-                        ((doc.NickNameAr)
-                       .StartsWith(input.DoctorName))
-                        ||
-
-                        ((doc.NickNameAr)
-                       .Contains(input.DoctorName))
-                        ||
-                          ((doc.NickNameAr)
-                       .StartsWith(input.DoctorName))
-                        ||
-
-                        ((doc.NickNameAr)
-                       .Contains(input.DoctorName))
-                        ||
-
-                        ((doc.NickNameAr)
-                       == input.DoctorName)
-                        ||
-                   ((doc.NickNameAr ?? "")
-                       .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                       .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
-                       .Replace(" ", "*")
-                        .Replace(" ", "")
-                       .Trim()
-                       .StartsWith(inputArStar))
-               )
-           )
-           ||
-           (
-               !hasToken && (
-                   ((doc.FullName ?? "")
-                       .ToUpper()
-                       .Replace(" ", "")
-                       .StartsWith(inputEnNoSpace)) ||
-
-                   ((doc.NickName ?? "")
-                       .ToUpper()
-                       .Replace(" ", "")
-                       .StartsWith(inputEnNoSpace)) ||
-
-                   ((doc.FullNameAr ?? "")
-                       .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                       .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
-                       .Replace(" ", "")
-                       .Replace("*", "")
-                       .Replace(" ", "")
-                       .StartsWith(inputArNoSpace)) ||
-
-                   ((doc.FullNameAr)
-                       == cleanedName) ||
-
-                        ((doc.FullNameAr)
-                       .Contains(cleanedName)) ||
-                       ((doc.NickNameAr)
-                       .StartsWith(cleanedName)) ||
-
-                         ((doc.NickNameAr)
-                       == cleanedName)
-                        ||
-
-
-                         ((doc.NickNameAr)
-                       == cleanedName)
-                        ||
-
-                          ((doc.NickNameAr)
-                      .Contains(cleanedName))
-                        ||
-                        ((doc.NickNameAr)
-                      .Contains(inputArStar))
-                        ||
-
-                        ((doc.NickNameAr)
-                       .StartsWith(inputArStar))
-                        ||
-                          ((doc.NickNameAr)
-                       .StartsWith(input.DoctorName))
-                        ||
-
-                        ((doc.NickNameAr)
-                       .Contains(input.DoctorName))
-                        ||
-
-                        ((doc.NickNameAr)
-                       == input.DoctorName)
-                        ||
-                   ((doc.NickNameAr ?? "")
-                       .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                       .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
-                       .Replace(" ", "*")
-                        .Replace(" ", "")
-                       .Trim()
-                       .StartsWith(inputArStar))
-               )
-           )
-       )
-       &&
-       (!input.GenderId.HasValue || doc.GenderId == input.GenderId)
-       &&
-       (
-           input.SpecialistId == null ||
-           doc.SpecialistId == input.SpecialistId ||
-           _doctorSubSpecialistRepository.GetAllAsNoTracking()
-               .Any(s => s.DoctorId == doc.Id && validSpecIds.Contains(s.SubSpecialistId))
-       )
-       &&
-       (
-           input.SubSpecialistId == null ||
-           input.SubSpecialistId.Count == 0 ||
-           _doctorSubSpecialistRepository.GetAllAsNoTracking()
-               .Any(s => input.SubSpecialistId.Contains(s.SubSpecialistId) && s.DoctorId == doc.Id)
-       )
-       &&
-       (
-           !input.MedicalExaminationTypeId.HasValue ||
-           _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
-               .Any(m => m.DoctorId == doc.Id && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId)
-       )
-       select new
-       {
-           doc.Id,
-           doc.FullName,
-           doc.FullNameAr,
-           doc.NickName,
-           doc.NickNameAr,
-           doc.SeniorityLevelId,
-           doc.GenderId,
-           doc.StatusId,
-           doc.SpecialistId,
-           doc.Image,
-           SpecialistName = lang == "en" ? doc.Specialist.Name : doc.Specialist.NameAr,
-           SeniortyLevelName = lang == "en" ? doc.SeniorityLevel.Name : doc.SeniorityLevel.NameAr,
-           SeniorityOrder = doc.SeniorityLevel.SeniorityOrder
-       };
-
-                if (!doctorsQuery.Any() && !string.IsNullOrWhiteSpace(input.DoctorName))
-                {
-                    string rawName = input.DoctorName.Trim();
-                    int spaceIndex = rawName.IndexOf(' ');
-                    if (spaceIndex > 0)
-                    {
-                        string firstToken = rawName.Substring(0, spaceIndex);
-
-                        var cleanedFirst = NormalizeName(firstToken);
-
-                        var inputEnStarFirst = firstToken.ToUpper().Replace(" ", "*");
-                        var inputEnNoSpaceFirst = firstToken.ToUpper().Replace(" ", "");
-                        var inputArStarFirst = firstToken
-                            .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                            .Replace("ى", "ي").Replace("ة", "ه")
-                            .Replace("ؤ", "و").Replace("ئ", "ي")
-                            .Replace(" ", "*");
-                        var inputArNoSpaceFirst = firstToken
-                            .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                            .Replace("ى", "ي").Replace("ة", "ه")
-                            .Replace("ؤ", "و").Replace("ئ", "ي")
-                            .Replace(" ", "");
-
-                        bool hasTokenFirst = !string.IsNullOrWhiteSpace(cleanedFirst);
-
-                        doctorsQuery =
-                            from doc in _doctorRepository.GetAllAsNoTracking()
-                            where doc.StatusId == 1
-                            && (
-                                ((doc.FullName ?? "").ToUpper().Replace(" ", "*").StartsWith(inputEnStarFirst)) ||
-                                ((doc.NickName ?? "").ToUpper().Replace(" ", "*").StartsWith(inputEnStarFirst)) ||
-                                ((doc.FullNameAr ?? "")
-                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                                    .Replace("ى", "ي").Replace("ة", "ه")
-                                    .Replace("ؤ", "و").Replace("ئ", "ي")
-                                    .Replace(" ", "*")
-                                    .StartsWith(inputArStarFirst)) ||
-                                ((doc.NickNameAr ?? "")
-                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                                    .Replace("ى", "ي").Replace("ة", "ه")
-                                    .Replace("ؤ", "و").Replace("ئ", "ي")
-                                    .Replace(" ", "*")
-                                    .StartsWith(inputArStarFirst))
-                            )
-                            && (!input.GenderId.HasValue || doc.GenderId == input.GenderId)
-                            && (
-                                input.SpecialistId == null ||
-                                doc.SpecialistId == input.SpecialistId ||
-                                _doctorSubSpecialistRepository.GetAllAsNoTracking()
-                                    .Any(s => s.DoctorId == doc.Id && validSpecIds.Contains(s.SubSpecialistId))
-                            )
-                            && (
-                                input.SubSpecialistId == null || input.SubSpecialistId.Count == 0 ||
-                                _doctorSubSpecialistRepository.GetAllAsNoTracking()
-                                    .Any(s => input.SubSpecialistId.Contains(s.SubSpecialistId) && s.DoctorId == doc.Id)
-                            )
-                            && (
-                                !input.MedicalExaminationTypeId.HasValue ||
-                                _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
-                                    .Any(m => m.DoctorId == doc.Id && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId)
-                            )
-                            select new
-                            {
-                                doc.Id,
-                                doc.FullName,
-                                doc.FullNameAr,
-                                doc.NickName,
-                                doc.NickNameAr,
-                                doc.SeniorityLevelId,
-                                doc.GenderId,
-                                doc.StatusId,
-                                doc.SpecialistId,
-                                doc.Image,
-                                SpecialistName = lang == "en" ? doc.Specialist.Name : doc.Specialist.NameAr,
-                                SeniortyLevelName = lang == "en" ? doc.SeniorityLevel.Name : doc.SeniorityLevel.NameAr,
-                                SeniorityOrder = doc.SeniorityLevel.SeniorityOrder
-                            };
-                    }
-                }
-
-
-
-
-
-
-                if (!doctorsQuery.Any() && !string.IsNullOrWhiteSpace(input.DoctorName))
-                {
-                    var fuzzyKey = NormalizeForFuzzy(input.DoctorName);
-                    var allDoctors = (await _doctorRepository.GetAllAsNoTracking()
-     .Where(d => d.StatusId == 1)
-     .Select(d => new { d.Id, d.FullName, d.NickName, d.NickNameAr, d.FullNameAr })
-     .ToListAsync()).AsEnumerable();
-
-                    var matchedIds = allDoctors
-      .SelectMany(d => new[]
-      {
-        new { d.Id, Name = NormalizeForFuzzy(d.FullName) },
-        new { d.Id, Name = NormalizeForFuzzy(d.NickName) },
-        new { d.Id, Name = NormalizeForFuzzy(d.FullNameAr) },
-        new { d.Id, Name = NormalizeForFuzzy(d.NickNameAr) }
-      })
-      .Where(x => !string.IsNullOrEmpty(x.Name))
-      .GroupBy(x => x.Id)
-      .Select(g => new
-      {
-          Id = g.Key,
-          Score = g.Max(x => Fuzz.TokenSetRatio(fuzzyKey, x.Name))
-      })
-      .Where(x => x.Score >= 65) // ⭐ 60–70 مناسب للعربي
-      .OrderByDescending(x => x.Score)
-      .Select(x => x.Id)
-      .ToList();
-
-
-                    if (matchedIds.Any())
-                    {
-                        doctorsQuery = _doctorRepository.GetAllAsNoTracking().Where(d => d.StatusId == 1 &&
-                         matchedIds.Contains(d.Id)
-            && (!input.GenderId.HasValue || d.GenderId == input.GenderId)
-            && (input.SpecialistId == null || input.SpecialistId == d.SpecialistId
-                || (d.SpecialistId.HasValue && validSpecIds.Contains(d.SpecialistId.Value)))
-            && (input.SubSpecialistId == null || input.SubSpecialistId.Count == 0 ||
-                _doctorSubSpecialistRepository.GetAllAsNoTracking()
-                    .Any(s => input.SubSpecialistId.Contains(s.SubSpecialistId) && s.DoctorId == d.Id))
-            && (!input.MedicalExaminationTypeId.HasValue ||
-                _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
-                    .Any(m => m.DoctorId == d.Id && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId))
-)
-                            .Select(doc => new
-                            {
-                                doc.Id,
-                                doc.FullName,
-                                doc.FullNameAr,
-                                doc.NickName,
-                                doc.NickNameAr,
-                                doc.SeniorityLevelId,
-                                doc.GenderId,
-                                doc.StatusId,
-                                doc.SpecialistId,
-                                doc.Image,
-                                SpecialistName = lang == "en" ? doc.Specialist.Name : doc.Specialist.NameAr,
-                                SeniortyLevelName = lang == "en" ? doc.SeniorityLevel.Name : doc.SeniorityLevel.NameAr,
-                                SeniorityOrder = doc.SeniorityLevel.SeniorityOrder
-                            })
-                            ;
-                    }
-                }
-                var topDoctorIds = await doctorsQuery
-                     .Select(d => d.Id)
-                     .Distinct()
-                     .ToListAsync();
-                //var relatedSpecs = _related_SpecRepository.GetAllAsNoTracking()
-                //    .Where(rs => input.SpecialistId == null || rs.MainSpecID == input.SpecialistId).OrderBy(x => x.Id);
-               var targetDate = input.AvalibleDate?.Date;
-               var dayNo = targetDate.HasValue ? (int)targetDate.Value.DayOfWeek : -1;
-                var vacsDocQuery = _doctorVacationsRepository.GetAllAsNoTracking()
-                     .Where(a => a.FromDate <= targetDate && a.ToDate >= targetDate && a.ClinicID == null)
-                     .Select(v => v.DoctorID);
-                //var vacsClinicQuery = _doctorVacationsRepository.GetAllAsNoTracking()
-                //    .Where(a => a.FromDate <= targetDate && a.ToDate >= targetDate && a.ClinicID != null)
-                //    .Select(v => v.ClinicID);
-                doctorsQuery = doctorsQuery.Where(d => !vacsDocQuery.Contains(d.Id));
-                IQueryable<int> availableDoctorIdsQuery = null;
-                if (targetDate.HasValue)
-                {
-                    availableDoctorIdsQuery = from wd in _doctorWorkingDayRepository.GetAllAsNoTracking()
-                                              join d in _dayRepository.GetAllAsNoTracking() on wd.DayId equals d.Id
-                                              where d.Id == dayNo
-                                                  && wd.HealthEntityDoctor != null
-                                              select wd.HealthEntityDoctor.DoctorId;
-                }
                 int? effectiveCityId = input.CityId;
                 bool hasOverrides = false;
-                List<int> cityAreaIds = null;      
-                List<int> overrideAreaIds = null;   
+                List<int> cityAreaIds = null;
+                List<int> overrideAreaIds = null;
+
                 if (input.AreaId.HasValue)
                 {
                     hasOverrides = await _areaOrderOverride.GetAllAsNoTracking()
@@ -1315,6 +1788,7 @@ namespace SalamTech.BLL
 
                         var areaIds = new List<int> { input.AreaId.Value };
                         areaIds.AddRange(overrideAreaIds);
+
                         effectiveCityId = await _areaRepository.GetAllAsNoTracking()
                             .Where(a => areaIds.Contains(a.Id))
                             .Select(a => (int?)a.CityId)
@@ -1336,263 +1810,450 @@ namespace SalamTech.BLL
                         }
                     }
                 }
-                
-                int? specialAreaId = input.AreaId;
-                var raw = (input.DoctorName ?? "").Trim();
 
-            
+                var targetDate = input.AvalibleDate?.Date;
+                var dayNo = targetDate.HasValue ? (int)targetDate.Value.DayOfWeek : -1;
 
-                var query =
-                    from d in doctorsQuery
-                    join h in _healthEntityDoctorRepository.GetAllAsNoTracking() on d.Id equals h.DoctorId
-                    where topDoctorIds.Contains(d.Id)
-                          && h.HealthEntity.IsApproved == true
-                          && (
-                              effectiveCityId == null ||
-                              (
-                                  input.AreaId.HasValue
-                                      ? (
-                                          hasOverrides
-                                              ? (h.HealthEntity.AreaId.HasValue && overrideAreaIds != null && overrideAreaIds.Contains(h.HealthEntity.AreaId.Value))
-                                              : (h.HealthEntity.AreaId.HasValue && cityAreaIds != null && cityAreaIds.Contains(h.HealthEntity.AreaId.Value))
-                                        )
-                                      : (
-                                          (effectiveCityId == 1 || effectiveCityId == 2)
-                                              ? (h.HealthEntity.CityId == 1 || h.HealthEntity.CityId == 2)
-                                              : h.HealthEntity.CityId == effectiveCityId
-                                        )
-                              )
-                            )
-                          && !_doctorVacationsRepository.GetAllAsNoTracking()
-                              .Any(v => v.ClinicID == h.HealthEntityId
-                                     && v.FromDate <= targetDate
-                                     && v.ToDate >= targetDate)
-                          && (!targetDate.HasValue || (availableDoctorIdsQuery != null && availableDoctorIdsQuery.Contains(d.Id)))
-                    select new
-                    {
-                        d.Id,
-                        DoctorName = lang == "en" ? d.FullName : d.FullNameAr,
-                        d.FullNameAr,
-                        d.FullName,
-                        d.GenderId,
-                        d.Image,
-                        d.SpecialistId,
-                        d.SeniorityOrder,
-                        d.NickName,
-                        d.NickNameAr,
-                   
-                        SpecialistName = d.SpecialistName,
-                        SeniortyLevelName = d.SeniortyLevelName,
-                        ClinicId = h.HealthEntity.Id,
-                        h.HealthEntity.FixedFee,
-                        Name = lang == "en" ? h.HealthEntity.Name ?? string.Empty : h.HealthEntity.NameAr ?? string.Empty,
-                        Phone = h.HealthEntity.HealthEntityPhones.FirstOrDefault().Phone ?? string.Empty,
-                        Address = h.HealthEntity.Address ?? string.Empty,
-                        AreaId = h.HealthEntity.AreaId,
-                        AreaName = lang == "en" ? h.HealthEntity.Area.Name : h.HealthEntity.Area.NameAr,
-                        CityName = lang == "en" ? h.HealthEntity.City.Name : h.HealthEntity.City.NameAr,
-                        SubAreaName = h.HealthEntity.SubArea != null ? (lang == "en" ? h.HealthEntity.SubArea.NameEn : h.HealthEntity.SubArea.NameAr) : string.Empty,
-                        ClinicLatitude = h.HealthEntity.Latitude ?? string.Empty,
-                        ClinicLongitude = h.HealthEntity.Longitude ?? string.Empty,
+                var vacDocIdsQ = _doctorVacationsRepository.GetAllAsNoTracking()
+                    .Where(v => v.FromDate <= targetDate
+                             && v.ToDate >= targetDate
+                             && v.ClinicID == null)
+                    .Select(v => v.DoctorID);
 
-                        AreaRank = hasOverrides
-                            ? (_areaOrderOverride.GetAllAsNoTracking()
-                                   .Where(o => o.IsActive
-                                            && o.RequestAreaId == input.AreaId.Value
-                                            && h.HealthEntity.AreaId.HasValue
-                                            && o.AreaId == h.HealthEntity.AreaId.Value)
-                                   .Select(o => (int?)o.Rank)
-                                   .FirstOrDefault() ?? 999)
-                            : 999,
-
-                        NormDoctorName = (lang == "en"
-                            ? (d.FullName ?? string.Empty).Trim().ToUpper().Replace(" ", "*")
-                            : ((d.FullNameAr ?? string.Empty)
-                                .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                                .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
-                                .Replace(" ", "*"))),
-                        NormNickName = (lang == "en"
-                            ? (d.NickName ?? string.Empty).Trim().ToUpper().Replace(" ", "*")
-                            : ((d.NickNameAr ?? string.Empty)
-                                .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                                .Replace("ى", "ي").Replace("ة", "ه").Replace("ؤ", "و").Replace("ئ", "ي")
-                                .Replace(" ", "*")))
-
-            };
-
-
-
-                if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
+                IQueryable<int> availDrIdsQ = null;
+                if (targetDate.HasValue)
                 {
-                    var doctorClinicFees = await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
-                        .Where(t => !t.Inactive &&
-                                    t.DoctorWorkingDay != null &&
-                                    t.DoctorWorkingDay.HealthEntityDoctor != null)
-                        .GroupBy(t => new
-                        {
-                            t.DoctorWorkingDay.HealthEntityDoctor.DoctorId,
-                            t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId
-                        })
-                        .Select(g => new
-                        {
-                            g.Key.DoctorId,
-                            g.Key.HealthEntityId,
-                            MinFees = g.Min(t => t.Fees),
-                            MaxFees = g.Max(t => t.Fees)
-                        })
-                        .Where(x =>
-                       (input.FeesFrom == null || x.MinFees >= input.FeesFrom.Value) &&
-                       (input.FeesTo == null || x.MaxFees <= input.FeesTo.Value)
-                         )
+                    availDrIdsQ =
+                        from wd in _doctorWorkingDayRepository.GetAllAsNoTracking()
+                        join d in _dayRepository.GetAllAsNoTracking() on wd.DayId equals d.Id
+                        where d.Id == dayNo && wd.HealthEntityDoctor != null
+                        select wd.HealthEntityDoctor.DoctorId;
+                }
+
+                List<int> topDoctorIds = null;
+
+                if (hasDrName)
+                {
+                    topDoctorIds = await _doctorRepository.GetAllAsNoTracking()
+                        .Where(doc => doc.StatusId == 1 && (
+                            hasToken ? (
+                                ((doc.FullNameArNormalizedAll ?? "")
+                                    .ToUpper().Replace(" ", "*").Replace(" ", "").Trim()
+                                    .StartsWith(inputEnStar))
+                                || (doc.FullName ?? "").ToUpper().Replace(" ", "").StartsWith(inputWithE)
+                                || (doc.FullName ?? "").ToUpper().Replace(" ", "").StartsWith(inputWithI)
+                                || (doc.NickName ?? "").ToUpper().Replace(" ", "*").Replace(" ", "").Trim()
+                                    .StartsWith(inputEnStar)
+                                || doc.FullName == cleanedName
+                                || doc.FullName.StartsWith(cleanedName)
+                                || doc.FullName.Replace(" ", "") == cleanedName
+                                || doc.NickName.StartsWith(cleanedName)
+                                || doc.NickName == cleanedName
+                                || doc.NickName.Contains(cleanedName)
+                                || doc.NickName.Contains(inputEnStar)
+                                || doc.NickName.StartsWith(inputEnStar)
+                                || doc.NickName.StartsWith(raw)
+                                || doc.NickName.Contains(raw)
+                                || doc.NickName == raw
+                                || (doc.FullNameAr ?? "")
+                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                    .Replace("ى", "ي").Replace("ة", "ه")
+                                    .Replace("ؤ", "و").Replace("ئ", "ي")
+                                    .Replace(" ", "*").Replace(" ", "").Trim()
+                                    .StartsWith(inputArStar)
+                                || doc.FullNameAr == cleanedName
+                                || doc.FullNameAr.StartsWith(cleanedName)
+                                || doc.FullNameAr.Replace(" ", "") == cleanedName
+                                || doc.NickNameAr.StartsWith(cleanedName)
+                                || doc.NickNameAr == cleanedName
+                                || doc.NickNameAr.Contains(cleanedName)
+                                || doc.NickNameAr.Contains(inputArStar)
+                                || doc.NickNameAr.StartsWith(inputArStar)
+                                || doc.NickNameAr.StartsWith(raw)
+                                || doc.NickNameAr.Contains(raw)
+                                || doc.NickNameAr == raw
+                                || (doc.NickNameAr ?? "")
+                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                    .Replace("ى", "ي").Replace("ة", "ه")
+                                    .Replace("ؤ", "و").Replace("ئ", "ي")
+                                    .Replace(" ", "*").Replace(" ", "").Trim()
+                                    .StartsWith(inputArStar)
+                            ) : (
+                                (doc.FullName ?? "").ToUpper().Replace(" ", "").StartsWith(inputEnNoSp)
+                                || (doc.NickName ?? "").ToUpper().Replace(" ", "").StartsWith(inputEnNoSp)
+                                || (doc.FullNameAr ?? "")
+                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                    .Replace("ى", "ي").Replace("ة", "ه")
+                                    .Replace("ؤ", "و").Replace("ئ", "ي")
+                                    .Replace(" ", "").Replace("*", "")
+                                    .StartsWith(inputArNoSp)
+                                || doc.FullNameAr == cleanedName
+                                || doc.FullNameAr.Contains(cleanedName)
+                                || doc.NickNameAr.StartsWith(cleanedName)
+                                || doc.NickNameAr == cleanedName
+                                || doc.NickNameAr.Contains(cleanedName)
+                                || doc.NickNameAr.Contains(inputArStar)
+                                || doc.NickNameAr.StartsWith(inputArStar)
+                                || doc.NickNameAr.StartsWith(raw)
+                                || doc.NickNameAr.Contains(raw)
+                                || doc.NickNameAr == raw
+                                || (doc.NickNameAr ?? "")
+                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                    .Replace("ى", "ي").Replace("ة", "ه")
+                                    .Replace("ؤ", "و").Replace("ئ", "ي")
+                                    .Replace(" ", "*").Replace(" ", "").Trim()
+                                    .StartsWith(inputArStar)
+                            )
+                        ))
+                        .Select(doc => doc.Id)
                         .ToListAsync();
 
-                    var validPairs = doctorClinicFees
-                        .Select(x => new { x.DoctorId, x.HealthEntityId })
-                        .ToList();
+                    if (!topDoctorIds.Any())
+                    {
+                        var sp = raw.IndexOf(' ');
+                        if (sp > 0)
+                        {
+                            var tok = raw.Substring(0, sp);
+                            var tokEnStar = tok.ToUpper().Replace(" ", "*");
+                            var tokArStar = ArNorm(tok).Replace(" ", "*");
 
-                    var queryResult = await query.ToListAsync();
+                            topDoctorIds = await _doctorRepository.GetAllAsNoTracking()
+                                .Where(doc => doc.StatusId == 1 && (
+                                    (doc.FullName ?? "").ToUpper().Replace(" ", "*").StartsWith(tokEnStar)
+                                    || (doc.NickName ?? "").ToUpper().Replace(" ", "*").StartsWith(tokEnStar)
+                                    || (doc.FullNameAr ?? "")
+                                        .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                        .Replace("ى", "ي").Replace("ة", "ه")
+                                        .Replace("ؤ", "و").Replace("ئ", "ي")
+                                        .Replace(" ", "*").StartsWith(tokArStar)
+                                    || (doc.NickNameAr ?? "")
+                                        .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                        .Replace("ى", "ي").Replace("ة", "ه")
+                                        .Replace("ؤ", "و").Replace("ئ", "ي")
+                                        .Replace(" ", "*").StartsWith(tokArStar)
+                                ))
+                                .Select(doc => doc.Id)
+                                .ToListAsync();
+                        }
+                    }
 
-                    var filteredQuery = from item in queryResult
-                                        join valid in validPairs on new { item.Id, item.ClinicId } equals new { Id = valid.DoctorId, ClinicId = valid.HealthEntityId }
-                                        select item;
+                    if (!topDoctorIds.Any())
+                    {
+                        var fuzzyKey = NormalizeForFuzzy(raw);
 
-                    query = filteredQuery.AsQueryable();
+                        var allDocs = await _doctorRepository.GetAllAsNoTracking()
+                            .Where(d => d.StatusId == 1)
+                            .Select(d => new
+                            {
+                                d.Id,
+                                N1 = d.FullName,
+                                N2 = d.NickName,
+                                N3 = d.FullNameAr,
+                                N4 = d.NickNameAr
+                            })
+                            .ToListAsync();
+
+                        topDoctorIds = allDocs
+                            .Select(d => new
+                            {
+                                d.Id,
+                                Score = new[]
+                                {
+                            NormalizeForFuzzy(d.N1),
+                            NormalizeForFuzzy(d.N2),
+                            NormalizeForFuzzy(d.N3),
+                            NormalizeForFuzzy(d.N4)
+                                }
+                                .Where(n => !string.IsNullOrEmpty(n))
+                                .Select(n => Fuzz.TokenSetRatio(fuzzyKey, n))
+                                .DefaultIfEmpty(0)
+                                .Max()
+                            })
+                            .Where(x => x.Score >= 65)
+                            .OrderByDescending(x => x.Score)
+                            .Select(x => x.Id)
+                            .ToList();
+                    }
+
+                    if (!topDoctorIds.Any())
+                    {
+                        response.Data = new PagedResultDto<DoctorSearchOutputDto>
+                        {
+                            Items = new List<DoctorSearchOutputDto>(),
+                            TotalCount = 0
+                        };
+                        return response;
+                    }
                 }
-                bool hasDoctorName = !string.IsNullOrWhiteSpace(input.DoctorName);
 
-                var isArabicInput = Regex.IsMatch(raw, @"\p{IsArabic}");
-     
-                var orderedQuery = hasDoctorName
-                    ? query
+                var hasFeesFilter = input.FeesFrom.HasValue || input.FeesTo.HasValue;
+
+                var feeAggQ = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                    .Where(t => !t.Inactive
+                             && t.DoctorWorkingDay != null
+                             && t.DoctorWorkingDay.HealthEntityDoctor != null
+                             && EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)).HasValue
+                             && EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)).HasValue)
+                    .GroupBy(t => new
+                    {
+                        DoctorId = EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)) ?? 0,
+                        ClinicId = EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)) ?? 0
+                    })
+                    .Select(g => new
+                    {
+                        g.Key.DoctorId,
+                        g.Key.ClinicId,
+                        MinFee = g.Min(t => (decimal?)t.Fees) ?? 0m,
+                        MaxFee = g.Max(t => (decimal?)t.Fees) ?? 0m
+                    });
+
+                if (input.FeesFrom.HasValue)
+                {
+                    feeAggQ = feeAggQ.Where(x => x.MinFee >= input.FeesFrom.Value);
+                }
+
+                if (input.FeesTo.HasValue)
+                {
+                    feeAggQ = feeAggQ.Where(x => x.MaxFee <= input.FeesTo.Value);
+                }
+
+                var mainQ =
+                    from doc in _doctorRepository.GetAllAsNoTracking()
+                    join h in _healthEntityDoctorRepository.GetAllAsNoTracking()
+                        on doc.Id equals h.DoctorId
+                    where
+                        EF.Property<int?>(h, nameof(HealthEntityDoctor.DoctorId)).HasValue
+                        && EF.Property<int?>(h, nameof(HealthEntityDoctor.HealthEntityId)).HasValue
+                        && doc.StatusId == 1
+                        && h.HealthEntity.IsApproved == true
+                        && (topDoctorIds == null || topDoctorIds.Contains(doc.Id))
+                        && !vacDocIdsQ.Contains(doc.Id)
+                        && !_doctorVacationsRepository.GetAllAsNoTracking()
+                            .Any(v => v.ClinicID == h.HealthEntityId
+                                   && v.FromDate <= targetDate
+                                   && v.ToDate >= targetDate)
+                        && (!targetDate.HasValue
+                            || (availDrIdsQ != null && availDrIdsQ.Contains(doc.Id)))
+                        && (!input.GenderId.HasValue
+                            || EF.Property<int?>(doc, nameof(Doctor.GenderId)) == input.GenderId)
+                        && (input.SpecialistId == null
+                            || doc.SpecialistId == input.SpecialistId
+                            || _doctorSubSpecialistRepository.GetAllAsNoTracking()
+                                .Any(s => s.DoctorId == doc.Id
+                                       && validSpecIds.Contains(s.SubSpecialistId)))
+                        && (input.SubSpecialistId == null
+                            || !input.SubSpecialistId.Any()
+                            || _doctorSubSpecialistRepository.GetAllAsNoTracking()
+                                .Any(s => s.DoctorId == doc.Id
+                                       && input.SubSpecialistId.Contains(s.SubSpecialistId)))
+                        && (!input.MedicalExaminationTypeId.HasValue
+                            || _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+                                .Any(m => m.DoctorId == doc.Id
+                                       && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId))
+                        && (effectiveCityId == null || (
+                                input.AreaId.HasValue
+                                    ? (hasOverrides
+                                        ? (h.HealthEntity.AreaId.HasValue
+                                           && overrideAreaIds.Contains(h.HealthEntity.AreaId.Value))
+                                        : (h.HealthEntity.AreaId.HasValue
+                                           && cityAreaIds.Contains(h.HealthEntity.AreaId.Value)))
+                                    : ((effectiveCityId == 1 || effectiveCityId == 2)
+                                        ? (h.HealthEntity.CityId == 1 || h.HealthEntity.CityId == 2)
+                                        : h.HealthEntity.CityId == effectiveCityId)
+                            ))
+                    select new
+                    {
+                        doc.Id,
+                        DoctorName = lang == "en" ? doc.FullName : doc.FullNameAr,
+                        doc.FullName,
+                        doc.FullNameAr,
+                        doc.NickName,
+                        doc.NickNameAr,
+                        GenderId = EF.Property<int?>(doc, nameof(Doctor.GenderId)) ?? 0,
+                        doc.Image,
+                        doc.SpecialistId,
+                        SeniorityOrder = doc.SeniorityLevel != null
+                            ? (int?)doc.SeniorityLevel.SeniorityOrder
+                            : null,
+                        SpecialistName = lang == "en"
+                            ? (doc.Specialist != null ? (doc.Specialist.Name ?? "") : "")
+                            : (doc.Specialist != null ? (doc.Specialist.NameAr ?? "") : ""),
+                        SeniortyLvlName = lang == "en"
+                            ? (doc.SeniorityLevel != null ? (doc.SeniorityLevel.Name ?? "") : "")
+                            : (doc.SeniorityLevel != null ? (doc.SeniorityLevel.NameAr ?? "") : ""),
+                        ClinicId = EF.Property<int?>(h.HealthEntity, nameof(HealthEntity.Id)) ?? 0,
+                        ClinicName = lang == "en"
+                            ? (h.HealthEntity.Name ?? "")
+                            : (h.HealthEntity.NameAr ?? ""),
+                        Phone = h.HealthEntity.HealthEntityPhones
+                            .Select(p => p.Phone)
+                            .FirstOrDefault() ?? "",
+                        Address = h.HealthEntity.Address ?? "",
+                        AreaId = h.HealthEntity.AreaId,
+                        AreaName = lang == "en"
+                            ? (h.HealthEntity.Area != null ? (h.HealthEntity.Area.Name ?? "") : "")
+                            : (h.HealthEntity.Area != null ? (h.HealthEntity.Area.NameAr ?? "") : ""),
+                        CityName = lang == "en"
+                            ? (h.HealthEntity.City != null ? (h.HealthEntity.City.Name ?? "") : "")
+                            : (h.HealthEntity.City != null ? (h.HealthEntity.City.NameAr ?? "") : ""),
+                        SubAreaName = h.HealthEntity.SubArea != null
+                            ? (lang == "en"
+                                ? h.HealthEntity.SubArea.NameEn
+                                : h.HealthEntity.SubArea.NameAr)
+                            : "",
+                        ClinicLat = h.HealthEntity.Latitude ?? "",
+                        ClinicLng = h.HealthEntity.Longitude ?? "",
+                        AreaRank = hasOverrides
+                            ? (_areaOrderOverride.GetAllAsNoTracking()
+                                .Where(o => o.IsActive
+                                         && o.RequestAreaId == input.AreaId.Value
+                                         && h.HealthEntity.AreaId.HasValue
+                                         && o.AreaId == h.HealthEntity.AreaId.Value)
+                                .Select(o => (int?)o.Rank)
+                                .FirstOrDefault() ?? 999)
+                            : 999
+                    };
+
+                var filteredQ =
+                    from item in mainQ
+                    join fee in feeAggQ
+                        on new { DoctorId = item.Id, item.ClinicId }
+                        equals new { fee.DoctorId, fee.ClinicId }
+                        into feeJoin
+                    from fee in feeJoin.DefaultIfEmpty()
+                    select new
+                    {
+                        item.Id,
+                        item.DoctorName,
+                        item.FullName,
+                        item.FullNameAr,
+                        item.NickName,
+                        item.NickNameAr,
+                        item.GenderId,
+                        item.Image,
+                        item.SpecialistId,
+                        item.SeniorityOrder,
+                        item.SpecialistName,
+                        item.SeniortyLvlName,
+                        item.ClinicId,
+                        item.ClinicName,
+                        item.Phone,
+                        item.Address,
+                        item.AreaId,
+                        item.AreaName,
+                        item.CityName,
+                        item.SubAreaName,
+                        item.ClinicLat,
+                        item.ClinicLng,
+                        item.AreaRank,
+                        MinFee = fee != null ? fee.MinFee : 0m,
+                        MaxFee = fee != null ? fee.MaxFee : 0m,
+                        HasFeeMatch = fee != null
+                    };
+
+                if (hasFeesFilter)
+                {
+                    filteredQ = filteredQ.Where(x => x.HasFeeMatch);
+                }
+
+                var orderedQ = hasDrName
+                    ? filteredQ
                         .OrderByDescending(x =>
-                            input.SpecialistId.HasValue &&
-                            x.SpecialistId == input.SpecialistId.Value)  
+                            input.SpecialistId.HasValue && x.SpecialistId == input.SpecialistId.Value)
+                        .ThenByDescending(x =>
+                            isArabic
+                                ? (((x.FullNameAr ?? "").Replace("*", " ").StartsWith(raw))
+                                   || ((x.NickNameAr ?? "").Replace("*", " ").StartsWith(raw)))
+                                : (((x.FullName ?? "").Replace("*", " ").ToUpper().StartsWith(rawUpper))
+                                   || ((x.NickName ?? "").Replace("*", " ").ToUpper().StartsWith(rawUpper))))
+                        .ThenByDescending(x =>
+                            isArabic
+                                ? (((x.FullNameAr ?? "").Replace("*", " ").Contains(raw))
+                                   || ((x.NickNameAr ?? "").Replace("*", " ").Contains(raw)))
+                                : (((x.FullName ?? "").Replace("*", " ").ToUpper().Contains(rawUpper))
+                                   || ((x.NickName ?? "").Replace("*", " ").ToUpper().Contains(rawUpper))))
                         .ThenBy(x =>
                             Math.Abs(
-                                ((isArabicInput ? x.FullNameAr : x.FullName) ?? "")
-                                    .Replace(" ", "")
-                                    .Length
-                                - searchLen
-                            )
-                        )
-                    : query
+                                ((isArabic ? x.FullNameAr : x.FullName) ?? "")
+                                    .Replace(" ", "").Length - searchLen))
+                        .ThenBy(x => x.SeniorityOrder ?? 999)
+                        .ThenBy(x => x.AreaRank)
+                    : filteredQ
                         .OrderByDescending(x =>
-                            input.SpecialistId.HasValue &&
-                            x.SpecialistId == input.SpecialistId.Value)
+                            input.SpecialistId.HasValue && x.SpecialistId == input.SpecialistId.Value)
                         .ThenBy(x => x.SeniorityOrder ?? 999)
                         .ThenBy(x => x.AreaRank)
                         .ThenBy(x => x.DoctorName ?? x.FullName ?? x.FullNameAr);
 
+                var totalCount = await filteredQ.CountAsync();
 
-                var result = orderedQuery
+                var page = await orderedQ
                     .Skip(input.SkipCount)
                     .Take(input.MaxResultCount)
-                    .AsEnumerable()
-                    .Select(x =>
+                    .ToListAsync();
+
+                if (!page.Any())
+                {
+                    response.Data = new PagedResultDto<DoctorSearchOutputDto>
                     {
-                        decimal minFees = 0;
-                        decimal maxFees = 0;
-                        string nickName;
+                        Items = new List<DoctorSearchOutputDto>(),
+                        TotalCount = totalCount
+                    };
+                    return response;
+                }
 
-                        if (x.NickName == null || x.NickName == "")
-                        {
-                            nickName = lang == "en" ? x.FullName : x.FullNameAr;
-                        }
-                        else
-                        {
-                            nickName = lang == "en" ? x.NickName : x.NickNameAr;
-                        }
+                var drIds = page.Select(x => x.Id).Distinct().ToList();
+                var drIdSet = drIds.ToHashSet();
+                var clinicIds = page.Select(x => x.ClinicId).Distinct().ToList();
 
-                        if (input.FeesFrom.HasValue || input.FeesTo.HasValue)
-                        {
-                            var fees = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
-                                .Where(t => !t.Inactive &&
-                                           t.DoctorWorkingDay != null &&
-                                           t.DoctorWorkingDay.HealthEntityDoctor != null &&
-                                           t.DoctorWorkingDay.HealthEntityDoctor.DoctorId == x.Id &&
-                                           t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == x.ClinicId)
-                                .Select(t => t.Fees)
-                                .ToList();
-                            if (fees.Any())
-                            {
-                                minFees = fees.Min();
-                                maxFees = fees.Max();
-                            }
-                        }
-                        return new
-                        {
-                            x.Id,
-                            x.ClinicId,
-                            x.DoctorName,
-                            x.GenderId,
-                            x.Image,
-                            NickName = nickName,
-                            x.SpecialistId,
-                            x.SpecialistName,
-                            x.SeniortyLevelName,
-                            x.Name,
-                            x.FixedFee,
-                            x.Phone,
-                            x.Address,
-                            x.AreaId,
-                            x.AreaName,
-                            x.CityName,
-                            x.SubAreaName,
-                            x.ClinicLatitude,
-                            x.ClinicLongitude,
-                            MinFees = minFees,
-                            MaxFees = maxFees
-                        };
+                var ratings = await _docRateRepository.GetAllAsNoTracking()
+                    .Where(r => drIdSet.Contains(r.DoctorId))
+                    .GroupBy(r => r.DoctorId)
+                    .Select(g => new
+                    {
+                        DoctorId = g.Key,
+                        Avg = g.Average(x => x.Rate)
                     })
-                    .ToList();
+                    .ToListAsync();
 
-                var doctorIds = result.Select(x => x.Id).ToList();
-                //var specIds = result.Select(x => x.SpecialistId ?? 0).ToList();
-                var doctorIdSet = new HashSet<int>(doctorIds);
-                var allMedTypes = await _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
-                    .Where(m => doctorIdSet.Contains(m.DoctorId) && m.MedicalExaminationType != null)
+                var subSpecs = await _doctorSubSpecialistRepository.GetAllAsNoTracking()
+                    .Where(ss => drIdSet.Contains(ss.DoctorId))
+                    .Select(ss => new
+                    {
+                        ss.DoctorId,
+                        Sub = new Sub_SpecialistList
+                        {
+                            Id = ss.SubSpecialistId,
+                            Name = lang == "en"
+                                ? (ss.SubSpecialist.Name ?? "")
+                                : (ss.SubSpecialist.NameAr ?? "")
+                        }
+                    })
+                    .ToListAsync();
+
+                var medTypes = await _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
+                    .Where(m => drIdSet.Contains(m.DoctorId) && m.MedicalExaminationType != null)
                     .Select(m => new
                     {
                         m.DoctorId,
                         Type = new MedicalExamationTypeDto
                         {
                             Id = m.MedicalExaminationType.Id,
-                            Name = m.MedicalExaminationType.Name ?? string.Empty,
-                            Image = m.MedicalExaminationType.Image ?? string.Empty
+                            Name = m.MedicalExaminationType.Name ?? "",
+                            Image = m.MedicalExaminationType.Image ?? ""
                         }
                     })
                     .ToListAsync();
-                // var specIdSet = new HashSet<int>(specIds);
-                var allSubSpecs = await _doctorSubSpecialistRepository.GetAllAsNoTracking()
-                     .Where(ss => doctorIdSet.Contains(ss.DoctorId))
-                     .Select(ss => new
-                     {
-                         DoctorId = ss.DoctorId,
-                         Sub = new Sub_SpecialistList
-                         {
-                             Id = ss.SubSpecialistId,
-                             Name = lang == "en"
-                                 ? (ss.SubSpecialist.Name ?? string.Empty)
-                                 : (ss.SubSpecialist.NameAr ?? string.Empty)
-                         }
-                     })
-                     .ToListAsync();
-                var doctorRatings = await _docRateRepository.GetAllAsNoTracking()
-                    .Where(r => doctorIdSet.Contains(r.DoctorId))
-                    .GroupBy(r => r.DoctorId)
-                    .Select(g => new
-                    {
-                        DoctorId = g.Key,
-                        AverageRate = g.Average(x => x.Rate),
-                        RateCount = g.Count()
-                    })
-                    .ToListAsync();
-                var workingDayData = await _doctorWorkingDayRepository.GetAllAsNoTracking()
-                    .Where(wd => wd.DayId == dayNo && wd.HealthEntityDoctor != null)
+
+                var fees = await _doctorWorkingDayRepository.GetAllAsNoTracking()
+                    .Where(wd => wd.DayId == dayNo
+                              && wd.HealthEntityDoctor != null
+                              && drIdSet.Contains(wd.HealthEntityDoctor.DoctorId)
+                              && clinicIds.Contains(wd.HealthEntityDoctor.HealthEntityId))
                     .SelectMany(wd => wd.DoctorWorkingDayTimes
-                        .Where(t => !t.Inactive &&
-                                    (input.FeesFrom == null || t.Fees >= input.FeesFrom) &&
-                                    (input.FeesTo == null || t.Fees <= input.FeesTo))
+                        .Where(t => !t.Inactive
+                                 && (input.FeesFrom == null || t.Fees >= input.FeesFrom)
+                                 && (input.FeesTo == null || t.Fees <= input.FeesTo))
                         .Select(t => new
                         {
                             DoctorId = wd.HealthEntityDoctor.DoctorId,
@@ -1600,111 +2261,98 @@ namespace SalamTech.BLL
                             t.Fees
                         }))
                     .ToListAsync();
-                var doctorClinicDayKeys = result
-     .Select(r => (DoctorId: r.Id, ClinicId: r.ClinicId))
-     .ToHashSet();
-                var doctorWorkingFees = workingDayData
-                    .Where(x => doctorClinicDayKeys.Contains((x.DoctorId, x.ClinicId)))
-                    .GroupBy(x => (x.DoctorId, x.ClinicId))
-                    .ToDictionary(g => g.Key, g => new
-                    {
-                        MinFee = g.Min(f => f.Fees),
-                        MaxFee = g.Max(f => f.Fees)
-                    });
-                var finalList = result
-     .Select(item =>
-     {
-         var subSpecialists = allSubSpecs
-              .Where(x => x.DoctorId == item.Id)
-               .Select(x => x.Sub)
-             .ToList();
-         var doctorRate = doctorRatings
-             .FirstOrDefault(x => x.DoctorId == item.Id);
-         var clinicFees = workingDayData
-             .Where(x => x.ClinicId == item.ClinicId)
-             .Select(x => x.Fees)
-             .ToList();
-         decimal minFee, maxFee;
-         if (!clinicFees.Any())
-         {
-             var defaultFee = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
-                 .Join(
-                     _doctorWorkingDayRepository.GetAllAsNoTracking(),
-                     dwt => dwt.DoctorWorkingDayId,
-                     wd => wd.Id,
-                     (dwt, wd) => new { dwt, wd }
-                 )
-                 .Where(x => x.wd.HealthEntityDoctor != null
-                     && x.wd.HealthEntityDoctor.DoctorId == item.Id
-                     && x.wd.HealthEntityDoctor.HealthEntityId == item.ClinicId)
-                 .Select(x => x.dwt.Fees)
-                 .FirstOrDefault();
 
-             minFee = maxFee = defaultFee;
-         }
-         else
-         {
-             minFee = clinicFees.Min();
-             maxFee = clinicFees.Max();
-         }
-         return new DoctorSearchOutputDto
-         {
-             DoctorId = item.Id,
-             GenderID = item.GenderId,
-             DoctorName = item.DoctorName?.Replace("*", " ") ?? string.Empty,
-             NickName = item.NickName?.Replace("*", " ") ?? string.Empty,
-             SpecialityId = item.SpecialistId ?? 0,
-             SpecialistName = item.SpecialistName ?? string.Empty,
-             SeniortyLevelName = item.SeniortyLevelName ?? string.Empty,
-             ClinicId = item.ClinicId,
-             Image = BuildDoctorImageUrl(item.Image),
-             FeesFrom = minFee,
-             FeesTo = maxFee,
-             Rate = doctorRate != null ? Convert.ToDecimal(doctorRate.AverageRate) : 5,
-             IsFullyBooked = false,
-             MedicalExamationTypes = allMedTypes
-             .Where(x => x.DoctorId == item.Id && x.Type != null)
-             .Select(x => new MedicalExamationTypeDto
-             {
-                 Id = x.Type.Id,
-                 Name = x.Type.Name,
-                 Image = SalamTech.BLL.Extensions.ImagePathHelper.ToBlobImageUrl(x.Type.Image)
-             })
-             .ToList(),
-             Sub_SpecialistList = subSpecialists,
-             SubSpecialistName = subSpecialists
-                 .Select(x => x.Name ?? string.Empty)
-                 .ToList(),
-             clinicDto = new GetDoctorClinicDto
-             {
-                 ClinicId = item.ClinicId,
-                 Name = item.Name ?? string.Empty,
-                 AreaName = item.AreaName ?? string.Empty,
-                 Phone = item.Phone?.ToString() ?? string.Empty,
-                 Address = item.Address ?? string.Empty,
-                 FixedFee = minFee,
-                 CityName = item.CityName ?? string.Empty,
-                 SubAreaName = item.SubAreaName ?? string.Empty,
-                 ClinicLatitude = item.ClinicLatitude ?? string.Empty,
-                 ClinicLongitude = item.ClinicLongitude ?? string.Empty
-             }
-         };
-     })
-     .ToList();
+                var ratingsMap = ratings.ToDictionary(x => x.DoctorId);
+                var subSpecsMap = subSpecs.ToLookup(x => x.DoctorId);
+                var medTypesMap = medTypes.ToLookup(x => x.DoctorId);
+                var feesMap = fees
+                    .GroupBy(x => (x.DoctorId, x.ClinicId))
+                    .ToDictionary(
+                        g => g.Key,
+                        g => (Min: g.Min(f => f.Fees), Max: g.Max(f => f.Fees)));
+
+                var finalList = page.Select(item =>
+                {
+                    var drId = item.Id;
+                    var clinicId = item.ClinicId;
+                    var key = (drId, clinicId);
+
+                    decimal minFee = item.MinFee;
+                    decimal maxFee = item.MaxFee;
+
+                    if (feesMap.TryGetValue(key, out var workingFees))
+                    {
+                        minFee = workingFees.Min;
+                        maxFee = workingFees.Max;
+                    }
+
+                    var subSpecs = subSpecsMap[drId].Select(x => x.Sub).ToList();
+
+                    var nickNameRaw = lang == "en" ? item.NickName : item.NickNameAr;
+                    var fullNameRaw = lang == "en" ? item.FullName : item.FullNameAr;
+                    var nickName = string.IsNullOrEmpty(nickNameRaw) ? fullNameRaw : nickNameRaw;
+
+                    return new DoctorSearchOutputDto
+                    {
+                        DoctorId = drId,
+                        GenderID = item.GenderId,
+                        DoctorName = (item.DoctorName ?? "").Replace("*", " "),
+                        NickName = (nickName ?? "").Replace("*", " "),
+                        SpecialityId = item.SpecialistId ?? 0,
+                        SpecialistName = item.SpecialistName ?? "",
+                        SeniortyLevelName = item.SeniortyLvlName ?? "",
+                        ClinicId = clinicId,
+                        Image = BuildDoctorImageUrl(item.Image),
+                        FeesFrom = minFee,
+                        FeesTo = maxFee,
+                        Rate = ratingsMap.TryGetValue(drId, out var r)
+                            ? Convert.ToDecimal(r.Avg)
+                            : 5m,
+                        IsFullyBooked = false,
+                        MedicalExamationTypes = medTypesMap[drId]
+                            .Select(x => new MedicalExamationTypeDto
+                            {
+                                Id = x.Type.Id,
+                                Name = x.Type.Name,
+                                Image = SalamTech.BLL.Extensions.ImagePathHelper
+                                    .ToBlobImageUrl(x.Type.Image)
+                            })
+                            .ToList(),
+                        Sub_SpecialistList = subSpecs,
+                        SubSpecialistName = subSpecs
+                            .Select(x => x.Name ?? "")
+                            .ToList(),
+                        clinicDto = new GetDoctorClinicDto
+                        {
+                            ClinicId = clinicId,
+                            Name = item.ClinicName ?? "",
+                            AreaName = item.AreaName ?? "",
+                            Phone = item.Phone ?? "",
+                            Address = item.Address ?? "",
+                            FixedFee = minFee,
+                            CityName = item.CityName ?? "",
+                            SubAreaName = item.SubAreaName ?? "",
+                            ClinicLatitude = item.ClinicLat ?? "",
+                            ClinicLongitude = item.ClinicLng ?? ""
+                        }
+                    };
+                }).ToList();
+
                 response.Data = new PagedResultDto<DoctorSearchOutputDto>
                 {
                     Items = finalList,
-                    TotalCount = result.Count
+                    TotalCount = totalCount
                 };
-
             }
             catch (Exception ex)
             {
                 response.Success = false;
-                response.Message = ex.Message + " - " + ex.StackTrace;
+                response.Message = ex.Message + " — " + ex.StackTrace;
             }
+
             return response;
         }
+
         private string NormalizeName(string name, bool keepSpaces = false)
         {
             if (string.IsNullOrWhiteSpace(name))

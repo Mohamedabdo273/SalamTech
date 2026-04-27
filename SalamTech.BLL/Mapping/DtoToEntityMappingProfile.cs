@@ -180,6 +180,24 @@ namespace SalamTech.BLL.Mapping
             CreateMap<UpdateHighlightDto, Highlights>();
             CreateMap<CreateBlog,Blog>();
             CreateMap<CreateQandADto, QandA>();
+            CreateMap<CreateMedicalConsultationFormDto, MedicalConsultationForm>();
+            CreateMap<UpdateMedicalConsultationFormDto, MedicalConsultationForm>();
+            CreateMap<CreateMobileClinicFormDto, MobileClinicForm>();
+            CreateMap<UpdateMobileClinicFormDto, MobileClinicForm>();
+            CreateMap<CreateMonitoringDeviceLevelDto, MonitoringDeviceLevel>()
+                .ForMember(dest => dest.Image, opts => opts.Ignore());
+            CreateMap<CreateMonitoringDeviceDto, MonitoringDevice>();
+            CreateMap<CreateMonitoringDeviceRequestDto, MonitoringDeviceRequest>();
+            CreateMap<CreateNursingServiceDto, NursingService>()
+                .ForMember(dest => dest.FromDay, opt => opt.Ignore())
+                .ForMember(dest => dest.ToDay, opt => opt.Ignore())
+                .ForMember(dest => dest.FromHour, opt => opt.Ignore())
+                .ForMember(dest => dest.ToHour, opt => opt.Ignore());
+            CreateMap<UpdateNursingServiceDto, NursingService>()
+                .ForMember(dest => dest.FromDay, opt => opt.Ignore())
+                .ForMember(dest => dest.ToDay, opt => opt.Ignore())
+                .ForMember(dest => dest.FromHour, opt => opt.Ignore())
+                .ForMember(dest => dest.ToHour, opt => opt.Ignore());
             #endregion
             #region Insurance
             CreateMap<CreateInsurance_CompaniesDto, Insurance_Companies>();
@@ -197,6 +215,11 @@ namespace SalamTech.BLL.Mapping
             CreateMap<CreateActivitiesDTO, CRM_Activities>();
             CreateMap<CreateTicketsDTO, CRM_Tickets>();
             CreateMap<HealthEntityVideoDto, HealthEntityVideos>();
+
+            CreateMap<CreateRoyalMediaFormcsDto, RoyalMediaFormcs>();
+            CreateMap<UpdateRoyalMediaFormcsDto, RoyalMediaFormcs>();
+            CreateMap<CreateRequestTypeRoyalMediaDto, RequestTypeRoyalMedia>();
+            CreateMap<UpdateRequestTypeRoyalMediaDto, RequestTypeRoyalMedia>();
 
             CreateMap<CreatePostSectionDto, PostSection>();
             CreateMap<UpdatePostSectionDto, PostSection>()

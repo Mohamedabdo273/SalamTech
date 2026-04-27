@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SalamTech.BLL;
+using SalamTech.BLL.BaseReponse;
 using SalamTech.DTO;
 using SalamTech.DTO.DoctorRate;
 using SalamTech.DTO.DoctorSearchOutput;
@@ -31,7 +32,7 @@ namespace SalamTech.API.Controllers
         /// <returns></returns>
         [Route("[action]")]
         [HttpPost]
-        public async Task<ActionResult<List<DoctorSearchOutputDto>>> DoctorSearch(DoctorSearchInputDto doctorSearchInput)
+        public async Task<ActionResult<IResponse<PagedResultDto<DoctorSearchOutputDto>>>> DoctorSearch(DoctorSearchInputDto doctorSearchInput)
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
             var search = await _doctorSearchBLL.DoctorSearched(doctorSearchInput,lang);
@@ -187,7 +188,7 @@ namespace SalamTech.API.Controllers
 
         [Route("[action]")]
         [HttpPost]
-        public async Task<ActionResult<List<DoctorSearchOutputDto>>> DoctorSearch3(DoctorSearchInputDto3 doctorSearchInput)
+        public async Task<ActionResult<IResponse<PagedResultDto<DoctorSearchOutputDto>>>> DoctorSearch3(DoctorSearchInputDto3 doctorSearchInput)
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
             var search = await _doctorSearchBLL.DoctorSearched3(doctorSearchInput, lang);

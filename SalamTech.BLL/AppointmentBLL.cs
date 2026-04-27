@@ -888,7 +888,7 @@ namespace SalamTech.BLL
                                 body.Append("لديك موعد مع د. ");
                                 body.AppendLine(item.DoctorName);
                                 body.Append("التاريخ: ");
-                                body.AppendLine(item.AppointmentDate.ToString("dddd, dd MMMM yyyy hh:mm tt", new CultureInfo("ar-SA")));
+                                body.AppendLine(item.AppointmentDate.ToString("dddd, dd MMMM yyyy hh:mm tt", CultureInfo.InvariantCulture));
                                 body.Append("العنوان: ");
                                 body.AppendLine(address);
                                 body.Append("نرجو الحضور قبل الموعد بربع ساعة");
@@ -989,7 +989,7 @@ namespace SalamTech.BLL
                                 body.Append("الدكتور: د. ");
                                 body.AppendLine(item.DoctorName);
                                 body.Append("التاريخ: ");
-                                body.AppendLine(item.AppointmentDate.ToString("dddd, dd MMMM yyyy hh:mm tt", new CultureInfo("ar-SA")));
+                                body.AppendLine(item.AppointmentDate.ToString("dddd, dd MMMM yyyy hh:mm tt", CultureInfo.InvariantCulture));
                                 body.Append("العنوان: ");
                                 body.AppendLine(address);
                                 body.Append("نرجو عدم التأخير");

@@ -67,18 +67,27 @@ namespace SalamTech.API.Controllers
         [HttpPost]
         public async Task<ActionResult<GetUserDto>> CreateUser(CreateUserDto userDto)
         {
-
-
-            var user = await _userBLL.Create(userDto, true);
-
-            if (user.Success)
+            try
             {
-                user.Data.Token = GenerateJsonWebToken(user.Data.Phone, user.Data.Id.ToString());
-                return Ok(user);
-            }
-            else
-            {
+                var user = await _userBLL.Create(userDto, true);
+
+                if (user.Success)
+                {
+                    user.Data.Token = GenerateJsonWebToken(user.Data.Phone, user.Data.Id.ToString());
+                    return Ok(user);
+                }
+
                 return BadRequest(user);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "CreateUser failed for phone {Phone}, userType {UserTypeId}", userDto?.Phone, userDto?.UserTypeId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<GetUserDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status500InternalServerError,
+                    Message = "Create user failed due to server error"
+                });
             }
 
 
@@ -263,8 +272,10 @@ namespace SalamTech.API.Controllers
         [Route("[action]")]
 
         [HttpPost]
-        public async Task<ActionResult<VerificationCodeDto>> Register([FromBody] CreateUserDto userDto)
+        public async Task<ActionResult<IResponse<VerificationCodeDto>>> Register([FromBody] CreateUserDto userDto)
         {
+            base.setCulture(Request.Path.ToUriComponent());
+
             try
             {
                 var res = await _userBLL.CheckUniquessUser(userDto);
@@ -278,7 +289,13 @@ namespace SalamTech.API.Controllers
                         {
                             _logger.LogWarning("Register succeeded but user id was not resolved for {Phone}", userDto?.Phone);
                             return StatusCode(StatusCodes.Status500InternalServerError,
-                                "Failed to resolve user id after registration");
+                                new Response<VerificationCodeDto>
+                                {
+                                    Success = false,
+                                    MessageCode = StatusCodes.Status500InternalServerError,
+                                    Message = "Failed to resolve user id after registration",
+                                    Data = default
+                                });
                         }
 
                         // Send OTP via WhatsApp instead of SMS
@@ -295,68 +312,89 @@ namespace SalamTech.API.Controllers
                         }
                         else
                         {
-                            return BadRequest(response.Message ?? "Failed to send OTP via WhatsApp");
+                            return BadRequest(new Response<VerificationCodeDto>
+                            {
+                                Success = false,
+                                MessageCode = response.MessageCode == 0 ? StatusCodes.Status400BadRequest : response.MessageCode,
+                                Message = response.Message ?? "Failed to send OTP via WhatsApp",
+                                Data = response.Data
+                            });
                         }
                     }
                     else
                     {
-                        return BadRequest(createUserResponse.Message ?? "Failed to create user");
+                        return BadRequest(new Response<VerificationCodeDto>
+                        {
+                            Success = false,
+                            MessageCode = createUserResponse.MessageCode == 0 ? StatusCodes.Status400BadRequest : createUserResponse.MessageCode,
+                            Message = createUserResponse.Message ?? "Failed to create user",
+                            Data = default
+                        });
                     }
                 }
                 else
                 {
-                    return BadRequest(res.Message ?? "Phone or email already registered");
+                    return BadRequest(new Response<VerificationCodeDto>
+                    {
+                        Success = false,
+                        MessageCode = res.MessageCode == 0 ? StatusCodes.Status400BadRequest : res.MessageCode,
+                        Message = res.Message ?? "Phone or email already registered",
+                        Data = default
+                    });
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error during registration for {Phone}", userDto?.Phone);
                 return StatusCode(StatusCodes.Status500InternalServerError,
-                    "An error occurred during registration");
+                    new Response<VerificationCodeDto>
+                    {
+                        Success = false,
+                        MessageCode = StatusCodes.Status500InternalServerError,
+                        Message = "An error occurred during registration",
+                        Data = default
+                    });
             }
         }
-        /// <summary>
-        /// Login using phone ,password and userTypeId =2 for doctor 
-        /// </summary>
-        /// <param name="userDto"></param>
-        /// <returns></returns>
+      
+
         [Route("[action]")]
         [HttpPost]
         public async Task<ActionResult<GetUserDto>> Login(UserLoginDto userDto)
         {
-            var lang = Request.Path.ToUriComponent().Split('/')[2];
-            //if(lang=="en")
-            //    ErrorMessage.Culture = new System.Globalization.CultureInfo("en-US");
-            //else
-            //    ErrorMessage.Culture = new System.Globalization.CultureInfo("ar-EG");
-            base.setCulture(Request.Path.ToUriComponent());
-
-            var user = await _userBLL.Login(userDto, lang);
-            if (user.Success)
+            try
             {
-                user.Data.Token = GenerateJsonWebToken(user.Data.Phone, user.Data.Id.ToString());
-                // user.Data.Id = 0;
-                // user.Data.Phone = string.Empty;
+                var lang = Request.Path.ToUriComponent().Split('/')[2];
 
+                base.setCulture(Request.Path.ToUriComponent());
 
-                return Ok(user);
-            }
-            else
-            {
-                //return new StatusCodeResult(StatusCodes.Status500InternalServerError);
+                var user = await _userBLL.Login(userDto, lang);
+                if (user.Success)
+                {
+                    user.Data.Token = GenerateJsonWebToken(user.Data.Phone, user.Data.Id.ToString());
+                    return Ok(user);
+                }
+
                 return BadRequest(user);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Login failed for phone {Phone}, userType {UserTypeId}", userDto?.Phone, userDto?.UserTypeId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<GetUserDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status500InternalServerError,
+                    Message = "Login failed due to server error"
+                });
             }
         }
 
-        /// <summary>
-        /// Check if email registered  then sent 4 random code 
-        /// </summary>
-        /// <param name="userForgetPasswordDto"></param>
-        /// <returns></returns>
+       
+
+
         [Route("[action]")]
         [AllowAnonymous]
         [HttpPost]
-
         public async Task<ActionResult<IResponse<VerificationCodeDto>>> ResetPassword([FromBody] UserForgetPasswordDto userForgetPasswordDto)
         {
             try
@@ -440,7 +478,6 @@ namespace SalamTech.API.Controllers
         [Route("[action]")]
         [AllowAnonymous]
         [HttpPost]
-
         public async Task<ActionResult<GetUserDto>> UpdatePassword([FromBody] UserUpdatePasswordDto userUpdatePasswordDto)
         {
 
@@ -511,10 +548,15 @@ namespace SalamTech.API.Controllers
         [NonAction]
         public string GenerateJsonWebToken(string phone, string userId)
         {
+            var jwtKey = _config["Jwt:Key"];
+            var jwtIssuer = _config["Jwt:Issuer"];
 
+            if (string.IsNullOrWhiteSpace(jwtKey) || string.IsNullOrWhiteSpace(jwtIssuer))
+            {
+                throw new InvalidOperationException("JWT configuration is missing. Please set Jwt:Key and Jwt:Issuer.");
+            }
 
-
-            var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]));
+            var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
             var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
             var claims = new[]
             {
@@ -526,8 +568,8 @@ namespace SalamTech.API.Controllers
 
 
             var token = new JwtSecurityToken(
-                issuer: _config["Jwt:Issuer"],
-                audience: _config["Jwt:Issuer"],
+                issuer: jwtIssuer,
+                audience: jwtIssuer,
                 claims,
                 expires: DateTime.Now.AddDays(1),
                 signingCredentials: credentials);

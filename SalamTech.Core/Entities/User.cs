@@ -11,6 +11,7 @@ namespace SalamTech.Core.Entities
         {
             Doctors = new HashSet<Doctor>();
             InverseCreatedByNavigation = new HashSet<User>();
+            MobileClinicForms = new HashSet<MobileClinicForm>();
             Patients = new HashSet<Patient>();
             Activities = new HashSet<CRM_Activities>();
         }
@@ -33,6 +34,7 @@ namespace SalamTech.Core.Entities
         public virtual ICollection<Doctor> Doctors { get; set; }
         public virtual ICollection<CRM_Activities> Activities { get; set; }
         public virtual ICollection<User> InverseCreatedByNavigation { get; set; }
+        public virtual ICollection<MobileClinicForm> MobileClinicForms { get; set; }
         public virtual ICollection<Patient> Patients { get; set; }
          
     }

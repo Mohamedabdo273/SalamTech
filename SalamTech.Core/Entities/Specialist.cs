@@ -12,6 +12,8 @@ namespace SalamTech.Core.Entities
             DoctorSubSpecialists = new HashSet<DoctorSubSpecialist>();
             Doctors = new HashSet<Doctor>();
             InverseParent = new HashSet<Specialist>();
+            MobileClinicFormSpecialities = new HashSet<MobileClinicForm>();
+            MobileClinicFormSubSpecialities = new HashSet<MobileClinicForm>();
             ServiceSpecialists = new HashSet<ServiceSpecialist>();
         }
 
@@ -26,6 +28,8 @@ namespace SalamTech.Core.Entities
         public virtual ICollection<DoctorSubSpecialist> DoctorSubSpecialists { get; set; }
         public virtual ICollection<Doctor> Doctors { get; set; }
         public virtual ICollection<Specialist> InverseParent { get; set; }
+        public virtual ICollection<MobileClinicForm> MobileClinicFormSpecialities { get; set; }
+        public virtual ICollection<MobileClinicForm> MobileClinicFormSubSpecialities { get; set; }
         public virtual ICollection<ServiceSpecialist> ServiceSpecialists { get; set; }
     }
 }

@@ -50,6 +50,8 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<LegalDocumentType> LegalDocumentTypes { get; set; }
         public virtual DbSet<MaritalStatue> MaritalStatues { get; set; }
         public virtual DbSet<MedicalExaminationType> MedicalExaminationTypes { get; set; }
+        public virtual DbSet<NursingService> NursingServices { get; set; }
+        public virtual DbSet<MobileClinicForm> MobileClinicForms { get; set; }
         public virtual DbSet<MedicineAllergy> MedicineAllergies { get; set; }
         public virtual DbSet<MilitaryStatus> MilitaryStatuses { get; set; }
         public virtual DbSet<Occupation> Occupations { get; set; }
@@ -67,6 +69,7 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<PaymentType> PaymentTypes { get; set; }
         public virtual DbSet<SeniorityLevel> SeniorityLevels { get; set; }
         public virtual DbSet<Service> Services { get; set; }
+        public virtual DbSet<ServicePhase2> ServicePhase2s { get; set; }
         public virtual DbSet<ServiceSpecialist> ServiceSpecialists { get; set; }
         public virtual DbSet<Specialist> Specialists { get; set; }
         public virtual DbSet<Status> Statuses { get; set; }
@@ -77,6 +80,14 @@ namespace SalamTech.Core.Entities
         public DbSet<PatientSymptoms> PatientSymptoms { get; set; }
         public DbSet<Symptoms> Symptoms { get; set; }
         public DbSet<AreaOrderOverride> AreaOrderOverrides { get; set; }
+        public virtual DbSet<RoyalMediaFormcs> RoyalMediaFormcs { get; set; }
+        public virtual DbSet<RequestTypeRoyalMedia> RequestTypeRoyalMedia { get; set; }
+        public virtual DbSet<MedicalConsultationForm> MedicalConsultationForms { get; set; }
+        public virtual DbSet<MobileClinicConfirmationForm> MobileClinicConfirmationForms { get; set; }
+        public virtual DbSet<NursingConfirmation> NursingConfirmations { get; set; }
+        public virtual DbSet<MonitoringDeviceLevel> MonitoringDeviceLevels { get; set; }
+        public virtual DbSet<MonitoringDevice> MonitoringDevices { get; set; }
+        public virtual DbSet<MonitoringDeviceRequest> MonitoringDeviceRequests { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -148,6 +159,385 @@ namespace SalamTech.Core.Entities
                 entity.HasIndex(e => e.RequestAreaId)
                       .IncludeProperties(e => new { e.AreaId, e.Rank }); // مدعوم مع SQL Server
             });
+
+            modelBuilder.Entity<RequestTypeRoyalMedia>(entity =>
+            {
+                entity.ToTable("RequestTypeRoyalMedia");
+
+                entity.Property(e => e.Name)
+                    .HasMaxLength(200);
+
+                entity.Property(e => e.NameAr)
+                    .HasMaxLength(200);
+            });
+
+            modelBuilder.Entity<RoyalMediaFormcs>(entity =>
+            {
+                entity.ToTable("RoyalMediaFormcs");
+
+                entity.Property(e => e.FullName).HasMaxLength(250);
+                entity.Property(e => e.FirstName).HasMaxLength(100);
+                entity.Property(e => e.MiddleName).HasMaxLength(100);
+                entity.Property(e => e.LastName).HasMaxLength(100);
+                entity.Property(e => e.MobileOrPhone).HasMaxLength(50);
+                entity.Property(e => e.CountryCode).HasMaxLength(10);
+                entity.Property(e => e.Email).HasMaxLength(250);
+                entity.Property(e => e.Profession).HasMaxLength(150);
+                entity.Property(e => e.CompanyName).HasMaxLength(250);
+                entity.Property(e => e.FullCompanyAddress).HasMaxLength(500);
+                entity.Property(e => e.City).HasMaxLength(100);
+                entity.Property(e => e.Area).HasMaxLength(100);
+                entity.Property(e => e.BuildingNumber).HasMaxLength(50);
+                entity.Property(e => e.Street).HasMaxLength(200);
+                entity.Property(e => e.RequestDetails).HasMaxLength(500);
+                entity.Property(e => e.AdditionalRequirementsOrSuggestionsOrComplaints).HasMaxLength(500);
+
+                entity.HasOne(d => d.RequestTypeRoyalMedia)
+                    .WithMany(p => p.RoyalMediaFormcs)
+                    .HasForeignKey(d => d.RequestTypeId)
+                    .OnDelete(DeleteBehavior.ClientSetNull)
+                    .HasConstraintName("FK_RoyalMediaFormcs_RequestTypeRoyalMedia");
+            });
+
+            modelBuilder.Entity<MedicalConsultationForm>(entity =>
+            {
+                entity.ToTable("MedicalConsultationForm");
+
+                entity.Property(e => e.FullName)
+                    .IsRequired()
+                    .HasMaxLength(150);
+
+                entity.Property(e => e.MobileNumber)
+                    .IsRequired()
+                    .HasMaxLength(20);
+
+                entity.Property(e => e.Symptoms)
+                    .HasMaxLength(500);
+
+                entity.Property(e => e.Question)
+                    .IsRequired()
+                    .HasMaxLength(500);
+
+                entity.Property(e => e.CreatedAt)
+                    .HasColumnType("datetime2(0)")
+                    .HasDefaultValueSql("SYSDATETIME()");
+
+                entity.HasIndex(e => e.SpecialityId)
+                    .HasDatabaseName("IX_MedicalConsultationForm_SpecialityId");
+
+                entity.HasIndex(e => e.CreatedAt)
+                    .HasDatabaseName("IX_MedicalConsultationForm_CreatedAt");
+            });
+
+            modelBuilder.Entity<MobileClinicForm>(entity =>
+            {
+                entity.ToTable("MobileClinicForm");
+
+                entity.Property(e => e.FullName)
+                    .HasMaxLength(150);
+
+                entity.Property(e => e.MobailPhone)
+                    .HasMaxLength(20);
+
+                entity.Property(e => e.BuildingNumber)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.Street)
+                    .HasMaxLength(200);
+
+                entity.Property(e => e.Floor)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.Aparment)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.Describtion)
+                    .HasMaxLength(1000);
+
+                entity.Property(e => e.Symptoms)
+                    .HasMaxLength(1000);
+
+                entity.Property(e => e.SepcialRecuirements)
+                    .HasMaxLength(1000);
+
+                entity.Property(e => e.CreatedDate)
+                    .HasColumnType("datetime");
+
+                entity.HasOne(d => d.User)
+                    .WithMany(p => p.MobileClinicForms)
+                    .HasForeignKey(d => d.UserId)
+                    .HasConstraintName("FK_MobileClinicForm_User");
+
+                entity.HasOne(d => d.City)
+                    .WithMany(p => p.MobileClinicForms)
+                    .HasForeignKey(d => d.CityId)
+                    .HasConstraintName("FK_MobileClinicForm_City");
+
+                entity.HasOne(d => d.Area)
+                    .WithMany(p => p.MobileClinicForms)
+                    .HasForeignKey(d => d.AreaId)
+                    .HasConstraintName("FK_MobileClinicForm_Area");
+
+                entity.HasOne(d => d.Speciality)
+                    .WithMany(p => p.MobileClinicFormSpecialities)
+                    .HasForeignKey(d => d.SpecialityId)
+                    .HasConstraintName("FK_MobileClinicForm_Speciality");
+
+                entity.HasOne(d => d.SubSpecialisty)
+                    .WithMany(p => p.MobileClinicFormSubSpecialities)
+                    .HasForeignKey(d => d.SubSpecialistyId)
+                    .HasConstraintName("FK_MobileClinicForm_SubSpeciality");
+
+                entity.HasOne(d => d.Gender)
+                    .WithMany(p => p.MobileClinicForms)
+                    .HasForeignKey(d => d.GenderId)
+                    .HasConstraintName("FK_MobileClinicForm_Gender");
+
+                entity.HasOne(d => d.SeniorityLevel)
+                    .WithMany(p => p.MobileClinicForms)
+                    .HasForeignKey(d => d.SeniorityLevelId)
+                    .HasConstraintName("FK_MobileClinicForm_SeniorityLevel");
+            });
+
+            modelBuilder.Entity<MobileClinicConfirmationForm>(entity =>
+            {
+                entity.ToTable("MobileClinicConfirmationForm");
+
+                entity.Property(e => e.DoctorName)
+                    .HasMaxLength(250);
+
+                entity.Property(e => e.ExtraMedicationAndEquipmentFees)
+                    .HasColumnType("nvarchar(max)");
+
+                entity.Property(e => e.EstimatedArrivalText)
+                    .HasMaxLength(200);
+
+                entity.Property(e => e.ConsultationFees)
+                    .HasColumnType("decimal(18, 2)");
+
+                entity.Property(e => e.TotalAmount)
+                    .HasColumnType("decimal(18, 2)");
+
+                entity.Property(e => e.Currency)
+                    .HasMaxLength(20);
+
+                entity.Property(e => e.PayNowUrl)
+                    .HasMaxLength(1000);
+
+                entity.Property(e => e.IsPaid)
+                    .HasDefaultValue(false);
+
+                entity.Property(e => e.IsShow)
+                    .HasDefaultValue(true);
+
+                entity.Property(e => e.CreatedDate)
+                    .HasColumnType("datetime");
+
+                entity.HasOne(d => d.User)
+                    .WithMany()
+                    .HasForeignKey(d => d.UserId)
+                    .HasConstraintName("FK_MobileClinicConfirmationForm_User");
+
+                entity.HasOne(d => d.MobileClinicForm)
+                    .WithMany()
+                    .HasForeignKey(d => d.MobileClinicFormId)
+                    .HasConstraintName("FK_MobileClinicConfirmationForm_MobileClinicForm");
+
+                entity.HasOne(d => d.Gender)
+                    .WithMany()
+                    .HasForeignKey(d => d.GenderId)
+                    .HasConstraintName("FK_MobileClinicConfirmationForm_Gender");
+
+                entity.HasOne(d => d.Speciality)
+                    .WithMany()
+                    .HasForeignKey(d => d.SpecialityId)
+                    .HasConstraintName("FK_MobileClinicConfirmationForm_Specialist");
+
+                entity.HasOne(d => d.SeniorityLevel)
+                    .WithMany()
+                    .HasForeignKey(d => d.SeniorityLevelId)
+                    .HasConstraintName("FK_MobileClinicConfirmationForm_SeniorityLevel");
+            });
+
+            modelBuilder.Entity<NursingService>(entity =>
+            {
+                entity.ToTable("NursingService");
+
+                entity.Property(e => e.FullName)
+                    .HasMaxLength(150);
+
+                entity.Property(e => e.MobailPhone)
+                    .HasMaxLength(20);
+
+                entity.Property(e => e.BuildingNumber)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.Street)
+                    .HasMaxLength(200);
+
+                entity.Property(e => e.Floor)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.Apartment)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.FromDay)
+                    .HasColumnType("date");
+
+                entity.Property(e => e.ToDay)
+                    .HasColumnType("date");
+
+                entity.Property(e => e.FromHour)
+                    .HasColumnType("time(3)");
+
+                entity.Property(e => e.ToHour)
+                    .HasColumnType("time(3)");
+
+                entity.Property(e => e.Service)
+                    .HasMaxLength(500);
+
+                entity.Property(e => e.SpecialRequiremets)
+                    .HasMaxLength(1000);
+
+                entity.Property(e => e.CreatedDate)
+                    .HasColumnType("datetime");
+
+                entity.HasOne(d => d.User)
+                    .WithMany()
+                    .HasForeignKey(d => d.UserId)
+                    .HasConstraintName("FK_NursingService_User");
+
+                entity.HasOne(d => d.City)
+                    .WithMany()
+                    .HasForeignKey(d => d.CityId)
+                    .HasConstraintName("FK_NursingService_City");
+
+                entity.HasOne(d => d.Area)
+                    .WithMany()
+                    .HasForeignKey(d => d.AreaId)
+                    .HasConstraintName("FK_NursingService_Area");
+
+                entity.HasOne(d => d.Gender)
+                    .WithMany()
+                    .HasForeignKey(d => d.GenderId)
+                    .HasConstraintName("FK_NursingService_Gender");
+
+                entity.HasOne(d => d.ServiceNavigation)
+                    .WithMany(p => p.NursingServices)
+                    .HasForeignKey(d => d.ServiceId)
+                    .HasConstraintName("FK_NursingService_ServicePhase2");
+            });
+
+            modelBuilder.Entity<NursingConfirmation>(entity =>
+            {
+                entity.ToTable("NursingConfirmation");
+
+                entity.Property(e => e.Text)
+                    .HasMaxLength(500);
+
+                entity.Property(e => e.FullName)
+                    .HasMaxLength(150);
+
+                entity.Property(e => e.FromDay)
+                    .HasColumnType("date");
+
+                entity.Property(e => e.ToDay)
+                    .HasColumnType("date");
+
+                entity.Property(e => e.FromHour)
+                    .HasColumnType("time(3)");
+
+                entity.Property(e => e.ToHour)
+                    .HasColumnType("time(3)");
+
+                entity.Property(e => e.ServiceLevel)
+                    .HasMaxLength(300);
+
+                entity.Property(e => e.FeesPerDay)
+                    .HasColumnType("decimal(18, 2)");
+
+                entity.Property(e => e.TotalFees)
+                    .HasColumnType("decimal(18, 2)");
+
+                entity.Property(e => e.ExtraMedicationAndEquipmentFees)
+                    .HasColumnType("nvarchar(max)");
+
+                entity.Property(e => e.PayNowUrl)
+                    .HasMaxLength(1000);
+
+                entity.Property(e => e.IsPaid)
+                    .HasDefaultValue(false);
+
+                entity.Property(e => e.IsShow)
+                    .HasDefaultValue(true);
+
+                entity.Property(e => e.CreatedDate)
+                    .HasColumnType("datetime");
+
+                entity.HasOne(d => d.User)
+                    .WithMany()
+                    .HasForeignKey(d => d.UserId)
+                    .HasConstraintName("FK_NursingConfirmation_User");
+
+                entity.HasOne(d => d.NursingService)
+                    .WithMany()
+                    .HasForeignKey(d => d.NursingServiceId)
+                    .HasConstraintName("FK_NursingConfirmation_NursingService");
+
+                entity.HasOne(d => d.Gender)
+                    .WithMany()
+                    .HasForeignKey(d => d.GenderId)
+                    .HasConstraintName("FK_NursingConfirmation_Gender");
+            });
+
+            modelBuilder.Entity<MonitoringDeviceLevel>(entity =>
+            {
+                entity.ToTable("MonitoringDeviceLevel");
+            });
+
+            modelBuilder.Entity<MonitoringDevice>(entity =>
+            {
+                entity.ToTable("MonitoringDevice");
+
+                entity.Property(e => e.Price)
+                    .HasColumnType("decimal(18, 2)");
+
+                entity.HasOne(d => d.MonitoringDeviceLevel)
+                    .WithMany()
+                    .HasForeignKey(d => d.MonitoringDeviceLevelId)
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("FK_MonitoringDevice_MonitoringDeviceLevel");
+            });
+
+            modelBuilder.Entity<MonitoringDeviceRequest>(entity =>
+            {
+                entity.ToTable("MonitoringDeviceRequest");
+
+                entity.HasOne(d => d.MonitoringDevice)
+                    .WithMany()
+                    .HasForeignKey(d => d.MonitoringDeviceId)
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("FK_MonitoringDeviceRequest_MonitoringDevice");
+
+                entity.HasOne<User>()
+                    .WithMany()
+                    .HasForeignKey(d => d.UserId)
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("FK_MonitoringDeviceRequest_User");
+
+                entity.HasOne(d => d.City)
+                    .WithMany()
+                    .HasForeignKey(d => d.CityId)
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("FK_MonitoringDeviceRequest_City");
+
+                entity.HasOne(d => d.Area)
+                    .WithMany()
+                    .HasForeignKey(d => d.AreaId)
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("FK_MonitoringDeviceRequest_Area");
+            });
+
             modelBuilder.Entity<PatientSymptomDetails>(entity =>
             {
                 entity.ToTable("PatientSymptomDetails");
@@ -1157,6 +1547,17 @@ namespace SalamTech.Core.Entities
                     .WithMany(p => p.InverseParent)
                     .HasForeignKey(d => d.ParentId)
                     .HasConstraintName("FK_ClinicService_ClinicService");
+            });
+
+            modelBuilder.Entity<ServicePhase2>(entity =>
+            {
+                entity.ToTable("ServicePhase2");
+
+                entity.Property(e => e.Name)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.NameAr)
+                    .HasMaxLength(50);
             });
 
             modelBuilder.Entity<ServiceSpecialist>(entity =>

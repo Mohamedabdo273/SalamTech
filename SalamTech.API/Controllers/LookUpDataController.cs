@@ -1,4 +1,4 @@
-using Helper;
+﻿using Helper;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Localization;
@@ -1317,7 +1317,7 @@ namespace SalamTech.API.Controllers
         [Route("[action]")]
 
         [HttpGet]
-        public async Task<ActionResult<GetDaysDto>> GetHomeService()
+        public async Task<ActionResult<List<GetHomeServiceDto>>> GetHomeService()
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
 
@@ -2053,51 +2053,10 @@ namespace SalamTech.API.Controllers
 
             var expectedHeaders = new List<string>
             {
-                "Serial #",
-                "Full Name",
-                "1ST Name",
-                "2ND Name",
-                "3RD Name",
-                "Nick Name",
-                "Gender",
-                "Mobile #",
-                "E-Mail Address",
-                "Facebook Account",
-                "WebsitAddress",
-                "Birthdate",
-                "Day",
-                "Month",
-                "Year",
-                "Age",
+                "National Id #",
                 "Title",
                 "Desc.",
                 "Year",
-                "Seniority Level",
-                "National Id #",
-                "National Id Photo (Front)",
-                "National Id Photo (Back)",
-                "Syndicate Id #",
-                "Syndicate Id Photo",
-                "Practice Lisence #",
-                "Medical License Photo",
-                "Clinic License Photo(s)",
-                "Doctor Biography",
-                "Main  Specialty",
-                "Sub-speciality/s  (1)  ",
-                "Sub-speciality/s  (2)  ",
-                "Sub-speciality/s  (3)  ",
-                "Sub-speciality/s  (4)  ",
-                "Sub-speciality/s  (5)  ",
-                "Sub-speciality/s  (6)  ",
-                "Sub-speciality/s  (7)  ",
-                "Sub-speciality/s  (8)  ",
-                "Sub-speciality/s  (9)  ",
-                "Sub-speciality/s  (10)  ",
-                "Sub-speciality/s  (11)  ",
-                "Sub-speciality/s  (12)  ",
-                "Sub-speciality/s  (13)  ",
-                "Sub-speciality/s  (14)  ",
-                "Sub-speciality/s  (15)  "
             };
 
             try
@@ -2206,49 +2165,27 @@ namespace SalamTech.API.Controllers
                                 continue;
                             }
 
-                            var birthdayStr = rowData.GetValueOrDefault("Birthdate")?.Trim();
-                            if (string.IsNullOrWhiteSpace(birthdayStr))
-                            {
-                                var day = rowData.GetValueOrDefault("Day")?.Trim();
-                                var month = rowData.GetValueOrDefault("Month")?.Trim();
-                                var year = rowData.GetValueOrDefault("Year")?.Trim();
+                           // var syndicateId = rowData.GetValueOrDefault("رقم المحمول")?.Trim();
+                            var title = rowData.GetValueOrDefault("Title")?.Trim();
+                            var description = rowData.GetValueOrDefault("Desc.")?.Trim();
+                            var yearText = rowData.GetValueOrDefault("Year")?.Trim();
 
-                                if (!string.IsNullOrWhiteSpace(day) && !string.IsNullOrWhiteSpace(month) && !string.IsNullOrWhiteSpace(year))
-                                {
-                                    birthdayStr = $"{year}-{month}-{day}";
-                                }
+                            int year = 0;
+                            if (!string.IsNullOrWhiteSpace(yearText) && !int.TryParse(yearText, out year))
+                            {
+                                rowResult.MatchMessage = "Invalid السنة value (must be a number)";
+                                result.Errors.Add($"Row {row} - NationalId: {nationalId} - {rowResult.MatchMessage}");
+                                result.Rows.Add(rowResult);
+                                continue;
                             }
 
-                            var firstNameAr = rowData.GetValueOrDefault("1ST Name")?.Trim();
-                            var middleNameAr = rowData.GetValueOrDefault("2ND Name")?.Trim();
-                            var lastNameAr = rowData.GetValueOrDefault("3RD Name")?.Trim();
-                            var fullNameAr = string.Join("*", new[] { firstNameAr, middleNameAr, lastNameAr }
-                                .Where(v => !string.IsNullOrWhiteSpace(v)));
-
-                            if (string.IsNullOrWhiteSpace(fullNameAr))
-                            {
-                                fullNameAr = rowData.GetValueOrDefault("Full Name")?.Trim();
-                            }
-
-                            var updateInput = new UpdateDoctorByNationalIdDto
+                            var updateResponse = await _lookUpBLL.UpdateDoctorByNationalId(new UpdateDoctorByNationalIdDto
                             {
                                 NationalId = nationalId,
-                                FullNameAr = fullNameAr,
-                                NickNameAr = rowData.GetValueOrDefault("Nick Name")?.Trim(),
-                                Email = rowData.GetValueOrDefault("E-Mail Address")?.Trim(),
-                                FacebookAccount = rowData.GetValueOrDefault("Facebook Account")?.Trim(),
-                                Website = rowData.GetValueOrDefault("WebsitAddress")?.Trim(),
-                                BirthdayStr = birthdayStr,
-                                Specialist = rowData.GetValueOrDefault("Main  Specialty")?.Trim(),
-                                SeniorityLevel = rowData.GetValueOrDefault("Seniority Level")?.Trim(),
-                                DoctorInfoAr = rowData.GetValueOrDefault("Doctor Biography")?.Trim(),
-                                SubSpecialists = Enumerable.Range(1, 15)
-                                    .Select(i => rowData.GetValueOrDefault($"Sub-speciality/s  ({i})  ")?.Trim())
-                                    .Where(v => !string.IsNullOrWhiteSpace(v))
-                                    .ToList()
-                            };
-
-                            var updateResponse = await _lookUpBLL.UpdateDoctorByNationalId(updateInput);
+                                Title = title,
+                                Disc = description,
+                                Year = year
+                            });
                             if (updateResponse.Success)
                             {
                                 rowResult.IsDoctorMatched = true;
@@ -2257,7 +2194,193 @@ namespace SalamTech.API.Controllers
                             else
                             {
                                 rowResult.MatchMessage = updateResponse.Message ?? "Doctor update failed";
+                                result.Errors.Add($"Row {row} - NationalId: {nationalId} - {rowResult.MatchMessage}");
+                            }
+
+                            result.Rows.Add(rowResult);
+                        }
+
+                        result.ReadRows = result.Rows.Count;
+
+                        return Ok(new Response<DoctorExcelReadResultDto>
+                        {
+                            Success = !result.Errors.Any(),
+                            MessageCode = StatusCodes.Status200OK,
+                            Message = result.Errors.Any()
+                                ? "Excel read completed with validation/update errors"
+                                : "Excel sheet read and doctors updated successfully",
+                            Data = result
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<DoctorExcelReadResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status500InternalServerError,
+                    Message = $"Error processing Excel file: {ex.Message}"
+                });
+            }
+        }
+        [Route("[action]")]
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<ActionResult<IResponse<DoctorExcelReadResultDto>>> DoctorBio(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return BadRequest(new Response<DoctorExcelReadResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status400BadRequest,
+                    Message = "Please provide a valid Excel file"
+                });
+            }
+
+            var fileExtension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (fileExtension != ".xlsx" && fileExtension != ".xls")
+            {
+                return BadRequest(new Response<DoctorExcelReadResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status400BadRequest,
+                    Message = "Please provide an Excel file (.xlsx or .xls)"
+                });
+            }
+
+            var expectedHeaders = new List<string>
+            {
+                "NationalId",
+                "Bio"
+
+            };
+
+            try
+            {
+                using (var stream = new MemoryStream())
+                {
+                    await file.CopyToAsync(stream);
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var worksheet = package.Workbook.Worksheets.FirstOrDefault();
+                        var rowCount = worksheet?.Dimension?.Rows ?? 0;
+                        var columnCount = worksheet?.Dimension?.Columns ?? 0;
+
+                        if (worksheet == null || rowCount <= 0)
+                        {
+                            return BadRequest(new Response<DoctorExcelReadResultDto>
+                            {
+                                Success = false,
+                                MessageCode = StatusCodes.Status400BadRequest,
+                                Message = "Excel file is empty or invalid"
+                            });
+                        }
+
+                        var foundHeaders = new List<string>();
+                        for (int col = 1; col <= expectedHeaders.Count; col++)
+                        {
+                            foundHeaders.Add(worksheet.Cells[1, col].Text?.Trim() ?? string.Empty);
+                        }
+
+                        var mismatchedColumns = new List<string>();
+                        for (int i = 0; i < expectedHeaders.Count; i++)
+                        {
+                            var expected = NormalizeExcelHeader(expectedHeaders[i]);
+                            var actual = NormalizeExcelHeader(foundHeaders.ElementAtOrDefault(i) ?? string.Empty);
+                            if (!string.Equals(expected, actual, StringComparison.Ordinal))
+                            {
+                                mismatchedColumns.Add($"Column {i + 1}: expected '{expectedHeaders[i]}' but found '{foundHeaders.ElementAtOrDefault(i) ?? string.Empty}'");
+                            }
+                        }
+
+                        if (columnCount < expectedHeaders.Count)
+                        {
+                            mismatchedColumns.Add($"Excel sheet has {columnCount} columns, expected at least {expectedHeaders.Count}");
+                        }
+
+                        if (mismatchedColumns.Any())
+                        {
+                            return BadRequest(new Response<DoctorExcelReadResultDto>
+                            {
+                                Success = false,
+                                MessageCode = StatusCodes.Status400BadRequest,
+                                Message = "Excel headers do not match the required doctor template",
+                                Data = new DoctorExcelReadResultDto
+                                {
+                                    ExpectedHeaders = expectedHeaders,
+                                    FoundHeaders = foundHeaders,
+                                    Errors = mismatchedColumns
+                                }
+                            });
+                        }
+
+                        var result = new DoctorExcelReadResultDto
+                        {
+                            ExpectedHeaders = expectedHeaders,
+                            FoundHeaders = foundHeaders,
+                            TotalRows = Math.Max(0, rowCount - 1),
+                            Rows = new List<DoctorExcelRowDto>(),
+                            Errors = new List<string>()
+                        };
+
+                        for (int row = 2; row <= rowCount; row++)
+                        {
+                            var rowData = new Dictionary<string, string>();
+                            var isEmptyRow = true;
+
+                            for (int col = 1; col <= expectedHeaders.Count; col++)
+                            {
+                                var cellValue = worksheet.Cells[row, col].Text?.Trim() ?? string.Empty;
+                                if (!string.IsNullOrWhiteSpace(cellValue))
+                                {
+                                    isEmptyRow = false;
+                                }
+
+                                rowData[expectedHeaders[col - 1]] = cellValue;
+                            }
+
+                            if (isEmptyRow)
+                            {
+                                continue;
+                            }
+
+                            var rowResult = new DoctorExcelRowDto
+                            {
+                                RowNumber = row,
+                                Columns = rowData,
+                                IsDoctorMatched = false,
+                                MatchMessage = string.Empty
+                            };
+
+                            var nationalId = rowData.GetValueOrDefault("NationalId")?.Trim();
+                            if (string.IsNullOrWhiteSpace(nationalId))
+                            {
+                                rowResult.MatchMessage = "Missing NationalId (National Id #)";
                                 result.Errors.Add($"Row {row}: {rowResult.MatchMessage}");
+                                result.Rows.Add(rowResult);
+                                continue;
+                            }
+
+                          
+
+                         
+
+                            var updateResponse = await _lookUpBLL.UpdateDoctorByNationalId2(new UpdateDoctorByNationalIdDto
+                            {
+                                NationalId = nationalId,
+                                DoctorInfoAr = rowData.GetValueOrDefault("Bio")?.Trim(),
+                            });
+                            if (updateResponse.Success)
+                            {
+                                rowResult.IsDoctorMatched = true;
+                                rowResult.MatchMessage = "Doctor updated successfully";
+                            }
+                            else
+                            {
+                                rowResult.MatchMessage = updateResponse.Message ?? "Doctor update failed";
+                                result.Errors.Add($"Row {row} - NationalId: {nationalId} - {rowResult.MatchMessage}");
                             }
 
                             result.Rows.Add(rowResult);

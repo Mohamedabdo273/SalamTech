@@ -44,6 +44,7 @@ namespace SalamTech.BLL.Services
         private readonly IRepository<MedicalExaminationType> _medicalExaminationTypeRepository;
         private readonly Dictionary<string, string> _doctorZohoIdCache = new Dictionary<string, string>();
         private readonly Dictionary<string, string> _clinicZohoIdCache = new Dictionary<string, string>();
+        private readonly Dictionary<string, ZohoProductDto> _clinicZohoProductCache = new Dictionary<string, ZohoProductDto>();
         private DateTime _lastSearchApiCallTime = DateTime.MinValue;
         private readonly TimeSpan _minTimeBetweenSearchCalls = TimeSpan.FromMilliseconds(300);
 
@@ -74,7 +75,7 @@ namespace SalamTech.BLL.Services
             _configuration = configuration;
             _zohoSettings = zohoOptions?.Value ?? new ZohoSettings();
             _clinicScheduleEndpoint = string.IsNullOrWhiteSpace(_zohoSettings?.ClinicScheduleModuleName)
-                ? "DoctorClinicSchedule1"
+                ? "CustomModule2"
                 : _zohoSettings.ClinicScheduleModuleName.Trim();
             _unitOfWork = unitOfWork;
             _healthEntityRepository = healthEntityRepository;
@@ -649,7 +650,11 @@ namespace SalamTech.BLL.Services
         /// </summary>
         public async Task<bool> UpsertSchedulesBulkAsync(IEnumerable<ZohoClinicScheduleDto> schedules)
         {
-            if (schedules == null || !schedules.Any())
+            if (schedules == null)
+                return false;
+
+            var scheduleList = schedules.Where(s => s != null).ToList();
+            if (!scheduleList.Any())
                 return false;
 
             using var client = await GetAuthenticatedHttpClientAsync();
@@ -657,23 +662,41 @@ namespace SalamTech.BLL.Services
 
             try
             {
-                var bulkData = new { data = schedules.ToList() };
-                var json = JsonSerializer.Serialize(bulkData);
+                var bulkData = new
+                {
+                    data = scheduleList,
+                    duplicate_check_fields = new[] { "Code" }
+                };
+
+                var json = JsonSerializer.Serialize(
+                    bulkData,
+                    new JsonSerializerOptions
+                    {
+                        IgnoreNullValues = true
+                    });
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
                 var url = BuildApiUrl($"{_clinicScheduleEndpoint}/upsert");
-                _logger.LogInformation("Bulk upserting {Count} schedules", schedules.Count());
+                _logger.LogInformation("Bulk upserting {Count} schedules to {Url}", scheduleList.Count, url);
 
                 var response = await client.PostAsync(url, content);
                 var responseContent = await response.Content.ReadAsStringAsync();
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogError("Failed to bulk upsert schedules. Status: {Status}", response.StatusCode);
+                    _logger.LogError(
+                        "Failed to bulk upsert schedules. Status: {Status}, Url: {Url}, Response: {Response}",
+                        response.StatusCode,
+                        url,
+                        string.IsNullOrWhiteSpace(responseContent)
+                            ? "<empty>"
+                            : responseContent.Length > 1500
+                                ? responseContent.Substring(0, 1500) + "..."
+                                : responseContent);
                     return false;
                 }
 
-                _logger.LogInformation("Successfully bulk upserted {Count} schedules", schedules.Count());
+                _logger.LogInformation("Successfully bulk upserted {Count} schedules", scheduleList.Count);
                 return true;
             }
             catch (Exception ex)
@@ -681,6 +704,38 @@ namespace SalamTech.BLL.Services
                 _logger.LogError(ex, "Error bulk upserting schedules");
                 return false;
             }
+        }
+
+        private async Task<int> UploadClinicSchedulesIndividuallyAsync(IEnumerable<ZohoClinicScheduleDto> schedules)
+        {
+            var successCount = 0;
+
+            foreach (var schedule in schedules)
+            {
+                try
+                {
+                    var success = await UpsertScheduleAsync(schedule);
+                    if (success)
+                    {
+                        successCount++;
+                    }
+                    else
+                    {
+                        _logger.LogWarning("Failed to upload clinic schedule individually. Code: {Code}, ZohoId: {ZohoId}",
+                            schedule?.Code,
+                            schedule?.Id);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex,
+                        "Error uploading clinic schedule individually. Code: {Code}, ZohoId: {ZohoId}",
+                        schedule?.Code,
+                        schedule?.Id);
+                }
+            }
+
+            return successCount;
         }
 
         // ===================== Delete Operations =====================
@@ -859,13 +914,24 @@ namespace SalamTech.BLL.Services
             return await UploadClinicSchedulesInternalAsync(doctorWorkingDayTimeIds);
         }
 
-        public async Task<int> SyncAllClinicSchedulesToZohoAsync()
+        public async Task<string> SearchDoctorZohoIdAsync(string nationalId)
         {
-            // Fetch all eligible schedules and upload
-            return await UploadClinicSchedulesInternalAsync(null);
+            return await SearchZohoContactByNationalIdAsync(nationalId);
         }
 
-        private async Task<int> UploadClinicSchedulesInternalAsync(IEnumerable<int> doctorWorkingDayTimeIds)
+        public async Task<string> SearchHealthEntityZohoIdAsync(string clinicCode)
+        {
+            var product = await ResolveZohoHealthEntityDetailsAsync(null, clinicCode);
+            return product?.Id;
+        }
+
+        public async Task<int> SyncAllClinicSchedulesToZohoAsync(int skip = 0, int take = 0)
+        {
+            // Fetch all eligible schedules and upload
+            return await UploadClinicSchedulesInternalAsync(null, skip, take);
+        }
+
+        private async Task<int> UploadClinicSchedulesInternalAsync(IEnumerable<int> doctorWorkingDayTimeIds, int skip = 0, int take = 0)
         {
             try
             {
@@ -898,8 +964,13 @@ namespace SalamTech.BLL.Services
                     t.DoctorWorkingDay.HealthEntityDoctor.HealthEntity != null &&
                     t.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.HealthEntityTypeId == 1 &&
                     t.DoctorWorkingDay.DoctorMedicalExaminationType != null &&
-                    t.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId == 1 &&
-                    t.DoctorWorkingDay.HealthEntityDoctor.Doctor != null);
+                    t.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId == 1);
+
+                if (skip > 0)
+                    query = query.Skip(skip);
+
+                if (take > 0)
+                    query = query.Take(take);
 
                 var times = await query.ToListAsync();
 
@@ -945,6 +1016,13 @@ namespace SalamTech.BLL.Services
                     else
                     {
                         _logger.LogWarning("⚠️ Failed to upload batch {Current}/{Total}", current, batches.Count);
+                        var individualSuccessCount = await UploadClinicSchedulesIndividuallyAsync(batchList);
+                        successCount += individualSuccessCount;
+                        _logger.LogInformation("↩️ Fallback individual upload succeeded for {SuccessCount}/{BatchCount} schedules in batch {Current}/{Total}",
+                            individualSuccessCount,
+                            batchList.Count,
+                            current,
+                            batches.Count);
                     }
 
                     if (current < batches.Count)
@@ -974,9 +1052,9 @@ namespace SalamTech.BLL.Services
                 var day = workingDay?.Day;
                 var medType = workingDay?.DoctorMedicalExaminationType;
 
-                if (clinic == null || doctor == null || day == null)
+                if (clinic == null || day == null)
                 {
-                    _logger.LogWarning("Skipping schedule {Id}: missing clinic/doctor/day", time.Id);
+                    _logger.LogWarning("Skipping schedule {Id}: missing clinic/day", time.Id);
                     return null;
                 }
 
@@ -986,22 +1064,46 @@ namespace SalamTech.BLL.Services
                     return null;
                 }
 
-                var clinicZohoId = clinic.ZohoRecordId;
-                if (string.IsNullOrWhiteSpace(clinicZohoId))
+                var clinicCode = Convert.ToString(clinic.Code);
+                ZohoProductDto zohoClinic = await ResolveZohoHealthEntityDetailsAsync(clinic.ZohoRecordId, clinicCode);
+
+                var clinicZohoId = !string.IsNullOrWhiteSpace(clinic.ZohoRecordId)
+                    ? clinic.ZohoRecordId
+                    : zohoClinic?.Id;
+
+                if (zohoClinic == null && !string.IsNullOrWhiteSpace(clinicZohoId))
                 {
-                    var clinicCode = Convert.ToString(clinic.Code);
-                    clinicZohoId = await SearchZohoHealthEntityByCodeAsync(clinicCode);
+                    zohoClinic = await GetZohoHealthEntityDetailsByIdAsync(clinicZohoId);
                 }
 
-                var doctorZohoId = doctor.ZohoId;
+                // Doctor should come from HealthEntity (Zoho Product) first.
+                var doctorZohoId = zohoClinic?.Doctor?.Id;
                 if (string.IsNullOrWhiteSpace(doctorZohoId))
                 {
-                    doctorZohoId = await SearchZohoContactByNationalIdAsync(doctor.NationalId);
+                    doctorZohoId = doctor?.ZohoId;
+                }
+                if (string.IsNullOrWhiteSpace(doctorZohoId))
+                {
+                    doctorZohoId = await SearchDoctorZohoIdAsync(doctor?.NationalId);
                 }
 
-                if (string.IsNullOrWhiteSpace(clinicZohoId) || string.IsNullOrWhiteSpace(doctorZohoId))
+                var doctorNationalId = !string.IsNullOrWhiteSpace(zohoClinic?.DoctorNationalId2)
+                    ? zohoClinic.DoctorNationalId2
+                    : !string.IsNullOrWhiteSpace(zohoClinic?.Doctor?.National_ID2)
+                        ? zohoClinic.Doctor.National_ID2
+                        : doctor?.NationalId;
+
+                var doctorName = !string.IsNullOrWhiteSpace(zohoClinic?.Doctor?.Name)
+                    ? zohoClinic.Doctor.Name
+                    : !string.IsNullOrWhiteSpace(doctor?.FullName)
+                        ? doctor.FullName
+                        : !string.IsNullOrWhiteSpace(doctor?.FullNameAr)
+                            ? doctor.FullNameAr
+                            : "Doctor";
+
+                if (string.IsNullOrWhiteSpace(clinicZohoId))
                 {
-                    _logger.LogWarning("Skipping schedule {Id}: missing Zoho IDs after search (clinic or doctor)", time.Id);
+                    _logger.LogWarning("Skipping schedule {Id}: missing clinic ZohoId after search", time.Id);
                     return null;
                 }
 
@@ -1013,21 +1115,31 @@ namespace SalamTech.BLL.Services
 
                 var scheduleName = !string.IsNullOrWhiteSpace(time.Code)
                     ? time.Code
-                    : $"{doctor.FullName ?? doctor.FullNameAr ?? "Doctor"} - {dayName} {time.TimeFrom:hh\\:mm}-{time.TimeTo:hh\\:mm}";
+                    : $"{doctorName} - {dayName} {time.TimeFrom:hh\\:mm}-{time.TimeTo:hh\\:mm}";
+
+                var examinationTypeName = medType?.MedicalExaminationType?.Name;
+                if (string.IsNullOrWhiteSpace(examinationTypeName))
+                {
+                    examinationTypeName = medType?.MedicalExaminationType?.NameAr;
+                }
 
                 var dto = new ZohoClinicScheduleDto
                 {
                     Id = time.ZohoScheduleId,
                     Clinic = new ZohoLookupDto { Id = clinicZohoId, Name = clinic.Name },
-                    Doctor = new ZohoLookupDto { Id = doctorZohoId, Name = doctor.FullName, National_ID2 = doctor.NationalId },
-                    DoctorNationalId = doctor.NationalId,
+                    Doctor = !string.IsNullOrWhiteSpace(doctorZohoId)
+                        ? new ZohoLookupDto { Id = doctorZohoId, Name = doctorName, National_ID2 = doctorNationalId }
+                        : null,
+                    DoctorNationalId = !string.IsNullOrWhiteSpace(doctorZohoId) ? doctorNationalId : null,
                     DateFrom = dateFrom,
                     DateTo = dateTo,
                     Day = dayName,
                     Name = scheduleName,
+                    Code = !string.IsNullOrWhiteSpace(time.Code) ? time.Code : scheduleName,
                     Fees = time.Fees,
                     FollowUpFees = time.FollowUp_Fees,
                     MaxNumberOfPatients = time.MaxNoOfPatients,
+                    ExaminationType = examinationTypeName,
                     Email = clinic.Email,
                     SecondaryEmail = null,
                     EmailOptOut = false
@@ -1280,6 +1392,52 @@ namespace SalamTech.BLL.Services
             _lastSearchApiCallTime = DateTime.UtcNow;
         }
 
+        private string TryExtractFirstZohoRecordId(string responseContent, string entityName, string searchKey)
+        {
+            if (string.IsNullOrWhiteSpace(responseContent))
+            {
+                _logger.LogWarning("Zoho {EntityName} search returned empty response for key {SearchKey}", entityName, searchKey);
+                return null;
+            }
+
+            try
+            {
+                using var doc = JsonDocument.Parse(responseContent);
+                if (doc.RootElement.TryGetProperty("data", out var dataArray) &&
+                    dataArray.ValueKind == JsonValueKind.Array &&
+                    dataArray.GetArrayLength() > 0)
+                {
+                    var first = dataArray[0];
+                    if (first.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+                    {
+                        return idProp.GetString();
+                    }
+                }
+
+                if (doc.RootElement.TryGetProperty("code", out var codeProp) &&
+                    codeProp.ValueKind == JsonValueKind.String)
+                {
+                    _logger.LogWarning(
+                        "Zoho {EntityName} search returned code {Code} for key {SearchKey}. Response: {Response}",
+                        entityName,
+                        codeProp.GetString(),
+                        searchKey,
+                        responseContent);
+                }
+
+                return null;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning(ex,
+                    "Zoho {EntityName} search returned invalid JSON for key {SearchKey}. Response: {Response}",
+                    entityName,
+                    searchKey,
+                    responseContent);
+                return null;
+            }
+        }
+
         private async Task<string> SearchZohoContactByNationalIdAsync(string nationalId)
         {
             if (string.IsNullOrWhiteSpace(nationalId))
@@ -1308,18 +1466,11 @@ namespace SalamTech.BLL.Services
                     return null;
                 }
 
-                using var doc = JsonDocument.Parse(responseContent);
-                if (doc.RootElement.TryGetProperty("data", out var dataArray) &&
-                    dataArray.ValueKind == JsonValueKind.Array &&
-                    dataArray.GetArrayLength() > 0)
+                var zohoId = TryExtractFirstZohoRecordId(responseContent, "doctor", key);
+                if (!string.IsNullOrWhiteSpace(zohoId))
                 {
-                    var first = dataArray[0];
-                    if (first.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
-                    {
-                        var zohoId = idProp.GetString();
-                        _doctorZohoIdCache[key] = zohoId;
-                        return zohoId;
-                    }
+                    _doctorZohoIdCache[key] = zohoId;
+                    return zohoId;
                 }
 
                 _doctorZohoIdCache[key] = null;
@@ -1334,12 +1485,41 @@ namespace SalamTech.BLL.Services
 
         private async Task<string> SearchZohoHealthEntityByCodeAsync(string clinicCode)
         {
+            var product = await SearchZohoHealthEntityDetailsByCodeAsync(clinicCode);
+            return product?.Id;
+        }
+
+        private async Task<ZohoProductDto> ResolveZohoHealthEntityDetailsAsync(string zohoId, string clinicCode)
+        {
+            ZohoProductDto product = null;
+
+            if (!string.IsNullOrWhiteSpace(clinicCode))
+            {
+                product = await SearchZohoHealthEntityDetailsByCodeAsync(clinicCode);
+                if (product != null)
+                    return product;
+            }
+
+            if (!string.IsNullOrWhiteSpace(zohoId))
+            {
+                product = await SearchZohoHealthEntityDetailsByZohoIdAsync(zohoId);
+                if (product != null)
+                    return product;
+
+                product = await GetZohoHealthEntityDetailsByIdAsync(zohoId);
+            }
+
+            return product;
+        }
+
+        private async Task<ZohoProductDto> SearchZohoHealthEntityDetailsByCodeAsync(string clinicCode)
+        {
             if (string.IsNullOrWhiteSpace(clinicCode))
                 return null;
 
             var key = clinicCode.Trim();
-            if (_clinicZohoIdCache.TryGetValue(key, out var cachedZohoId))
-                return cachedZohoId;
+            if (_clinicZohoProductCache.TryGetValue(key, out var cachedProduct))
+                return cachedProduct;
 
             using var client = await GetAuthenticatedHttpClientAsync();
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -1348,7 +1528,8 @@ namespace SalamTech.BLL.Services
             {
                 await ApplySearchThrottleAsync();
                 var criteria = $"(Product_Code:equals:{key})";
-                var url = BuildApiUrl($"Products/search?criteria={Uri.EscapeDataString(criteria)}");
+                var fields = "id,Code,Product_Name,Doctor,Doctor.National_ID2";
+                var url = BuildApiUrl($"Products/search?criteria={Uri.EscapeDataString(criteria)}&fields={Uri.EscapeDataString(fields)}");
 
                 var response = await client.GetAsync(url);
                 var responseContent = await response.Content.ReadAsStringAsync();
@@ -1356,30 +1537,166 @@ namespace SalamTech.BLL.Services
                 if (!response.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("Clinic search failed in Zoho Products. Status: {Status}", response.StatusCode);
+                    _clinicZohoProductCache[key] = null;
                     _clinicZohoIdCache[key] = null;
                     return null;
                 }
 
-                using var doc = JsonDocument.Parse(responseContent);
-                if (doc.RootElement.TryGetProperty("data", out var dataArray) &&
-                    dataArray.ValueKind == JsonValueKind.Array &&
-                    dataArray.GetArrayLength() > 0)
+                if (string.IsNullOrWhiteSpace(responseContent))
                 {
-                    var first = dataArray[0];
-                    if (first.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
-                    {
-                        var zohoId = idProp.GetString();
-                        _clinicZohoIdCache[key] = zohoId;
-                        return zohoId;
-                    }
+                    _logger.LogWarning("Zoho clinic search returned empty response for code {ClinicCode}", key);
+                    _clinicZohoProductCache[key] = null;
+                    _clinicZohoIdCache[key] = null;
+                    return null;
                 }
 
+                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = false };
+                var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoProductDto>>(responseContent, options);
+                var product = result?.Data?.FirstOrDefault();
+
+                if (product != null)
+                {
+                    _clinicZohoProductCache[key] = product;
+                    _clinicZohoIdCache[key] = product.Id;
+                    return product;
+                }
+
+                TryExtractFirstZohoRecordId(responseContent, "clinic", key);
+
+                _clinicZohoProductCache[key] = null;
+                _clinicZohoIdCache[key] = null;
+                return null;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning(ex, "Zoho clinic search returned invalid JSON for code {ClinicCode}", key);
+                _clinicZohoProductCache[key] = null;
                 _clinicZohoIdCache[key] = null;
                 return null;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error searching Zoho health entity by code {ClinicCode}", key);
+                return null;
+            }
+        }
+
+        private async Task<ZohoProductDto> SearchZohoHealthEntityDetailsByZohoIdAsync(string zohoId)
+        {
+            if (string.IsNullOrWhiteSpace(zohoId))
+                return null;
+
+            using var client = await GetAuthenticatedHttpClientAsync();
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            try
+            {
+                await ApplySearchThrottleAsync();
+                var criteria = $"(id:equals:{zohoId})";
+                var fields = "id,Code,Product_Name,Doctor,Doctor.National_ID2";
+                var url = BuildApiUrl($"Products/search?criteria={Uri.EscapeDataString(criteria)}&fields={Uri.EscapeDataString(fields)}");
+
+                var response = await client.GetAsync(url);
+                var responseContent = await response.Content.ReadAsStringAsync();
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning(
+                        "Clinic search by ZohoId failed in Zoho Products. ZohoId: {ZohoId}, Status: {Status}, Body: {Body}",
+                        zohoId,
+                        response.StatusCode,
+                        string.IsNullOrWhiteSpace(responseContent)
+                            ? "<empty>"
+                            : responseContent.Length > 500
+                                ? responseContent.Substring(0, 500) + "..."
+                                : responseContent);
+                    return null;
+                }
+
+                if (string.IsNullOrWhiteSpace(responseContent))
+                {
+                    _logger.LogWarning("Zoho clinic search by id returned empty response for id {ZohoId}", zohoId);
+                    return null;
+                }
+
+                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = false };
+                var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoProductDto>>(responseContent, options);
+                return result?.Data?.FirstOrDefault();
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning(ex, "Zoho clinic search by id returned invalid JSON for id {ZohoId}", zohoId);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error searching Zoho health entity by zohoId {ZohoId}", zohoId);
+                return null;
+            }
+        }
+
+        private async Task<ZohoProductDto> GetZohoHealthEntityDetailsByIdAsync(string zohoId)
+        {
+            if (string.IsNullOrWhiteSpace(zohoId))
+                return null;
+
+            using var client = await GetAuthenticatedHttpClientAsync();
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            try
+            {
+                await ApplySearchThrottleAsync();
+                var fields = "id,Code,Product_Name,Doctor,Doctor.National_ID2";
+                var urls = new[]
+                {
+                    BuildApiUrl($"Products/{zohoId}?fields={Uri.EscapeDataString(fields)}"),
+                    BuildApiUrl($"Products/{zohoId}")
+                };
+
+                foreach (var url in urls)
+                {
+                    var response = await client.GetAsync(url);
+                    var responseContent = await response.Content.ReadAsStringAsync();
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        _logger.LogWarning(
+                            "Clinic details by ZohoId failed in Zoho Products. Url: {Url}, Status: {Status}, Body: {Body}",
+                            url,
+                            response.StatusCode,
+                            string.IsNullOrWhiteSpace(responseContent)
+                                ? "<empty>"
+                                : responseContent.Length > 500
+                                    ? responseContent.Substring(0, 500) + "..."
+                                    : responseContent);
+                        continue;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(responseContent))
+                    {
+                        _logger.LogWarning("Zoho clinic details by id returned empty response for id {ZohoId}. Url: {Url}", zohoId, url);
+                        continue;
+                    }
+
+                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = false };
+                    var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoProductDto>>(responseContent, options);
+                    var product = result?.Data?.FirstOrDefault();
+                    if (product != null)
+                    {
+                        return product;
+                    }
+                }
+
+                return null;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning(ex, "Zoho clinic details by id returned invalid JSON for id {ZohoId}", zohoId);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error loading Zoho health entity details by id {ZohoId}", zohoId);
                 return null;
             }
         }

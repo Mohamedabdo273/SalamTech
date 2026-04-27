@@ -9,29 +9,64 @@ namespace SalamTech.DTO.ZohoCRM
     public class ZohoDoctorDto
     {
         private string _phoneNumber;
+        private string _fullName;
+        private string _fullNameAr;
+        private string _doctorInfoArabic;
+        private string _nationalId;
+        private string _syndicateId;
+        private object _profileImage;
 
         // Basic Information
         [JsonPropertyName("id")]
         public string Id { get; set; }
         
-        [JsonPropertyName("Doctor_Code")]
-        public string DoctorCode { get; set; }
-        
-        [JsonPropertyName("Doctor_Name")]
-        public string DoctorName { get; set; }
+        [JsonPropertyName("Code")]
+        public string Code { get; set; }
+
+        [JsonIgnore]
+        public string DoctorCode
+        {
+            get => !string.IsNullOrWhiteSpace(Code) ? Code : Id;
+            set
+            {
+                Code = value;
+                if (string.IsNullOrWhiteSpace(Id))
+                    Id = value;
+            }
+        }
+
+        [JsonIgnore]
+        public string DoctorName
+        {
+            get => FullName;
+            set => FullName = value;
+        }
         
         [JsonPropertyName("Owner")]
         public Owner Owner { get; set; }
+
+        [JsonPropertyName("Assistant")]
+        public string Assistant { get; set; }
+
+        [JsonPropertyName("Asst_Phone")]
+        public string AssistantPhone { get; set; }
         
         [JsonPropertyName("Description")]
         public string Description { get; set; }
         
         [JsonPropertyName("Mobile")]
-        public string Mobile { get; set; }
+        public string Mobile
+        {
+            get => _phoneNumber;
+            set => _phoneNumber = value;
+        }
         
-        // Alternative phone field as per Zoho API name
         [JsonPropertyName("Phone")]
-        public string Phone { get; set; }
+        public string Phone
+        {
+            get => _phoneNumber;
+            set => _phoneNumber = value;
+        }
         
         [JsonPropertyName("Last_Activity_Time")]
         public DateTime? LastActivityTime { get; set; }
@@ -60,81 +95,179 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("Last_Name_Arabic")]
         public string LastNameArabic { get; set; }
         
-        [JsonPropertyName("NickName_English")]
-        public string NickNameEnglish { get; set; }
-        
-        [JsonPropertyName("NickName_Arabic")]
-        public string NickNameArabic { get; set; }
-        
         [JsonPropertyName("Salutation")]
         public string Salutation { get; set; }
         
-        // Existing fields
-        [JsonPropertyName("Full_Name")]
-        public string FullName { get; set; }
-        
-        // Alternate API names without underscore
         [JsonPropertyName("FullName")]
-        public string FullNameAlt { get; set; }
-        
-        [JsonPropertyName("Full_Name_Ar")]
-        public string FullNameAr { get; set; }
-        
+        public string FullName
+        {
+            get => _fullName;
+            set => _fullName = value;
+        }
+
+        [JsonIgnore]
+        public string FullNameAlt
+        {
+            get => FullName;
+            set => FullName = value;
+        }
+
         [JsonPropertyName("FullNameAr")]
-        public string FullNameArAlt { get; set; }
+        public string FullNameAr
+        {
+            get => _fullNameAr;
+            set => _fullNameAr = value;
+        }
         
+        [JsonIgnore]
+        public string FullNameArAlt
+        {
+            get => FullNameAr;
+            set => FullNameAr = value;
+        }
+        
+        [JsonIgnore]
         [JsonPropertyName("Gender_Id")]
-        public int GenderId { get; set; }
-        
-        [JsonPropertyName("Birthday")]
-        public DateTime? Birthday { get; set; }
+        public int? GenderId { get; set; }
         
         [JsonPropertyName("BirthDay")]
         public DateTime? BirthDay { get; set; }
+
+        [JsonPropertyName("Date_of_Birth")]
+        public DateTime? DateOfBirth
+        {
+            get => BirthDay;
+            set => BirthDay = value;
+        }
+
+        [JsonIgnore]
+        public DateTime? Birthday
+        {
+            get => BirthDay;
+            set => BirthDay = value;
+        }
         
+        [JsonIgnore]
         [JsonPropertyName("Specialist_Id")]
         public int? SpecialistId { get; set; }
         
+        [JsonIgnore]
         [JsonPropertyName("Seniority_Level_Id")]
         public int? SeniorityLevelId { get; set; }
         
         [JsonPropertyName("Record_Image")]
-        public object Image { get; set; }
-        
-        // Document images (Image Upload fields in Zoho)
-        // Image Upload fields return Array of objects, not File Upload format
-        // Medical License / Clinic License photos
-        [JsonPropertyName("Medical_License_or_Clinic_License_Photo1")]
-        public List<ZohoImageUploadDto> MedicalLicensePhoto1 { get; set; }
+        public object ProfileImage
+        {
+            get => _profileImage;
+            set => _profileImage = value;
+        }
 
-        [JsonPropertyName("Medical_License_or_Clinic_License_Photo2")]
-        public List<ZohoImageUploadDto> MedicalLicensePhoto2 { get; set; }
+        [JsonIgnore]
+        public object Image
+        {
+            get => ProfileImage;
+            set => ProfileImage = value;
+        }
 
-        [JsonPropertyName("Medical_License_or_Clinic_License_Photo3")]
-        public List<ZohoImageUploadDto> MedicalLicensePhoto3 { get; set; }
+        [JsonPropertyName("Certificate_Description")]
+        public string CertificateDescription { get; set; }
 
-        [JsonPropertyName("Medical_License_or_Clinic_License_Photo4")]
-        public List<ZohoImageUploadDto> MedicalLicensePhoto4 { get; set; }
+        [JsonPropertyName("Certificate_Description_Arabic")]
+        public string CertificateDescriptionArabic { get; set; }
 
-        // National ID photos
+        [JsonPropertyName("Certificate_Photo")]
+        public object CertificatePhoto { get; set; }
+
+        [JsonPropertyName("Certificate_Title")]
+        public string CertificateTitle { get; set; }
+
+        [JsonPropertyName("Single_Line_23")]
+        public string CertificateTitleArabic { get; set; }
+
+        [JsonPropertyName("Clinic_License_Photo")]
+        public List<ZohoImageUploadDto> ClinicLicensePhoto { get; set; }
+
+        [JsonPropertyName("Connected_To__s")]
+        public object ConnectedTo { get; set; }
+
+        [JsonPropertyName("Country")]
+        public string Country { get; set; }
+
+        [JsonPropertyName("Department")]
+        public string Department { get; set; }
+
+        [JsonPropertyName("Doctor_Info")]
+        public string DoctorInfo { get; set; }
+
+        [JsonPropertyName("Doctor_Info_Arabic")]
+        public string DoctorInfoArabic
+        {
+            get => _doctorInfoArabic;
+            set => _doctorInfoArabic = value;
+        }
+
+        [JsonIgnore]
+        public string DoctorInfoAr
+        {
+            get => DoctorInfoArabic;
+            set => DoctorInfoArabic = value;
+        }
+
+        [JsonPropertyName("Email")]
+        public string Email { get; set; }
+
+        [JsonIgnore]
+        public string PrimaryEmail
+        {
+            get => Email;
+            set => Email = value;
+        }
+
+        [JsonPropertyName("Email_1")]
+        public string Email1 { get; set; }
+
+        [JsonPropertyName("Email_Opt_Out")]
+        public bool? EmailOptOut { get; set; }
+
+        [JsonPropertyName("Fax")]
+        public string Fax { get; set; }
+
+        [JsonPropertyName("Facebook_Account")]
+        public string FacebookAccount { get; set; }
+
+        [JsonPropertyName("FirstName")]
+        public string FirstNameValue { get; set; }
+
+        [JsonPropertyName("Formula_1")]
+        public string Formula1 { get; set; }
+
+        [JsonPropertyName("Gender_Name")]
+        public string GenderName { get; set; }
+
+        [JsonIgnore]
+        public List<string> GenderNameAlt { get; set; }
+
+        [JsonPropertyName("Home_Phone")]
+        public string HomePhone { get; set; }
+
+        [JsonPropertyName("Lead_Source")]
+        public string LeadSource { get; set; }
+
         [JsonPropertyName("National_Id_Photo1")]
         public object NationalIdPhoto1 { get; set; }
 
         [JsonPropertyName("National_Id_Photo2")]
         public object NationalIdPhoto2 { get; set; }
 
-        // Syndicate ID photo
         [JsonPropertyName("Syndicate_Id_Photo")]
         public object SyndicateIdPhoto { get; set; }
 
-        // Form and Approvel fields (two independent Zoho fields)
         [JsonPropertyName("Form")]
         public object Form { get; set; }
 
         [JsonPropertyName("Approvel")]
         public object Approval { get; set; }
 
-        // Lists for multiple documents of same type (not sent to Zoho, used internally for uploads)
         [JsonIgnore]
         public List<string> NationalIdPhotoUrls { get; set; }
         
@@ -143,90 +276,198 @@ namespace SalamTech.DTO.ZohoCRM
         
         [JsonIgnore]
         public List<string> ApprovalUrls { get; set; }
+
+        [JsonPropertyName("Mailing_City")]
+        public string MailingCity { get; set; }
+
+        [JsonPropertyName("Mailing_Country")]
+        public string MailingCountry { get; set; }
+
+        [JsonPropertyName("Mailing_State")]
+        public string MailingState { get; set; }
+
+        [JsonPropertyName("Mailing_Street")]
+        public string MailingStreet { get; set; }
+
+        [JsonPropertyName("Mailing_Zip")]
+        public string MailingZip { get; set; }
+
+        [JsonPropertyName("Medical_License_Photo")]
+        public List<ZohoImageUploadDto> MedicalLicensePhoto { get; set; }
+
+        [JsonIgnore]
+        public List<ZohoImageUploadDto> MedicalLicensePhoto1
+        {
+            get => MedicalLicensePhoto;
+            set => MedicalLicensePhoto = value;
+        }
+
+        [JsonIgnore]
+        public List<ZohoImageUploadDto> MedicalLicensePhoto2 { get; set; }
+
+        [JsonIgnore]
+        public List<ZohoImageUploadDto> MedicalLicensePhoto3 { get; set; }
+
+        [JsonIgnore]
+        public List<ZohoImageUploadDto> MedicalLicensePhoto4 { get; set; }
         
         [JsonPropertyName("Website")]
         public string Website { get; set; }
-        
-        [JsonPropertyName("Doctor_Info")]
-        public string DoctorInfo { get; set; }
-        
-        [JsonPropertyName("Doctor_Info_Ar")]
-        public string DoctorInfoAr { get; set; }
-        
-        [JsonPropertyName("Nationality_Id")]
-        public int NationalityId { get; set; }
-        
-        [JsonPropertyName("National_Id")]
+
+        [JsonPropertyName("Modified_By")]
+        public User ModifiedBy { get; set; }
+
+        [JsonPropertyName("National_ID1")]
         [JsonConverter(typeof(FlexibleStringConverter))]
-        public string NationalId { get; set; }
-        
-        [JsonPropertyName("National_ID2")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string NationalId2 { get; set; }
-        
-        [JsonPropertyName("Syndicate_Id")]
-        [JsonConverter(typeof(FlexibleStringConverter))]
-        public string SyndicateId { get; set; }
-        
-        // Alternate API name variant
+        public string NationalId
+        {
+            get => _nationalId;
+            set => _nationalId = value;
+        }
+
+        [JsonIgnore]
+        public string NationalId2
+        {
+            get => NationalId;
+            set => NationalId = value;
+        }
+
+        [JsonPropertyName("NickName_English")]
+        public string NickNameEnglish { get; set; }
+
+        [JsonIgnore]
+        public string NickName
+        {
+            get => NickNameEnglish;
+            set => NickNameEnglish = value;
+        }
+
+        [JsonPropertyName("NickName_Arabic")]
+        public string NickNameArabic { get; set; }
+
+        [JsonIgnore]
+        public string NickNameAr
+        {
+            get => NickNameArabic;
+            set => NickNameArabic = value;
+        }
+
+        [JsonPropertyName("Other_City")]
+        public string OtherCity { get; set; }
+
+        [JsonPropertyName("Other_Country")]
+        public string OtherCountry { get; set; }
+
+        [JsonPropertyName("Other_Phone")]
+        public string OtherPhone { get; set; }
+
+        [JsonPropertyName("Other_State")]
+        public string OtherState { get; set; }
+
+        [JsonPropertyName("Other_Street")]
+        public string OtherStreet { get; set; }
+
+        [JsonPropertyName("Other_Zip")]
+        public string OtherZip { get; set; }
+
+        [JsonPropertyName("Account_Name")]
+        public object AccountName { get; set; }
+
+        [JsonPropertyName("Reporting_To")]
+        public object ReportingTo { get; set; }
+
+        [JsonPropertyName("Secondary_Email")]
+        public string SecondaryEmail { get; set; }
+
+        [JsonPropertyName("Skype_ID")]
+        public string SkypeId { get; set; }
+
+        [JsonPropertyName("Speciality_Name")]
+        public string SpecialityName { get; set; }
+
+        [JsonIgnore]
+        public string SpecializationName
+        {
+            get => SpecialityName;
+            set => SpecialityName = value;
+        }
+
         [JsonPropertyName("Syndicate_ID")]
         [JsonConverter(typeof(FlexibleStringConverter))]
-        public string SyndicateId2 { get; set; }
+        public string SyndicateId
+        {
+            get => _syndicateId;
+            set => _syndicateId = value;
+        }
+
+        [JsonIgnore]
+        public string SyndicateId2
+        {
+            get => SyndicateId;
+            set => SyndicateId = value;
+        }
+
+        [JsonPropertyName("Tag")]
+        public string Tag { get; set; }
+
+        [JsonPropertyName("Title")]
+        public string Title { get; set; }
+
+        [JsonPropertyName("Twitter")]
+        public string Twitter { get; set; }
+
+        [JsonPropertyName("Year")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
+        public string Year { get; set; }
+
+        [JsonIgnore]
+        public int? CertificateYear
+        {
+            get
+            {
+                if (int.TryParse(Year, out var year))
+                    return year;
+
+                return null;
+            }
+            set => Year = value?.ToString();
+        }
+
+        [JsonIgnore]
+        [JsonPropertyName("Nationality_Id")]
+        public int NationalityId { get; set; }
         
         [JsonPropertyName("License_Number")]
         [JsonConverter(typeof(FlexibleStringConverter))]
         public string LicenseNumber { get; set; }
-        
-        [JsonPropertyName("Facebook_Account")]
-        public string FacebookAccount { get; set; }
-        
+
+        [JsonIgnore]
         [JsonPropertyName("Status_Id")]
         public int StatusId { get; set; }
-        
+
+        [JsonIgnore]
         [JsonPropertyName("Profile_Status")]
         public int ProfileStatus { get; set; }
-        
+
+        [JsonIgnore]
         [JsonPropertyName("Created_Date")]
         public DateTime? CreatedDate { get; set; }
-        
+
+        [JsonIgnore]
         [JsonPropertyName("Updated_Date")]
         public DateTime? UpdatedDate { get; set; }
         
-        [JsonPropertyName("Nick_Name")]
-        public string NickName { get; set; }
-        
-        [JsonPropertyName("Nick_Name_Ar")]
-        public string NickNameAr { get; set; }
-        
-        // Navigation properties as strings for Zoho
-        [JsonPropertyName("Gender")]
-        public object GenderName { get; set; }
-        
-        // Multiselect field in Zoho
-        [JsonPropertyName("GenderName")]
-        [JsonConverter(typeof(FlexibleStringListConverter))]
-        public List<string> GenderNameAlt { get; set; }
-        
-        [JsonPropertyName("Specialization")]
-        public string SpecializationName { get; set; }
-        
-        [JsonPropertyName("SpecialityName")]
-        public string SpecialityName { get; set; }
-        
-        // Multi-selection field for subspecialties
         [JsonPropertyName("Subspecialties")]
         [JsonConverter(typeof(FlexibleStringListConverter))]
         public List<string> Subspecialties { get; set; }
-        
+
+        [JsonIgnore]
         [JsonPropertyName("Nationality")]
         public string NationalityName { get; set; }
-        
-        // User related fields
+
+        [JsonIgnore]
         [JsonPropertyName("User_Id")]
-        public int UserId { get; set; }
-        
-        [JsonPropertyName("Email_1")]
-        public string Email { get; set; }
+        public int? UserId { get; set; }
         
         [JsonPropertyName("PhoneNumber")]
         public string PhoneNumber
@@ -235,7 +476,6 @@ namespace SalamTech.DTO.ZohoCRM
             set => _phoneNumber = value;
         }
 
-        // Backward compatibility if Zoho still returns the old field name
         [JsonPropertyName("Phone_Number")]
         public string PhoneNumberLegacy
         {
@@ -243,30 +483,28 @@ namespace SalamTech.DTO.ZohoCRM
             set => _phoneNumber = value;
         }
         
-        // Password field (if present in Zoho Contacts as a custom field)
         [JsonPropertyName("Password")]
         public string Password { get; set; }
         
-        // Collections as comma-separated strings for Zoho
-        [JsonPropertyName("Sub_Specialists")]
+        [JsonIgnore]
         public string SubSpecialists { get; set; }
         
+        [JsonIgnore]
         [JsonPropertyName("Certificates")]
         public string Certificates { get; set; }
         
+        [JsonIgnore]
         [JsonPropertyName("Medical_Examination_Types")]
         public string MedicalExaminationTypes { get; set; }
         
-        // Zoho CRM specific fields
         [JsonPropertyName("Created_By")]
         public User CreatedBy { get; set; }
-        
-        [JsonPropertyName("Modified_By")]
-        public User ModifiedBy { get; set; }
-        
+
+        [JsonIgnore]
         [JsonPropertyName("Created_Time")]
         public DateTime? CreatedTime { get; set; }
-        
+
+        [JsonIgnore]
         [JsonPropertyName("Modified_Time")]
         public DateTime? ModifiedTime { get; set; }
     }

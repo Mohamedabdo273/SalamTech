@@ -110,5 +110,9 @@ namespace SalamTech.BLL
             string bookingFees
         );
         Task<IResponse<OperationStatues>> UpdateDoctorByNationalId(UpdateDoctorByNationalIdDto input);
+        Task<IResponse<OperationStatues>> UpdateDoctorByNationalId2(UpdateDoctorByNationalIdDto input);
+        Task<bool> CheckIfSpecialistExistsAsync(string specialistName);
+        Task<bool> DeleteDoctorSubSpecialistsByNationalIdAsync(string nationalId);
+
     }
 }

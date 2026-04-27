@@ -739,7 +739,7 @@ namespace SalamTech.BLL.Services
         // ===================== Sync/Upsert/Delete =====================
         public async Task<bool> SyncDoctorsToZohoAsync(int skip,int take)
         {
-            using var client = await GetAuthenticatedHttpClientAsync();
+            var client = await GetAuthenticatedHttpClientAsync();
             int successCount = 0;
             int failCount = 0;
 
@@ -766,8 +766,13 @@ namespace SalamTech.BLL.Services
                 var zohoDoctors = doctors.Select(doctor =>
                 {
                     // Split full name into parts by asterisk (*)
-                    var nameParts = doctor.FullName?.Split('*') ?? new string[] { };
-                    var namePartsAr = doctor.FullNameAr?.Split('*') ?? new string[] { };
+                    var nameParts = (doctor.FullName ?? string.Empty).Split('*');
+                    var namePartsAr = (doctor.FullNameAr ?? string.Empty).Split('*');
+                    var fullNameWithSpaces = (doctor.FullName ?? string.Empty).Replace('*', ' ');
+                    var fullNameArWithSpaces = (doctor.FullNameAr ?? string.Empty).Replace('*', ' ');
+                    var primaryCertificate = doctor.DoctorCertificates?
+                        .OrderByDescending(c => c.CreatedDate)
+                        .FirstOrDefault();
 
                     // Get document URLs by type
                     var nationalIdDocs = doctor.DoctorDocuments?.Where(d => d.LegalDocumentTypeId == 1).OrderBy(d => d.DocumentOrder).ToList() ?? new List<DoctorDocument>();
@@ -784,8 +789,8 @@ namespace SalamTech.BLL.Services
                         UserId = doctor.UserId,
 
                         // Names - English (split by *)
-                        DoctorName = doctor.FullName,
-                        FullName = doctor.FullName,
+                        DoctorName = fullNameWithSpaces,
+                        FullName = fullNameWithSpaces,
                         FirstName = nameParts.Length > 0 ? nameParts[0].Trim() : "Doctor",
                         MiddleName = nameParts.Length > 1 ? nameParts[1].Trim() : "",
                         LastName = nameParts.Length > 2 ? nameParts[2].Trim() : (nameParts.Length > 0 ? nameParts[0].Trim() : "Doctor"),
@@ -793,7 +798,7 @@ namespace SalamTech.BLL.Services
                         NickName = doctor.NickName,
 
                         // Names - Arabic (split by *)
-                        FullNameAr = doctor.FullNameAr,
+                        FullNameAr = fullNameArWithSpaces,
                         FirstNameArabic = namePartsAr.Length > 0 ? namePartsAr[0].Trim() : "",
                         MiddleNameArabic = namePartsAr.Length > 1 ? namePartsAr[1].Trim() : "",
                         LastNameArabic = namePartsAr.Length > 2 ? namePartsAr[2].Trim() : (namePartsAr.Length > 0 ? namePartsAr[0].Trim() : ""),
@@ -821,22 +826,38 @@ namespace SalamTech.BLL.Services
                         DoctorInfoAr = doctor.DoctorInfoAr,
                         SeniorityLevel = doctor.SeniorityLevel?.Name,
                         SeniorityLevelId = doctor.SeniorityLevelId,
-                        SpecializationName = doctor.Specialist?.Name,
-                        SpecialityName = doctor.Specialist?.Name,
+                        SpecializationName = doctor.Specialist == null ? null
+                            : string.IsNullOrWhiteSpace(doctor.Specialist.NameAr)
+                                ? doctor.Specialist.Name
+                                : $"{doctor.Specialist.Name}/{doctor.Specialist.NameAr}",
+                        SpecialityName = doctor.Specialist == null ? null
+                            : string.IsNullOrWhiteSpace(doctor.Specialist.NameAr)
+                                ? doctor.Specialist.Name
+                                : $"{doctor.Specialist.Name}/{doctor.Specialist.NameAr}",
                         SpecialistId = doctor.SpecialistId,
 
                         // Subspecialties as comma-separated list
                         Subspecialties = doctor.DoctorSubSpecialists?
                             .Where(ds => ds.SubSpecialist != null)
-                            .Select(ds => ds.SubSpecialist.Name)
+                            .Select(ds => string.IsNullOrWhiteSpace(ds.SubSpecialist.NameAr)
+                                ? ds.SubSpecialist.Name
+                                : $"{ds.SubSpecialist.Name}/{ds.SubSpecialist.NameAr}")
                             .ToList(),
                         SubSpecialists = string.Join(", ", doctor.DoctorSubSpecialists?
                             .Where(ds => ds.SubSpecialist != null)
-                            .Select(ds => ds.SubSpecialist.Name) ?? Enumerable.Empty<string>()),
+                            .Select(ds => string.IsNullOrWhiteSpace(ds.SubSpecialist.NameAr)
+                                ? ds.SubSpecialist.Name
+                                : $"{ds.SubSpecialist.Name}/{ds.SubSpecialist.NameAr}") ?? Enumerable.Empty<string>()),
 
                         // Certificates as comma-separated list
                         Certificates = string.Join(", ", doctor.DoctorCertificates?
                             .Select(dc => dc.Title) ?? Enumerable.Empty<string>()),
+                        CertificateTitle = primaryCertificate?.Title,
+                        CertificateDescription = primaryCertificate?.Description,
+                        CertificateTitleArabic = primaryCertificate?.TitleAr,
+                        CertificateDescriptionArabic = primaryCertificate?.DescriptionAr,
+                        CertificateYear = primaryCertificate?.Year,
+                        CertificatePhoto = primaryCertificate?.CertificateUrl,
 
                         // Official Documents
                         NationalId = doctor.NationalId,
@@ -888,6 +909,13 @@ namespace SalamTech.BLL.Services
                         {
                             new ZohoImageUploadDto { DownloadUrl = licenseDocs[3].DocumentUrl, FileName = "License4.jpg" }
                         } : null,
+                        ClinicLicensePhoto = licenseDocs.Any()
+                            ? licenseDocs.Select((doc, index) => new ZohoImageUploadDto
+                            {
+                                DownloadUrl = doc.DocumentUrl,
+                                FileName = $"ClinicLicense{index + 1}.jpg"
+                            }).ToList()
+                            : null,
 
                         // Document Images - Form and Approval
                         Form = formDocs.FirstOrDefault()?.DocumentUrl,
@@ -1027,7 +1055,7 @@ namespace SalamTech.BLL.Services
             //    return true;
             //}
 
-            using var client = await GetAuthenticatedHttpClientAsync();
+            var client = await GetAuthenticatedHttpClientAsync();
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
             foreach (var doctor in doctors)
@@ -1035,6 +1063,19 @@ namespace SalamTech.BLL.Services
                 try
                 {
                     var sanitizedEmail = SanitizeEmail(doctor.Email);
+                    var sanitizedFacebookAccount = SanitizeEmail(doctor.FacebookAccount);
+                    var sanitizedWebsite = SanitizeWebsite(doctor.Website);
+                    var resolvedPhoneNumber = !string.IsNullOrWhiteSpace(doctor.PhoneNumber)
+                        ? doctor.PhoneNumber
+                        : (!string.IsNullOrWhiteSpace(doctor.Mobile)
+                            ? doctor.Mobile
+                            : (doctor.Phone ?? string.Empty));
+
+                    var existingZohoId = await ResolveExistingZohoContactIdAsync(
+                        client,
+                        doctor,
+                        resolvedPhoneNumber,
+                        sanitizedEmail);
 
                     var doctorData = new Dictionary<string, object>
                     {
@@ -1046,6 +1087,9 @@ namespace SalamTech.BLL.Services
                         ["Owner"] = doctor.Owner != null ? new { id = doctor.Owner.Id } : null,
 
                         ["First_Name"] = !string.IsNullOrWhiteSpace(doctor.FirstName) ? doctor.FirstName : "Doctor",
+                        ["FirstName"] = !string.IsNullOrWhiteSpace(doctor.FirstNameValue)
+                            ? doctor.FirstNameValue
+                            : (!string.IsNullOrWhiteSpace(doctor.FirstName) ? doctor.FirstName : "Doctor"),
                         ["Middel_Name"] = doctor.MiddleName ?? string.Empty,
                         ["Last_Name"] = !string.IsNullOrWhiteSpace(doctor.LastName) ? doctor.LastName : (!string.IsNullOrWhiteSpace(doctor.FirstName) ? doctor.FirstName : "Doctor"),
                         ["FullName"] = doctor.FullName ?? string.Empty,
@@ -1061,22 +1105,33 @@ namespace SalamTech.BLL.Services
                         ["Nick_Name_Ar"] = doctor.NickNameAr ?? string.Empty,
 
                         // Contact Information
-                        ["PhoneNumber"] = doctor.Mobile ?? doctor.PhoneNumber ?? string.Empty,
-                        ["Mobile"] = doctor.Mobile ?? doctor.PhoneNumber ?? string.Empty,
+                        ["PhoneNumber"] = resolvedPhoneNumber,
+                        ["Phone_Number"] = resolvedPhoneNumber,
+                        ["Phone"] = resolvedPhoneNumber,
+                        ["Mobile"] = resolvedPhoneNumber,
                         ["Email_1"] = sanitizedEmail,
 
                         // Personal Information
                         ["Salutation"] = doctor.Salutation ?? string.Empty,
                         ["GenderName"] = doctor.GenderNameAlt ?? new List<string>(),
+                        ["Gender_Name"] = !string.IsNullOrWhiteSpace(doctor.GenderName)
+                            ? doctor.GenderName
+                            : (doctor.GenderNameAlt?.FirstOrDefault() ?? string.Empty),
                         ["BirthDay"] = doctor.Birthday.HasValue ? doctor.Birthday.Value.ToString("yyyy-MM-dd") : null,
 
                         // Professional Information
                         ["Description"] = TruncateString(doctor.Description ?? doctor.DoctorInfo, 255),
                         ["Doctor_Info"] = TruncateString(doctor.DoctorInfo, 255),
-                        ["Doctor_Info_Ar"] = TruncateString(doctor.DoctorInfoAr, 255),
+                        ["Doctor_Info_Arabic"] = TruncateString(doctor.DoctorInfoArabic ?? doctor.DoctorInfoAr, 255),
                         ["Seniority_Level"] = doctor.SeniorityLevel ?? string.Empty,
                         ["SpecialityName"] = doctor.SpecializationName ?? doctor.SpecialityName ?? string.Empty,
+                        ["Speciality_Name"] = doctor.SpecialityName ?? doctor.SpecializationName ?? string.Empty,
                         ["Specialization"] = doctor.SpecializationName ?? string.Empty,
+                        ["Certificate_Title"] = TruncateString(doctor.CertificateTitle, 255),
+                        ["Certificate_Description"] = TruncateString(doctor.CertificateDescription, 255),
+                        ["Single_Line_23"] = TruncateString(doctor.CertificateTitleArabic, 255),
+                        ["Certificate_Description_Arabic"] = TruncateString(doctor.CertificateDescriptionArabic, 255),
+                        ["Year"] = doctor.Year ?? string.Empty,
 
                         // Subspecialties & Certificates
                         ["Subspecialties"] = doctor.Subspecialties ?? new List<string>(),
@@ -1085,6 +1140,7 @@ namespace SalamTech.BLL.Services
 
                         // Official Documents
                         ["National_Id"] = doctor.NationalId ?? string.Empty,
+                        ["National_ID1"] = doctor.NationalId ?? string.Empty,
                         ["National_ID2"] = doctor.NationalId2 ?? doctor.NationalId ?? string.Empty,
                         ["Syndicate_Id"] = doctor.SyndicateId ?? string.Empty,
                         ["Syndicate_ID"] = doctor.SyndicateId2 ?? doctor.SyndicateId ?? string.Empty,
@@ -1094,8 +1150,8 @@ namespace SalamTech.BLL.Services
                         ["Nationality"] = doctor.NationalityName ?? string.Empty,
 
                         // Social & Web
-                        ["Website"] = doctor.Website ?? string.Empty,
-                        ["Facebook_Account"] = doctor.FacebookAccount ?? string.Empty,
+                        ["Website"] = sanitizedWebsite,
+                        ["Facebook_Account"] = sanitizedFacebookAccount,
 
                         // Status & Dates
                         ["Doctor_Stage"] = doctor.DoctorStage ?? string.Empty,
@@ -1105,9 +1161,25 @@ namespace SalamTech.BLL.Services
                         ["Updated_Date"] = doctor.UpdatedDate?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                     };
 
+                    if (!string.IsNullOrWhiteSpace(existingZohoId))
+                    {
+                        // Force update when record already exists in Zoho.
+                        doctorData["id"] = existingZohoId;
+                    }
+
                     if (sanitizedEmail == null)
                     {
                         doctorData.Remove("Email_1");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(sanitizedWebsite))
+                    {
+                        doctorData.Remove("Website");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(sanitizedFacebookAccount))
+                    {
+                        doctorData.Remove("Facebook_Account");
                     }
 
                     // Note: Image/File fields (National_Id_Photo1, National_Id_Photo2, Syndicate_Id_Photo, 
@@ -1117,7 +1189,8 @@ namespace SalamTech.BLL.Services
 
                     var requestData = new Dictionary<string, object>
                     {
-                        ["data"] = new[] { doctorData }
+                        ["data"] = new[] { doctorData },
+                        ["duplicate_check_fields"] = new[] { "Doctor_Code", "National_ID2", "PhoneNumber" }
                     };
 
                     var content = new StringContent(JsonSerializer.Serialize(requestData), Encoding.UTF8, "application/json");
@@ -1153,6 +1226,94 @@ namespace SalamTech.BLL.Services
             }
 
             return true;
+        }
+
+        private async Task<string> ResolveExistingZohoContactIdAsync(
+            HttpClient client,
+            ZohoDoctorDto doctor,
+            string resolvedPhoneNumber,
+            string sanitizedEmail)
+        {
+            if (doctor == null)
+            {
+                return null;
+            }
+
+            if (IsLikelyZohoRecordId(doctor.Id))
+            {
+                return doctor.Id;
+            }
+
+            var doctorCode = !string.IsNullOrWhiteSpace(doctor.DoctorCode)
+                ? doctor.DoctorCode
+                : doctor.Id;
+
+            var byCode = await SearchZohoContactIdByFieldAsync(client, "Doctor_Code", doctorCode);
+            if (!string.IsNullOrWhiteSpace(byCode))
+            {
+                return byCode;
+            }
+
+            var nationalId = !string.IsNullOrWhiteSpace(doctor.NationalId2)
+                ? doctor.NationalId2
+                : doctor.NationalId;
+
+            var byNationalId = await SearchZohoContactIdByFieldAsync(client, "National_ID2", nationalId);
+            if (!string.IsNullOrWhiteSpace(byNationalId))
+            {
+                return byNationalId;
+            }
+
+            var byPhone = await SearchZohoContactIdByFieldAsync(client, "PhoneNumber", resolvedPhoneNumber);
+            if (!string.IsNullOrWhiteSpace(byPhone))
+            {
+                return byPhone;
+            }
+
+            var byEmail = await SearchZohoContactIdByFieldAsync(client, "Email_1", sanitizedEmail);
+            if (!string.IsNullOrWhiteSpace(byEmail))
+            {
+                return byEmail;
+            }
+
+            return null;
+        }
+
+        private async Task<string> SearchZohoContactIdByFieldAsync(HttpClient client, string fieldApiName, string value)
+        {
+            if (string.IsNullOrWhiteSpace(fieldApiName) || string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            try
+            {
+                var criteria = $"({fieldApiName}:equals:{value.Trim()})";
+                var url = BuildApiUrl($"{DoctorsEndpoint}/search?criteria={Uri.EscapeDataString(criteria)}&fields=id");
+                var response = await client.GetAsync(url);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    return null;
+                }
+
+                var body = await response.Content.ReadAsStringAsync();
+                var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoDoctorDto>>(body,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = false });
+
+                return result?.Data?.FirstOrDefault()?.Id;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool IsLikelyZohoRecordId(string value)
+        {
+            return !string.IsNullOrWhiteSpace(value)
+                   && value.Length >= 10
+                   && value.All(char.IsDigit);
         }
 
         // ===================== Reading from Zoho =====================
@@ -1592,6 +1753,42 @@ namespace SalamTech.BLL.Services
                 _logger.LogWarning("Invalid email format (MailAddress): {Email}", email);
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Validate and sanitize website URL for Zoho API.
+        /// Returns null when website is empty or invalid.
+        /// </summary>
+        private string SanitizeWebsite(string website)
+        {
+            if (string.IsNullOrWhiteSpace(website))
+                return null;
+
+            var value = website.Trim();
+
+            // Accept common user input like "example.com" by prepending https.
+            if (!value.Contains("://"))
+                value = "https://" + value;
+
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
+            {
+                _logger.LogWarning("Invalid website format: {Website}", website);
+                return null;
+            }
+
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            {
+                _logger.LogWarning("Invalid website scheme: {Website}", website);
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(uri.Host) || !uri.Host.Contains('.'))
+            {
+                _logger.LogWarning("Invalid website host: {Website}", website);
+                return null;
+            }
+
+            return uri.ToString();
         }
 
         /// <summary>
@@ -3243,8 +3440,8 @@ namespace SalamTech.BLL.Services
 
                 if (zohoDoctor == null)
                 {
-                    _logger.LogWarning("Could not fetch doctor from Zoho. ZohoId: {ZohoId}, Mobile: {Mobile}",
-                        zohoId, mobile);
+                    _logger.LogWarning("Could not fetch doctor from Zoho by mobile. Mobile: {Mobile}",
+                        mobile);
                     return false;
                 }
 
@@ -3471,8 +3668,8 @@ namespace SalamTech.BLL.Services
 
                 if (zohoDoctor == null)
                 {
-                    _logger.LogWarning("Could not fetch doctor from Zoho. ZohoId: {ZohoId}, Mobile: {Mobile}",
-                         mobile);
+                    _logger.LogWarning("Could not fetch doctor from Zoho by mobile. Mobile: {Mobile}",
+                        mobile);
                     return false;
                 }
 
@@ -4076,49 +4273,73 @@ namespace SalamTech.BLL.Services
                 if (!string.IsNullOrEmpty(doctor.Image?.ToString()))
                     imagesToUpload.Add((doctor.Image.ToString(), "Record_Image"));
 
-                // National ID Photos - Upload all from list
+                // Certificate Photo
+                if (!string.IsNullOrEmpty(doctor.CertificatePhoto?.ToString()))
+                    imagesToUpload.Add((doctor.CertificatePhoto.ToString(), "Certificate_Photo"));
+
+                // National ID Photos
+                if (!string.IsNullOrEmpty(doctor.NationalIdPhoto1?.ToString()))
+                    imagesToUpload.Add((doctor.NationalIdPhoto1.ToString(), "National_Id_Photo1"));
+                if (!string.IsNullOrEmpty(doctor.NationalIdPhoto2?.ToString()))
+                    imagesToUpload.Add((doctor.NationalIdPhoto2.ToString(), "National_Id_Photo2"));
+
+                // Backward compatibility if only URL list is populated
                 if (doctor.NationalIdPhotoUrls != null && doctor.NationalIdPhotoUrls.Any())
                 {
-                    foreach (var url in doctor.NationalIdPhotoUrls)
-                        imagesToUpload.Add((url, "National_Id_Photo"));
+                    if (!string.IsNullOrWhiteSpace(doctor.NationalIdPhotoUrls.ElementAtOrDefault(0)))
+                        imagesToUpload.Add((doctor.NationalIdPhotoUrls[0], "National_Id_Photo1"));
+                    if (!string.IsNullOrWhiteSpace(doctor.NationalIdPhotoUrls.ElementAtOrDefault(1)))
+                        imagesToUpload.Add((doctor.NationalIdPhotoUrls[1], "National_Id_Photo2"));
                 }
 
                 // Syndicate ID Photo
                 if (!string.IsNullOrEmpty(doctor.SyndicateIdPhoto?.ToString()))
                     imagesToUpload.Add((doctor.SyndicateIdPhoto.ToString(), "Syndicate_Id_Photo"));
 
+                // Clinic License Photos
+                if (doctor.ClinicLicensePhoto != null && doctor.ClinicLicensePhoto.Any())
+                {
+                    foreach (var img in doctor.ClinicLicensePhoto.Where(i => !string.IsNullOrWhiteSpace(i?.DownloadUrl)))
+                        imagesToUpload.Add((img.DownloadUrl, "Clinic_License_Photo"));
+                }
+
                 // Medical License Photos - Upload all images in each list
                 if (doctor.MedicalLicensePhoto1 != null && doctor.MedicalLicensePhoto1.Any())
                 {
                     foreach (var img in doctor.MedicalLicensePhoto1)
-                        imagesToUpload.Add((img.DownloadUrl, "Medical_License_or_Clinic_License_Photo1"));
+                        imagesToUpload.Add((img.DownloadUrl, "Medical_License_Photo"));
                 }
                 if (doctor.MedicalLicensePhoto2 != null && doctor.MedicalLicensePhoto2.Any())
                 {
                     foreach (var img in doctor.MedicalLicensePhoto2)
-                        imagesToUpload.Add((img.DownloadUrl, "Medical_License_or_Clinic_License_Photo2"));
+                        imagesToUpload.Add((img.DownloadUrl, "Medical_License_Photo"));
                 }
                 if (doctor.MedicalLicensePhoto3 != null && doctor.MedicalLicensePhoto3.Any())
                 {
                     foreach (var img in doctor.MedicalLicensePhoto3)
-                        imagesToUpload.Add((img.DownloadUrl, "Medical_License_or_Clinic_License_Photo3"));
+                        imagesToUpload.Add((img.DownloadUrl, "Medical_License_Photo"));
                 }
                 if (doctor.MedicalLicensePhoto4 != null && doctor.MedicalLicensePhoto4.Any())
                 {
                     foreach (var img in doctor.MedicalLicensePhoto4)
-                        imagesToUpload.Add((img.DownloadUrl, "Medical_License_or_Clinic_License_Photo4"));
+                        imagesToUpload.Add((img.DownloadUrl, "Medical_License_Photo"));
                 }
 
-                // Form and Approval - Upload all from lists
+                // Form and Approvel
+                if (!string.IsNullOrEmpty(doctor.Form?.ToString()))
+                    imagesToUpload.Add((doctor.Form.ToString(), "Form"));
+                if (!string.IsNullOrEmpty(doctor.Approval?.ToString()))
+                    imagesToUpload.Add((doctor.Approval.ToString(), "Approvel"));
+
                 if (doctor.FormUrls != null && doctor.FormUrls.Any())
                 {
-                    foreach (var url in doctor.FormUrls)
+                    foreach (var url in doctor.FormUrls.Where(u => !string.IsNullOrWhiteSpace(u)))
                         imagesToUpload.Add((url, "Form"));
                 }
                 if (doctor.ApprovalUrls != null && doctor.ApprovalUrls.Any())
                 {
-                    foreach (var url in doctor.ApprovalUrls)
-                        imagesToUpload.Add((url, "Approval"));
+                    foreach (var url in doctor.ApprovalUrls.Where(u => !string.IsNullOrWhiteSpace(u)))
+                        imagesToUpload.Add((url, "Approvel"));
                 }
 
                 // Upload each image with delay to avoid rate limiting

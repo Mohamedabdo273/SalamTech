@@ -3599,11 +3599,19 @@ namespace SalamTech.BLL
             var changeLog = await _changeLogDetRepository.GetAll().Where(a => a.ChangeID == ChangeLogID).ToListAsync();
             response.Data = _mapper.Map<List<GetChangeLog_DetailsDto>>(changeLog);
 
-            // Normalize image paths to blob URL
+            // Normalize only file/image fields to blob URL. Other values may be raw IDs.
             foreach (var item in response.Data)
             {
-                item.OldValue = ImagePathHelper.ToBlobImageUrl(item.OldValue);
-                item.NewValue = ImagePathHelper.ToBlobImageUrl(item.NewValue);
+                if (!string.IsNullOrWhiteSpace(item.FieldName) &&
+                    (item.FieldName.Equals("Image", StringComparison.OrdinalIgnoreCase)
+                    || item.FieldName.Equals("Logo", StringComparison.OrdinalIgnoreCase)
+                    || item.FieldName.Equals("ImageUrl", StringComparison.OrdinalIgnoreCase)
+                    || item.FieldName.Equals("DocumentUrl", StringComparison.OrdinalIgnoreCase)
+                    || item.FieldName.Equals("CertificateUrl", StringComparison.OrdinalIgnoreCase)))
+                {
+                    item.OldValue = ImagePathHelper.ToBlobImageUrl(item.OldValue);
+                    item.NewValue = ImagePathHelper.ToBlobImageUrl(item.NewValue);
+                }
             }
 
             return response;
@@ -3613,158 +3621,106 @@ namespace SalamTech.BLL
             var response = new Response<PagedResultDto<GetDoctorDto>>();
             response.Data = new PagedResultDto<GetDoctorDto>();
 
-            //var list = await _changeLogRepository.GetAll().Where(a => a.TableEnumID == (int)EnumChange.Doctor && a.IsCritical == StatusID).ToListAsync();
-            //var listDocDoc = await _changeLogRepository.GetAll().Where(a => a.TableEnumID == (int)EnumChange.DoctorDocuments && a.IsCritical == StatusID).ToListAsync();
-            //list.AddRange(listDocDoc);
-            //var listDocCert = await _changeLogRepository.GetAll().Where(a => a.TableEnumID == (int)EnumChange.DoctorDocuments && a.IsCritical == StatusID).ToListAsync();
-            //list.AddRange(listDocCert);
-            //var listClinic = await _changeLogRepository.GetAll().Where(a => a.TableEnumID == (int)EnumChange.Clinic && a.IsCritical == StatusID).ToListAsync();
-            //list.AddRange(listClinic);
-            //var listClinicSch = await _changeLogRepository.GetAll().Where(a => a.TableEnumID == (int)EnumChange.Scheduele && a.IsCritical == StatusID).ToListAsync();
-            //list.AddRange(listClinicSch);
-            //var listClinicGal = await _changeLogRepository.GetAll().Where(a => a.TableEnumID == (int)EnumChange.HealthEntityGallery && a.IsCritical == StatusID).ToListAsync();
-            //list.AddRange(listClinicGal);
-            //
             try
             {
-                var list = new List<ChangeLog>();
-                var Q = _changeLogRepository.GetAll();
-                //.OrderByDescending(a => a.id)
+                // AsNoTracking: skip EF change-tracking for all read-only queries
+                var Q = _changeLogRepository.GetAllAsNoTracking();
 
-                //.Where(a => a.id > 0
-                //& ((input.TableEnumID == null) || (a.TableEnumID == input.TableEnumID))
-                //& ((input.ChangeType == null) || (a.ChangeTypeID == input.ChangeType))
-                // & ((input.ChangeDate == null) || (a.ChangeDate.Date == input.ChangeDate.Value.Date))
-                // )
-                //;
                 if (input.TableEnumID != null)
-
                     Q = Q.Where(a => a.TableEnumID == input.TableEnumID);
                 if (input.ChangeType != null)
                     Q = Q.Where(a => a.ChangeTypeID == input.ChangeType);
                 if (input.ChangeDate != null)
                     Q = Q.Where(a => a.ChangeDate.Date == input.ChangeDate.Value.Date);
-
                 if (input.FromDate != null)
                     Q = Q.Where(a => a.ChangeDate.Date >= input.FromDate.Value.Date);
-
                 if (input.ToDate != null)
                     Q = Q.Where(a => a.ChangeDate.Date <= input.ToDate.Value.Date);
 
                 if (input.StatusID == 0)
-                {
-                    Q = Q.Where(a => a.IsCritical == 0 || a.IsCritical == null).OrderByDescending(a => a.ChangeDate);
-
-                    response.Data.TotalCount = Q.Select(a => a.userID).Distinct().Count();
-
-
-                    var dataList = new List<GetDoctorDto>();
-
-                    var docIDList = new List<int>();
-                    foreach (var item in Q)
-                    {
-                        if (!docIDList.Contains(item.userID.Value))
-                            docIDList.Add(item.userID.Value);
-
-                    }
-                    var ret = docIDList.Skip(input.SkipCount).Take(input.MaxResultCount).ToList();
-                    foreach (var item in ret)
-                    {
-                        var doctor = _doctorRepository.Where(t => t.UserId == item).FirstOrDefault();
-                        if (doctor != null)
-                        {
-
-
-
-                            var data = _mapper.Map<GetDoctorDto>(doctor);
-                            var no = Q.Where(a => a.userID == item).Max(a => a.ChangeDate);
-                            data.LastNotification = no;
-
-                            //if (StatusID == 0)
-                            //{
-                            var seen = true;
-                            var changes = Q.Where(a => a.userID == data.UserId && (a.IsCritical == 0 || a.IsCritical == null)).ToList();
-                            foreach (var change in changes)
-                            {
-                                var seenLst = _changeLogDetRepository.Where(a => a.ChangeID == change.id && a.status == 0).ToList();
-                                if (seenLst.Any())
-                                    seen = false;
-                            }
-                            data.IsSeen = seen;
-                            //}
-                            //else
-                            //    list = await _changeLogRepository.GetAll().Where(a => a.userID == userID && a.IsCritical == 1).ToListAsync();
-                            dataList.Add(data);
-
-                        }
-                        response.Data.Items = dataList.OrderByDescending(a => a.ChangeDate).ToList();
-                    }
-
-                }
+                    Q = Q.Where(a => a.IsCritical == 0 || a.IsCritical == null);
                 else
+                    Q = Q.Where(a => a.IsCritical.HasValue && a.IsCritical.Value == 1);
+
+                // Group only doctor users, so pagination/total count match returned doctor rows.
+                var doctorUserIds = _doctorRepository
+                    .GetAllAsNoTracking()
+                    .Select(d => d.UserId)
+                    .Distinct();
+
+                var userSummary = await Q
+                    .Where(a => a.userID != null)
+                    .Join(
+                        doctorUserIds,
+                        c => c.userID.Value,
+                        dUserId => dUserId,
+                        (c, dUserId) => c)
+                    .GroupBy(a => a.userID.Value)
+                    .Select(g => new
+                    {
+                        UserID = g.Key,
+                        LastNotification = g.Max(x => x.ChangeDate)
+                    })
+                    .OrderByDescending(g => g.LastNotification)
+                    .ToListAsync();
+
+                response.Data.TotalCount = userSummary.Count;
+
+                var pagedUsers = userSummary
+                    .Skip(input.SkipCount)
+                    .Take(input.MaxResultCount)
+                    .ToList();
+
+                if (!pagedUsers.Any())
                 {
-                    Q = Q.Where(a => a.IsCritical.HasValue && a.IsCritical.Value == 1).OrderByDescending(a => a.ChangeDate);
-                    response.Data.TotalCount = Q.Count();
-                    var docIDList = new List<int>();
-                    foreach (var item in Q)
-                    {
-                        if (!docIDList.Contains(item.userID.Value))
-                            docIDList.Add(item.userID.Value);
-
-                    }
-                    //Query = Query.OrderByDescending(a => a.ChangeDate);
-                    var ret = docIDList.Skip(input.SkipCount).Take(input.MaxResultCount).ToList();
-                    var dataList = new List<GetDoctorDto>();
-
-                    foreach (var item in ret)
-                    {
-                        var doctor = _doctorRepository.Where(t => t.UserId == item).FirstOrDefault();
-                        if (doctor != null)
-                        {
-
-
-
-                            var data = _mapper.Map<GetDoctorDto>(doctor);
-                            var no = Q.Where(a => a.userID == item).Max(a => a.ChangeDate);
-                            data.LastNotification = no;
-
-                            //if (StatusID == 0)
-                            //{
-                            var seen = true;
-                            var changes = Q.Where(a => a.userID == data.UserId && (a.IsCritical == 0 || a.IsCritical == null)).ToList();
-                            foreach (var change in changes)
-                            {
-                                var seenLst = _changeLogDetRepository.Where(a => a.ChangeID == change.id && a.status == 0).ToList();
-                                if (seenLst.Any())
-                                    seen = false;
-                            }
-                            data.IsSeen = seen;
-                            //}
-                            //else
-                            //    list = await _changeLogRepository.GetAll().Where(a => a.userID == userID && a.IsCritical == 1).ToListAsync();
-                            dataList.Add(data);
-
-                        }
-                        response.Data.Items = dataList.OrderByDescending(a => a.ChangeDate).ToList();
-                        //}
-                        //else
-                        //    list = await _changeLogRepository.GetAll().Where(a => a.userID == userID && a.IsCritical == 1).ToListAsync();
-
-                    }
-                    response.Data.Items = dataList.OrderByDescending(a => a.LastNotification).ToList();
+                    response.Data.Items = new List<GetDoctorDto>();
+                    return response;
                 }
 
+                var userIds = pagedUsers.Select(u => u.UserID).ToList();
 
+                // Keep doctors tracked because AutoMapper profile uses lazy-loaded navigations (e.g. GenderName).
+                var doctors = await _doctorRepository
+                    .GetAll()
+                    .Where(d => userIds.Contains(d.UserId))
+                    .ToListAsync();
 
+                // Single JOIN query: filtered ChangeLog ⋈ ChangeLog_Details(status=0) → userIDs with unseen items
+                var unseenUserIds = await Q
+                    .Where(c => c.userID != null
+                             && userIds.Contains(c.userID.Value))
+                    .Join(
+                        _changeLogDetRepository.GetAllAsNoTracking().Where(d => d.status == 0),
+                        c => c.id,
+                        d => d.ChangeID,
+                        (c, d) => c.userID.Value)
+                    .Distinct()
+                    .ToListAsync();
+
+                var unseenUserIdsSet = new HashSet<int>(unseenUserIds);
+
+                // Guard against bad data (duplicate Doctor rows with same UserId)
+                var doctorsByUserId = doctors
+                    .GroupBy(d => d.UserId)
+                    .ToDictionary(g => g.Key, g => g.OrderByDescending(d => d.Id).First());
+
+                var dataList = new List<GetDoctorDto>(pagedUsers.Count);
+                foreach (var userItem in pagedUsers)
+                {
+                    if (!doctorsByUserId.TryGetValue(userItem.UserID, out var doctor)) continue;
+
+                    var data = _mapper.Map<GetDoctorDto>(doctor);
+                    data.LastNotification = userItem.LastNotification;
+                    data.IsSeen = !unseenUserIdsSet.Contains(userItem.UserID);
+                    dataList.Add(data);
+                }
+
+                response.Data.Items = dataList;
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-
                 throw;
             }
-            //var response = new Response<List<ChangeLog>>();
-
-
 
             return response;
         }

@@ -75,14 +75,12 @@ namespace SalamTech.API.Controllers
         /// <response code="200">Returns the sync operation result</response>
         /// <response code="500">If there was an error during sync</response>
         [HttpPost("sync-doctors")]
-        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<Response<object>>> SyncDoctors([FromQuery] int skip, [FromQuery] int take)
         {
             try
             {
+                var result = await _zohoCrmService.SyncDoctorsToZohoAsync(skip, take);
                 _logger.LogInformation("Starting doctors sync to Zoho CRM");
-                var result = await _zohoCrmService.SyncDoctorsToZohoAsync( skip,  take);
 
                 return new Response<object>
                 {
@@ -108,6 +106,43 @@ namespace SalamTech.API.Controllers
             }
 
         }
+
+
+        /// <response code="500">If there was an error during sync</response>
+        [HttpPost("PushDoctor")]
+        public async Task<ActionResult<Response<object>>> SyncDoctors2([FromQuery] int skip, [FromQuery] int take)
+        {
+            try
+            {
+                var result = await _zohoCrmService.SyncDoctorsToZohoAsync(skip, take);
+                _logger.LogInformation("Starting doctors sync to Zoho CRM");
+
+                return new Response<object>
+                {
+                    Success = result,
+                    Message = result ? "Doctors synced successfully" : "Failed to sync some or all doctors",
+                    Data = new { Success = result },
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error syncing doctors to Zoho CRM");
+                return StatusCode(
+                    StatusCodes.Status500InternalServerError,
+                    new Response<object>
+                    {
+                        Data = new { Success = false },
+                        Message = ex.Message, // هنا هيظهرلك Zoho Error كامل
+                        MessageCode = StatusCodes.Status500InternalServerError,
+                        Success = false
+                    }
+                );
+            }
+
+        }
+
+
 
         [HttpPost("OnDoctorCreatedAsync")]
         [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
@@ -572,8 +607,8 @@ namespace SalamTech.API.Controllers
 
                 _logger.LogInformation("Raw webhook data received: {@Webhook}", webhookData);
 
-                //var zohoId = !string.IsNullOrWhiteSpace(webhookData?.Id) ? webhookData.Id.Trim() : 
-                //             !string.IsNullOrWhiteSpace(webhookData?.ZohoId) ? webhookData.ZohoId.Trim() : null;
+                var zohoId = !string.IsNullOrWhiteSpace(webhookData?.Id) ? webhookData.Id.Trim() :
+                             !string.IsNullOrWhiteSpace(webhookData?.ZohoId) ? webhookData.ZohoId.Trim() : null;
                 
                 var mobile = !string.IsNullOrWhiteSpace(webhookData?.Mobile) ? webhookData.Mobile.Trim() : 
                              !string.IsNullOrWhiteSpace(webhookData?.Phone) ? webhookData.Phone.Trim() : null;
@@ -584,7 +619,7 @@ namespace SalamTech.API.Controllers
                      mobile, eventType);
 
                 // Validate we have at least one identifier
-                if (string.IsNullOrWhiteSpace(mobile))
+                if (string.IsNullOrWhiteSpace(mobile) && string.IsNullOrWhiteSpace(zohoId))
                 {
                     _logger.LogWarning("Webhook received without ZohoId or Mobile - cannot identify doctor");
                     return Ok(new { success = false, message = "No identifier provided" });
@@ -604,14 +639,14 @@ namespace SalamTech.API.Controllers
                         }
                         else if (eventType == "UPDATE")
                         {
-                            _logger.LogInformation("Processing UPDATE event for doctor. Mobile: {Mobile}", mobile);
-                            success = await _zohoCrmService.UpdateDoctorFromZohoAsync(mobile);
+                            _logger.LogInformation("Processing UPDATE event for doctor. ZohoId: {ZohoId}, Mobile: {Mobile}", zohoId, mobile);
+                            success = await _zohoCrmService.UpdateDoctorFromZohoAsync(zohoId, mobile);
                         }
                         else
                         {
                             // Default to Upsert if event type is unknown
-                            _logger.LogInformation("Processing UPSERT (unknown event type) for doctor. Mobile: {Mobile}", mobile);
-                            success = await _zohoCrmService.UpsertDoctorFromZohoAsync(mobile);
+                            _logger.LogInformation("Processing UPSERT (unknown event type) for doctor. ZohoId: {ZohoId}, Mobile: {Mobile}", zohoId, mobile);
+                            success = await _zohoCrmService.UpsertDoctorFromZohoAsync(zohoId, mobile);
                         }
 
                         if (success)
@@ -628,7 +663,7 @@ namespace SalamTech.API.Controllers
                     catch (Exception ex)
                     {
                         _logger.LogError(ex, "Error processing webhook in background. ZohoId: {ZohoId}, Mobile: {Mobile}, EventType: {EventType}", 
-                            mobile, eventType);
+                            zohoId, mobile, eventType);
                     }
                 });
 
@@ -642,7 +677,90 @@ namespace SalamTech.API.Controllers
                 return Ok(new { success = false, message = "Error processing webhook" });
             }
         }
+        [HttpPost("PullDoctors")]
+        public async Task<IActionResult> PullDoctors([FromForm] ZohoWebhookDto webhookData)
+        {
+            try
+            {
+                _logger.LogInformation(
+    "ZOHO RAW FORM => Mobile:{Mobile}, Phone:{Phone}, Email:{Email}, Action:{Action}, EventType:{EventType}",
+    webhookData?.Mobile,
+    webhookData?.Phone,
+    webhookData?.Email,
+    webhookData?.Action,
+    webhookData?.EventType
+);
 
+                _logger.LogInformation("Raw webhook data received: {@Webhook}", webhookData);
+
+                var zohoId = !string.IsNullOrWhiteSpace(webhookData?.Id) ? webhookData.Id.Trim() :
+                             !string.IsNullOrWhiteSpace(webhookData?.ZohoId) ? webhookData.ZohoId.Trim() : null;
+
+                var mobile = !string.IsNullOrWhiteSpace(webhookData?.Mobile) ? webhookData.Mobile.Trim() :
+                             !string.IsNullOrWhiteSpace(webhookData?.Phone) ? webhookData.Phone.Trim() : null;
+
+                var eventType = webhookData?.EventType?.ToUpperInvariant() ?? webhookData?.Action?.ToUpperInvariant();
+
+                _logger.LogInformation("Received Zoho webhook for doctor. Mobile: {Mobile}, EventType: {EventType}",
+                 mobile, eventType);
+
+                // Validate we have at least one identifier
+                if (string.IsNullOrWhiteSpace(mobile) && string.IsNullOrWhiteSpace(zohoId))
+                {
+                    _logger.LogWarning("Webhook received without ZohoId or Mobile - cannot identify doctor");
+                    return Ok(new { success = false, message = "No identifier provided" });
+                }
+
+               
+                    try
+                    {
+                        bool success = false;
+
+                        if (eventType == "CREATE")
+                        {
+                            _logger.LogInformation("Processing CREATE event for doctor. Mobile: {Mobile}", mobile);
+                            success = await _zohoCrmService.CreateDoctorFromZohoAsync(mobile);
+                        }
+                        else if (eventType == "UPDATE")
+                        {
+                            _logger.LogInformation("Processing UPDATE event for doctor. ZohoId: {ZohoId}, Mobile: {Mobile}", zohoId, mobile);
+                            success = await _zohoCrmService.UpdateDoctorFromZohoAsync(zohoId, mobile);
+                        }
+                        else
+                        {
+                            // Default to Upsert if event type is unknown
+                            _logger.LogInformation("Processing UPSERT (unknown event type) for doctor. ZohoId: {ZohoId}, Mobile: {Mobile}", zohoId, mobile);
+                            success = await _zohoCrmService.UpsertDoctorFromZohoAsync(zohoId, mobile);
+                        }
+
+                        if (success)
+                        {
+                            _logger.LogInformation("Successfully processed webhook for doctor. Mobile: {Mobile}, EventType: {EventType}",
+                                mobile, eventType);
+                        }
+                        else
+                        {
+                            _logger.LogWarning("Failed to process webhook for doctor. Mobile: {Mobile}, EventType: {EventType}",
+                                mobile, eventType);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error processing webhook in background. ZohoId: {ZohoId}, Mobile: {Mobile}, EventType: {EventType}",
+                            zohoId, mobile, eventType);
+                    }
+                
+
+                // Return 200 OK immediately
+                return Ok(new { success = true, message = "Webhook received", event_type = eventType });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error handling Zoho webhook");
+                // Still return 200 to prevent Zoho from retrying
+                return Ok(new { success = false, message = "Error processing webhook" });
+            }
+        }
         /// <summary>
         /// Webhook endpoint for Zoho HealthEntity (Product) changes
         /// </summary>
@@ -848,11 +966,11 @@ namespace SalamTech.API.Controllers
         /// Sync all eligible local clinic schedules to Zoho
         /// </summary>
         [HttpPost("clinic-schedule/sync-all")]
-        public async Task<ActionResult<Response<object>>> SyncAllClinicSchedulesToZoho()
+        public async Task<ActionResult<Response<object>>> SyncAllClinicSchedulesToZoho([FromQuery] int skip = 0, [FromQuery] int take = 0)
         {
             try
             {
-                var successCount = await _zohoClinicScheduleService.SyncAllClinicSchedulesToZohoAsync();
+                var successCount = await _zohoClinicScheduleService.SyncAllClinicSchedulesToZohoAsync(skip, take);
 
                 return Ok(new Response<object>
                 {

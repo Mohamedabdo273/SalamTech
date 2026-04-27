@@ -1605,7 +1605,10 @@ namespace SalamTech.BLL
                             var doctorCertificate = _mapper.Map<DoctorCertificate>(createDoctorCertificateDto);
                             doctorCertificate.DoctorId = doctor.Id;
                             var _certUrl = certificateUrl;
-                            _certUrl = ImagePathHelper.ToBlobImageUrl(_certUrl);
+                            if (!string.IsNullOrWhiteSpace(_certUrl) && !Uri.IsWellFormedUriString(_certUrl, UriKind.Absolute))
+                            {
+                                _certUrl = ImagePathHelper.ToBlobImageUrl(_certUrl);
+                            }
                             doctorCertificate.CertificateUrl = _certUrl;
                             var outputEntity = await _doctorCertificateRepository.AddAsync(doctorCertificate);
 
@@ -1678,7 +1681,10 @@ namespace SalamTech.BLL
                         var doctorCertificate = _mapper.Map<DoctorCertificate>(createDoctorCertificateDto);
                         doctorCertificate.DoctorId = doctor.Id;
                         var _certUrl = certificateUrl;
-                        _certUrl = ImagePathHelper.ToBlobImageUrl(_certUrl);
+                        if (!string.IsNullOrWhiteSpace(_certUrl) && !Uri.IsWellFormedUriString(_certUrl, UriKind.Absolute))
+                        {
+                            _certUrl = ImagePathHelper.ToBlobImageUrl(_certUrl);
+                        }
                         doctorCertificate.CertificateUrl = _certUrl;
                         var outputEntity = await _doctorCertificateRepository.AddAsync(doctorCertificate);
 
@@ -1745,18 +1751,73 @@ namespace SalamTech.BLL
                 {
 
 
-                    var doctorCertificateEntity = await _doctorCertificateRepository.GetByIdAsync(updateDoctorCertificateDto.CertificateId);
+                    var doctorCertificateData = await _doctorCertificateRepository.GetAll()
+                        .Where(c => c.Id == updateDoctorCertificateDto.CertificateId)
+                        .Select(c => new
+                        {
+                            c.Id,
+                            c.DoctorId,
+                            Title = c.Title ?? string.Empty,
+                            TitleAr = c.TitleAr ?? string.Empty,
+                            Description = c.Description ?? string.Empty,
+                            DescriptionAr = c.DescriptionAr ?? string.Empty,
+                            CertificateUrl = c.CertificateUrl ?? string.Empty,
+                            c.Year,
+                            c.CreatedDate
+                        })
+                        .FirstOrDefaultAsync();
+
+                    DoctorCertificate doctorCertificateEntity = null;
+                    if (doctorCertificateData != null)
+                    {
+                        doctorCertificateEntity = new DoctorCertificate
+                        {
+                            Id = doctorCertificateData.Id,
+                            DoctorId = doctorCertificateData.DoctorId,
+                            Title = doctorCertificateData.Title,
+                            TitleAr = doctorCertificateData.TitleAr,
+                            Description = doctorCertificateData.Description,
+                            DescriptionAr = doctorCertificateData.DescriptionAr,
+                            CertificateUrl = doctorCertificateData.CertificateUrl,
+                            Year = doctorCertificateData.Year,
+                            CreatedDate = doctorCertificateData.CreatedDate
+                        };
+                    }
+
                     if (doctorCertificateEntity != null)
                     {
-                        var doctor = await _doctorRepository.GetAsync(doc => doc.Id == doctorCertificateEntity.DoctorId);
-                        if (doctor.StatusId == (int)DoctorStatus.InReview || user.UserTypeId == 1)
+                        var doctorStatusId = await _doctorRepository.GetAll()
+                            .Where(doc => doc.Id == doctorCertificateEntity.DoctorId)
+                            .Select(doc => (int?)doc.StatusId)
+                            .FirstOrDefaultAsync();
+
+                        if (!doctorStatusId.HasValue)
+                        {
+                            response.Success = false;
+                            response.MessageCode = 400;
+                            response.Message = ErrorMessage.DataNotFound;
+                            return response;
+                        }
+
+                        if (user == null)
+                        {
+                            response.Success = false;
+                            response.MessageCode = 401;
+                            response.Message = ErrorMessage.DataNotFound;
+                            return response;
+                        }
+
+                        if (doctorStatusId.Value == (int)DoctorStatus.InReview || user.UserTypeId == 1)
                         {
                             doctorCertificateEntity = _mapper.Map(updateDoctorCertificateDto, doctorCertificateEntity);
 
                             if (!string.IsNullOrEmpty(certificateUrl))
                             {
-                                doctorCertificateEntity.CertificateUrl = ImagePathHelper.ToBlobImageUrl(certificateUrl);
+                                doctorCertificateEntity.CertificateUrl = Uri.IsWellFormedUriString(certificateUrl, UriKind.Absolute)
+                                    ? certificateUrl
+                                    : ImagePathHelper.ToBlobImageUrl(certificateUrl);
                             }
+                            _doctorCertificateRepository.Update(doctorCertificateEntity);
                             _unitOfWork.Commit();
                             response.Data = _mapper.Map<GetDoctorCertificateDto>(doctorCertificateEntity);
                             response.Success = true;
@@ -1812,19 +1873,45 @@ namespace SalamTech.BLL
             {
                 if (DoctorID.HasValue)
                 {
-                    var outputEntityList = await _doctorCertificateRepository.Where(doc => doc.DoctorId == DoctorID.Value).ToListAsync();
-                    response.Data = _mapper.Map<List<GetDoctorCertificateDto>>(outputEntityList);
+                    response.Data = await _doctorCertificateRepository
+                        .Where(doc => doc.DoctorId == DoctorID.Value)
+                        .AsNoTracking()
+                        .Select(doc => new GetDoctorCertificateDto
+                        {
+                            Id = doc.Id,
+                            Title = doc.Title ?? string.Empty,
+                            TitleAr = doc.TitleAr ?? string.Empty,
+                            Description = doc.Description ?? string.Empty,
+                            DescriptionAr = doc.DescriptionAr ?? string.Empty,
+                            CertificateUrl = doc.CertificateUrl ?? string.Empty,
+                            Year = doc.Year
+                        })
+                        .ToListAsync();
                 }
                 else
                 {
-                    var outputEntityList = await _doctorCertificateRepository.Where(doc => doc.Doctor.UserId == userId).ToListAsync();
-                    response.Data = _mapper.Map<List<GetDoctorCertificateDto>>(outputEntityList);
+                    response.Data = await _doctorCertificateRepository
+                        .Where(doc => doc.Doctor.UserId == userId)
+                        .AsNoTracking()
+                        .Select(doc => new GetDoctorCertificateDto
+                        {
+                            Id = doc.Id,
+                            Title = doc.Title ?? string.Empty,
+                            TitleAr = doc.TitleAr ?? string.Empty,
+                            Description = doc.Description ?? string.Empty,
+                            DescriptionAr = doc.DescriptionAr ?? string.Empty,
+                            CertificateUrl = doc.CertificateUrl ?? string.Empty,
+                            Year = doc.Year
+                        })
+                        .ToListAsync();
                 }
+
                 if (response.Data != null)
                 {
                     foreach (var item in response.Data)
                     {
-                        if (!string.IsNullOrWhiteSpace(item.CertificateUrl))
+                        if (!string.IsNullOrWhiteSpace(item.CertificateUrl) &&
+                            !Uri.IsWellFormedUriString(item.CertificateUrl, UriKind.Absolute))
                         {
                             item.CertificateUrl = ImagePathHelper.ToBlobImageUrl(item.CertificateUrl);
                         }
@@ -1846,13 +1933,29 @@ namespace SalamTech.BLL
             var response = new Response<List<GetDoctorCertificateDto>>();
             try
             {
-                var outputEntityList = await _doctorCertificateRepository.Where(doc => doc.DoctorId == DoctorID).ToListAsync();
-                response.Data = _mapper.Map<List<GetDoctorCertificateDto>>(outputEntityList);
+                // Use projection with null coalescing to avoid materialization failures
+                // when legacy rows contain NULLs in columns configured as required.
+                response.Data = await _doctorCertificateRepository
+                    .Where(doc => doc.DoctorId == DoctorID)
+                    .AsNoTracking()
+                    .Select(doc => new GetDoctorCertificateDto
+                    {
+                        Id = doc.Id,
+                        Title = doc.Title ?? string.Empty,
+                        TitleAr = doc.TitleAr ?? string.Empty,
+                        Description = doc.Description ?? string.Empty,
+                        DescriptionAr = doc.DescriptionAr ?? string.Empty,
+                        CertificateUrl = doc.CertificateUrl ?? string.Empty,
+                        Year = doc.Year
+                    })
+                    .ToListAsync();
+
                 if (response.Data != null)
                 {
                     foreach (var item in response.Data)
                     {
-                        if (!string.IsNullOrWhiteSpace(item.CertificateUrl))
+                        if (!string.IsNullOrWhiteSpace(item.CertificateUrl) &&
+                            !Uri.IsWellFormedUriString(item.CertificateUrl, UriKind.Absolute))
                         {
                             item.CertificateUrl = ImagePathHelper.ToBlobImageUrl(item.CertificateUrl);
                         }
@@ -1916,9 +2019,24 @@ namespace SalamTech.BLL
             var response = new Response<GetDoctorCertificateDto>();
             try
             {
-                var outputEntity = await _doctorCertificateRepository.GetByIdAsync(certificateId);
-                response.Data = _mapper.Map<GetDoctorCertificateDto>(outputEntity);
-                if (response.Data != null && !string.IsNullOrWhiteSpace(response.Data.CertificateUrl))
+                response.Data = await _doctorCertificateRepository
+                    .Where(doc => doc.Id == certificateId)
+                    .AsNoTracking()
+                    .Select(doc => new GetDoctorCertificateDto
+                    {
+                        Id = doc.Id,
+                        Title = doc.Title ?? string.Empty,
+                        TitleAr = doc.TitleAr ?? string.Empty,
+                        Description = doc.Description ?? string.Empty,
+                        DescriptionAr = doc.DescriptionAr ?? string.Empty,
+                        CertificateUrl = doc.CertificateUrl ?? string.Empty,
+                        Year = doc.Year
+                    })
+                    .FirstOrDefaultAsync();
+
+                if (response.Data != null &&
+                    !string.IsNullOrWhiteSpace(response.Data.CertificateUrl) &&
+                    !Uri.IsWellFormedUriString(response.Data.CertificateUrl, UriKind.Absolute))
                 {
                     response.Data.CertificateUrl = ImagePathHelper.ToBlobImageUrl(response.Data.CertificateUrl);
                 }
@@ -7360,7 +7478,9 @@ namespace SalamTech.BLL
             {
                 var doctorCertificate = _mapper.Map<DoctorCertificate>(createDoctorCertificateDto);
                 doctorCertificate.DoctorId = DoctorID;
-                doctorCertificate.CertificateUrl = ImagePathHelper.ToBlobImageUrl(certificateUrl);
+                doctorCertificate.CertificateUrl = Uri.IsWellFormedUriString(certificateUrl, UriKind.Absolute)
+                    ? certificateUrl
+                    : ImagePathHelper.ToBlobImageUrl(certificateUrl);
                 var outputEntity = await _doctorCertificateRepository.AddAsync(doctorCertificate);
 
 

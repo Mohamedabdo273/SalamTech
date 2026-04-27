@@ -10,6 +10,7 @@ namespace SalamTech.Core.Entities
         public SeniorityLevel()
         {
             Doctors = new HashSet<Doctor>();
+            MobileClinicForms = new HashSet<MobileClinicForm>();
         }
 
         public int Id { get; set; }
@@ -19,5 +20,6 @@ namespace SalamTech.Core.Entities
         public int? SeniorityOrder { get; set; }
 
         public virtual ICollection<Doctor> Doctors { get; set; }
+        public virtual ICollection<MobileClinicForm> MobileClinicForms { get; set; }
     }
 }

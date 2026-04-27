@@ -620,71 +620,30 @@ namespace SalamTech.BLL.Services
                     // Log email value for debugging
                     _logger.LogInformation("📧 Product {ProductCode} email after validation: '{Email}'", 
                         product.ProductCode, product.Email ?? "NULL");
-                    
-                    // Build explicit field mapping to ensure correct data structure
-                    var productData = new Dictionary<string, object>
-                    {
-                        // Basic Info
-                        ["Code"] = product.ProductCode ?? string.Empty,
-                        ["Product_Name"] = product.ProductName ?? string.Empty,
-                        ["HealthEntity_Name_Arabic"] = product.ProductNameArabic ?? string.Empty,
-                        ["Product_Active"] = product.IsActive ?? true,
-                        
-                        // Location
-                        ["Address"] = product.Address ?? string.Empty,
-                        ["Street"] = product.Street ?? string.Empty,
-                        ["Building_Number"] = product.BuildingNumber ?? string.Empty,
-                        ["Floor_Number"] = product.FloorNumber,
-                        ["Appartment_Number"] = product.ApartmentNumber ?? string.Empty,
-                        ["Area"] = product.Area ?? string.Empty,
-                        ["SubArea"] = product.SubArea ?? string.Empty,
-                        ["City"] = product.City ?? string.Empty,
-                        
-                        // Contact
-                        ["E_mail"] = !string.IsNullOrWhiteSpace(product.Email) && IsValidEmail(product.Email) ? product.Email : null,
-                        ["Phone_Number"] = product.PhoneNumber ?? string.Empty,
-                        ["Another_Phone_Number"] = product.AnotherPhoneNumber ?? string.Empty,
-                        ["Another_Phone_Number2"] = product.AnotherPhoneNumber2 ?? string.Empty,
-                        
-                        // Financial
-                        ["FixedFee"] = product.FixedFee ?? string.Empty,
-                        
-                        // Relationships (Lookup and Multi-select)
-                        ["Doctor"] = product.Doctor != null && !string.IsNullOrWhiteSpace(product.Doctor.Id) 
-                            ? new { id = product.Doctor.Id } 
-                            : null,
-                        ["Doctor.National_ID2"] = product.Doctor != null && !string.IsNullOrWhiteSpace(product.Doctor.National_ID2)
-                            ? product.Doctor.National_ID2
-                            : null,
-                        ["Service"] = product.Service ?? new List<string>(),
-                        ["Feature"] = product.Features ?? new List<string>(),
-                    };
-
-                    // Add ID if exists (for update)
-                    if (!string.IsNullOrWhiteSpace(product.Id))
-                    {
-                        productData["id"] = product.Id;
-                    }
-
-                    var payload = new
-                    {
-                        data = new[] { productData },
-                        duplicate_check_fields = new[] { "Product_Code" }
-                    };
-                    var jsonContent = JsonSerializer.Serialize(payload);
+                    var zohoProductId = product.Id?.Trim();
+                    var jsonContent = BuildProductUpsertPayload(product, zohoProductId);
                     
                     // Log the email value being sent to Zoho
-                    _logger.LogInformation("📧 Sending to Zoho - Product {ProductCode}, E_mail in payload: '{Email}'", 
-                        product.ProductCode, productData.ContainsKey("E_mail") ? productData["E_mail"] : "NOT_SET");
+                    _logger.LogInformation("📧 Sending to Zoho - Product {ProductCode}, E_mail in payload: '{Email}', ZohoId: '{ZohoId}'", 
+                        product.ProductCode, string.IsNullOrWhiteSpace(product.Email) ? "NULL" : product.Email, zohoProductId ?? "NULL");
                     
-                    var content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
                     var url = BuildApiUrl($"{ProductsEndpoint}/upsert");
 
                     _logger.LogInformation("📤 Upserting product: {ProductCode} - {ProductName}", 
                         product.ProductCode, product.ProductName);
 
-                    var response = await client.PostAsync(url, content);
-                    var responseContent = await response.Content.ReadAsStringAsync();
+                    var (response, responseContent) = await SendProductUpsertAsync(client, url, jsonContent);
+
+                    if (!response.IsSuccessStatusCode && IsInvalidZohoIdError(responseContent))
+                    {
+                        _logger.LogWarning("Zoho rejected stale id '{ZohoId}' for product {ProductCode}. Retrying after resolving by product code.",
+                            zohoProductId, product.ProductCode);
+
+                        zohoProductId = await ResolveValidProductIdForUpsertAsync(product, zohoProductId);
+                        product.Id = zohoProductId;
+                        jsonContent = BuildProductUpsertPayload(product, zohoProductId);
+                        (response, responseContent) = await SendProductUpsertAsync(client, url, jsonContent);
+                    }
 
                     if (!response.IsSuccessStatusCode)
                     {
@@ -701,6 +660,12 @@ namespace SalamTech.BLL.Services
                         return false;
                     }
 
+                    var resolvedZohoId = ExtractSuccessfulUpsertId(responseContent);
+                    if (!string.IsNullOrWhiteSpace(resolvedZohoId))
+                    {
+                        product.Id = resolvedZohoId;
+                    }
+
                     _logger.LogInformation("✅ Successfully upserted product: {ProductCode}", product.ProductCode);
                 }
                 catch (Exception ex)
@@ -711,6 +676,152 @@ namespace SalamTech.BLL.Services
             }
 
             return true;
+        }
+
+        private string BuildProductUpsertPayload(ZohoProductDto product, string zohoProductId)
+        {
+            var productData = new Dictionary<string, object>
+            {
+                ["Code"] = product.ProductCode ?? string.Empty,
+                ["Product_Name"] = product.ProductName ?? string.Empty,
+                ["HealthEntity_Name_Arabic"] = product.ProductNameArabic ?? string.Empty,
+                ["Product_Active"] = product.IsActive ?? true,
+                ["Address"] = product.Address ?? string.Empty,
+                ["Street"] = product.Street ?? string.Empty,
+                ["Building_Number"] = product.BuildingNumber ?? string.Empty,
+                ["Floor_Number"] = product.FloorNumber,
+                ["Appartment_Number"] = product.ApartmentNumber ?? string.Empty,
+                ["Area"] = product.Area ?? string.Empty,
+                ["SubArea"] = product.SubArea ?? string.Empty,
+                ["City"] = product.City ?? string.Empty,
+                ["E_mail"] = !string.IsNullOrWhiteSpace(product.Email) && IsValidEmail(product.Email) ? product.Email : null,
+                ["Phone_Number"] = product.PhoneNumber ?? string.Empty,
+                ["Another_Phone_Number"] = product.AnotherPhoneNumber ?? string.Empty,
+                ["Another_Phone_Number2"] = product.AnotherPhoneNumber2 ?? string.Empty,
+                ["FixedFee"] = product.FixedFee ?? string.Empty,
+                ["Doctor"] = product.Doctor != null && !string.IsNullOrWhiteSpace(product.Doctor.Id)
+                    ? new { id = product.Doctor.Id }
+                    : null,
+                ["Doctor.National_ID2"] = product.Doctor != null && !string.IsNullOrWhiteSpace(product.Doctor.National_ID2)
+                    ? product.Doctor.National_ID2
+                    : null,
+                ["Service"] = product.Service ?? new List<string>(),
+                ["Feature"] = product.Features ?? new List<string>(),
+            };
+
+            if (!string.IsNullOrWhiteSpace(zohoProductId))
+            {
+                productData["id"] = zohoProductId;
+            }
+
+            var payload = new
+            {
+                data = new[] { productData },
+                duplicate_check_fields = new[] { "Product_Code" }
+            };
+
+            return JsonSerializer.Serialize(payload);
+        }
+
+        private async Task<(HttpResponseMessage response, string responseContent)> SendProductUpsertAsync(HttpClient client, string url, string jsonContent)
+        {
+            using var content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
+            var response = await client.PostAsync(url, content);
+            var responseContent = await response.Content.ReadAsStringAsync();
+            return (response, responseContent);
+        }
+
+        private async Task<string> ResolveValidProductIdForUpsertAsync(ZohoProductDto product, string rejectedZohoId)
+        {
+            if (!string.IsNullOrWhiteSpace(product?.ProductCode))
+            {
+                var existingProduct = await GetProductByCodeAsync(product.ProductCode.Trim());
+                if (!string.IsNullOrWhiteSpace(existingProduct?.Id))
+                {
+                    if (!string.Equals(existingProduct.Id, rejectedZohoId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _logger.LogInformation("Resolved Zoho product id by code for product {ProductCode}. OldId: {OldId}, NewId: {NewId}",
+                            product.ProductCode, rejectedZohoId, existingProduct.Id);
+                    }
+
+                    return existingProduct.Id.Trim();
+                }
+            }
+
+            _logger.LogInformation("No valid Zoho product id found for product {ProductCode}. Retrying without id.", product?.ProductCode);
+            return null;
+        }
+
+        private static bool IsInvalidZohoIdError(string responseContent)
+        {
+            if (string.IsNullOrWhiteSpace(responseContent))
+                return false;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(responseContent);
+                if (!doc.RootElement.TryGetProperty("data", out var dataArray) || dataArray.ValueKind != JsonValueKind.Array)
+                    return false;
+
+                foreach (var item in dataArray.EnumerateArray())
+                {
+                    var code = item.TryGetProperty("code", out var codeProp) && codeProp.ValueKind == JsonValueKind.String
+                        ? codeProp.GetString()
+                        : null;
+                    var message = item.TryGetProperty("message", out var messageProp) && messageProp.ValueKind == JsonValueKind.String
+                        ? messageProp.GetString()
+                        : null;
+                    var apiName = item.TryGetProperty("details", out var detailsProp)
+                        && detailsProp.ValueKind == JsonValueKind.Object
+                        && detailsProp.TryGetProperty("api_name", out var apiNameProp)
+                        && apiNameProp.ValueKind == JsonValueKind.String
+                            ? apiNameProp.GetString()
+                            : null;
+
+                    if (string.Equals(code, "INVALID_DATA", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(apiName, "id", StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(message)
+                        && message.Contains("id given seems to be invalid", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                return responseContent.Contains("id given seems to be invalid", StringComparison.OrdinalIgnoreCase);
+            }
+
+            return false;
+        }
+
+        private static string ExtractSuccessfulUpsertId(string responseContent)
+        {
+            if (string.IsNullOrWhiteSpace(responseContent))
+                return null;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(responseContent);
+                if (!doc.RootElement.TryGetProperty("data", out var dataArray) || dataArray.ValueKind != JsonValueKind.Array || dataArray.GetArrayLength() == 0)
+                    return null;
+
+                var firstItem = dataArray[0];
+                if (firstItem.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object)
+                {
+                    if (details.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+                        return idProp.GetString();
+                }
+
+                if (firstItem.TryGetProperty("id", out var directIdProp) && directIdProp.ValueKind == JsonValueKind.String)
+                    return directIdProp.GetString();
+            }
+            catch
+            {
+                return null;
+            }
+
+            return null;
         }
 
         public async Task<string> CreateProductAsync(ZohoProductDto product)
@@ -2785,8 +2896,7 @@ namespace SalamTech.BLL.Services
                 
                 if (success && !string.IsNullOrWhiteSpace(zohoProduct.Id))
                 {
-                    // Update local ZohoRecordId if not set
-                    if (string.IsNullOrWhiteSpace(healthEntity.ZohoRecordId))
+                    if (!string.Equals(healthEntity.ZohoRecordId, zohoProduct.Id, StringComparison.OrdinalIgnoreCase))
                     {
                         healthEntity.ZohoRecordId = zohoProduct.Id;
                         _healthEntityRepository.Update(healthEntity);
@@ -2844,25 +2954,26 @@ namespace SalamTech.BLL.Services
                 }
 
                 // Map all entities to Zoho products
-                var zohoProducts = new List<ZohoProductDto>();
+                var uploadItems = new List<(int HealthEntityId, string ExistingZohoRecordId, ZohoProductDto Product)>();
                 foreach (var entity in healthEntities)
                 {
                     var product = await MapHealthEntityToZohoProductAsync(entity);
-                    zohoProducts.Add(product);
+                    uploadItems.Add((entity.Id, entity.ZohoRecordId, product));
                 }
 
                 // Upload in batches of 100 (Zoho limit)
                 int batchSize = 100;
-                var batches = zohoProducts.Batch(batchSize);
+                var batches = uploadItems.Batch(batchSize);
 
                 foreach (var batch in batches)
                 {
                     var batchList = batch.ToList();
-                    var success = await UpsertProductsBulkAsync(batchList);
+                    var success = await UpsertProductsBulkAsync(batchList.Select(x => x.Product).ToList());
 
                     if (success)
                     {
                         successCount += batchList.Count;
+                        await PersistResolvedZohoRecordIdsAsync(batchList);
                         _logger.LogInformation("✅ Uploaded batch of {Count} HealthEntities to Zoho", batchList.Count);
                     }
                     else
@@ -2925,19 +3036,19 @@ namespace SalamTech.BLL.Services
                 }
 
                 // Map all entities to Zoho products
-                var zohoProducts = new List<ZohoProductDto>();
+                var uploadItems = new List<(int HealthEntityId, string ExistingZohoRecordId, ZohoProductDto Product)>();
                 foreach (var entity in healthEntities)
                 {
                     var product = await MapHealthEntityToZohoProductAsync(entity);
-                    zohoProducts.Add(product);
+                    uploadItems.Add((entity.Id, entity.ZohoRecordId, product));
                 }
 
                 // Upload in batches of 100
                 int batchSize = 1000;
                 int successCount = 0;
                 int failCount = 0;
-                var batches = zohoProducts.Batch(batchSize);
-                int totalBatches = (int)Math.Ceiling((double)zohoProducts.Count / batchSize);
+                var batches = uploadItems.Batch(batchSize);
+                int totalBatches = (int)Math.Ceiling((double)uploadItems.Count / batchSize);
                 int currentBatch = 0;
 
                 foreach (var batch in batches)
@@ -2950,11 +3061,12 @@ namespace SalamTech.BLL.Services
                         _logger.LogInformation("📦 Processing batch {Current}/{Total} ({Count} products)", 
                             currentBatch, totalBatches, batchList.Count);
 
-                        var success = await UpsertProductsBulkAsync(batchList);
+                        var success = await UpsertProductsBulkAsync(batchList.Select(x => x.Product).ToList());
 
                         if (success)
                         {
                             successCount += batchList.Count;
+                            await PersistResolvedZohoRecordIdsAsync(batchList);
                             _logger.LogInformation("✅ Successfully synced batch {Current}/{Total}", 
                                 currentBatch, totalBatches);
                         }
@@ -3063,6 +3175,48 @@ namespace SalamTech.BLL.Services
                 return null;
             }
         }
+
+        private async Task PersistResolvedZohoRecordIdsAsync(IEnumerable<(int HealthEntityId, string ExistingZohoRecordId, ZohoProductDto Product)> batchItems)
+        {
+            var resolvedItems = batchItems
+                .Where(x => x.Product != null
+                    && !string.IsNullOrWhiteSpace(x.Product.Id)
+                    && !string.Equals(x.ExistingZohoRecordId, x.Product.Id, StringComparison.OrdinalIgnoreCase))
+                .Select(x => new
+                {
+                    x.HealthEntityId,
+                    ZohoRecordId = x.Product.Id.Trim()
+                })
+                .ToList();
+
+            if (resolvedItems.Count == 0)
+                return;
+
+            var entityIds = resolvedItems.Select(x => x.HealthEntityId).Distinct().ToList();
+            var entities = await _healthEntityRepository
+                .GetAll()
+                .Where(h => entityIds.Contains(h.Id))
+                .ToListAsync();
+
+            var updatedCount = 0;
+            foreach (var entity in entities)
+            {
+                var resolved = resolvedItems.FirstOrDefault(x => x.HealthEntityId == entity.Id);
+                if (resolved == null)
+                    continue;
+
+                entity.ZohoRecordId = resolved.ZohoRecordId;
+                _healthEntityRepository.Update(entity);
+                updatedCount++;
+            }
+
+            if (updatedCount > 0)
+            {
+                _unitOfWork.Commit();
+                _logger.LogInformation("Updated local ZohoRecordId for {Count} HealthEntities after Zoho upsert.", updatedCount);
+            }
+        }
+
         /// <summary>
         /// Map HealthEntity to ZohoProductDto
         /// </summary>

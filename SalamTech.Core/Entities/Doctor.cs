@@ -50,7 +50,7 @@ namespace SalamTech.Core.Entities
         // Zoho integration fields
         public string ZohoId { get; set; }
         public DateTime? ZohoLastModifiedUtc { get; set; }
-        public bool IsZohoDeleted { get; set; }
+        public bool IsZohoDeleted { get; set; } = false;
 
         public virtual Gender Gender { get; set; }
         public virtual Country Nationality { get; set; }

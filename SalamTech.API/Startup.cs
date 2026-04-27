@@ -2,8 +2,10 @@
 using Helper.Secuirty;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpsPolicy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -32,6 +34,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Localization.Routing;
 using CorePush.Google;
@@ -84,6 +87,10 @@ namespace SalamTech.API
                 );
 
             services.AddControllers();
+            services.Configure<FormOptions>(options =>
+            {
+                options.MultipartBodyLengthLimit = 104857600; // 100 MB
+            });
             services.AddHttpClient(); // Add this line for IHttpClientFactory
             services.AddTransient<INotificationService, NotificationService>();
             services.AddHttpClient<FcmSender>();
@@ -122,8 +129,10 @@ namespace SalamTech.API
             services.AddScoped<ILookUpBLL, LookUpBLL>();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
             services.AddScoped<IServicesBLL, ServicesBLL>();
+            services.AddScoped<IServicePhase2BLL, ServicePhase2BLL>();
             services.AddScoped<IPatientBLL, PatientBLL>();
             services.AddScoped<IDoctorSearchBLL, DoctorSearchBLL>();
+            services.AddScoped<IPhase2, Phase2>();
             services.AddScoped<IHealthEntityBLL, HealthEntityBLL>();
             services.AddScoped<IDoctorRateBLL, DoctorRateBLL>();
             services.AddScoped<IDoctorDashboardBLL, DoctorDashboardBLL>();
@@ -134,6 +143,15 @@ namespace SalamTech.API
             services.AddScoped<IDoctorAccountBLL, DoctorAccountBLL>();
             services.AddScoped<IOffersBLL, OffersBLL>();
             services.AddScoped<IPatientRelationshipTypeBLL, PatientRelationshipTypeBLL>();
+            services.AddScoped<IRoyalMediaBLL, RoyalMediaBLL>();
+            services.AddScoped<IMedicalConsultationFormBLL, MedicalConsultationFormBLL>();
+            services.AddScoped<IMobileClinicFormBLL, MobileClinicFormBLL>();
+            services.AddScoped<IMobileClinicConfirmationFormBLL, MobileClinicConfirmationFormBLL>();
+            services.AddScoped<INursingServiceBLL, NursingServiceBLL>();
+            services.AddScoped<INursingConfirmationBLL, NursingConfirmationBLL>();
+            services.AddScoped<IMonitoringDeviceLevelBLL, MonitoringDeviceLevelBLL>();
+            services.AddScoped<IMonitoringDeviceBLL, MonitoringDeviceBLL>();
+            services.AddScoped<IMonitoringDeviceRequestBLL, MonitoringDeviceRequestBLL>();
             
             // Register Zoho CRM service with proper configuration
             services.Configure<SalamTech.DTO.ZohoCRM.ZohoSettings>(Configuration.GetSection("Zoho"));
@@ -196,6 +214,10 @@ namespace SalamTech.API
             services.AddSwaggerGen(setup =>
             {
                 setup.SwaggerDoc("v1", new OpenApiInfo { Version = "v1", Title = "SalamTech Api", Description = "Api for doctor app" });
+                setup.MapType<DateOnly>(() => new OpenApiSchema { Type = "string", Format = "date", Example = new Microsoft.OpenApi.Any.OpenApiString("2026-04-08") });
+                setup.MapType<DateOnly?>(() => new OpenApiSchema { Type = "string", Format = "date", Nullable = true, Example = new Microsoft.OpenApi.Any.OpenApiString("2026-04-08") });
+                setup.MapType<TimeOnly>(() => new OpenApiSchema { Type = "string", Format = "time", Example = new Microsoft.OpenApi.Any.OpenApiString("12:38:06.400Z") });
+                setup.MapType<TimeOnly?>(() => new OpenApiSchema { Type = "string", Format = "time", Nullable = true, Example = new Microsoft.OpenApi.Any.OpenApiString("12:38:06.400Z") });
                 var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
                 var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
                 setup.IncludeXmlComments(xmlPath);
@@ -235,6 +257,31 @@ namespace SalamTech.API
             if (env.IsDevelopment())
             {
                 app.UseDeveloperExceptionPage();
+            }
+            else
+            {
+                app.UseExceptionHandler(errorApp =>
+                {
+                    errorApp.Run(async context =>
+                    {
+                        var exceptionFeature = context.Features.Get<IExceptionHandlerFeature>();
+                        var logger = context.RequestServices.GetRequiredService<ILogger<Startup>>();
+                        if (exceptionFeature?.Error != null)
+                        {
+                            logger.LogError(exceptionFeature.Error, "Unhandled exception on path {Path}", context.Request.Path);
+                        }
+
+                        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                        context.Response.ContentType = "application/json";
+
+                        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+                        {
+                            Success = false,
+                            MessageCode = StatusCodes.Status500InternalServerError,
+                            Message = "An internal server error occurred"
+                        }));
+                    });
+                });
             }
 
             app.UseHttpsRedirection();

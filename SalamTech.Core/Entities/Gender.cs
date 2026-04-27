@@ -10,6 +10,7 @@ namespace SalamTech.Core.Entities
         public Gender()
         {
             Doctors = new HashSet<Doctor>();
+            MobileClinicForms = new HashSet<MobileClinicForm>();
             Patients = new HashSet<Patient>();
         }
 
@@ -18,6 +19,7 @@ namespace SalamTech.Core.Entities
         public string? NameAr { get; set; }
 
         public virtual ICollection<Doctor> Doctors { get; set; }
+        public virtual ICollection<MobileClinicForm> MobileClinicForms { get; set; }
         public virtual ICollection<Patient> Patients { get; set; }
     }
 }

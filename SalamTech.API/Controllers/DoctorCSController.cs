@@ -205,6 +205,8 @@ namespace SalamTech.API.Controllers
         /// <returns></returns>
         [Route("[action]")]
         [HttpPost]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)] // 100 MB
+        [RequestSizeLimit(104857600)]
         public async Task<ActionResult<GetDoctorCertificateDto>> CreateDoctorCertificate([FromForm] CreateDoctorCertificateByCSDto createDoctorCertificateByCSDto, IFormFile certificateImage)
         {
             setCulture(Request.Path.ToUriComponent());

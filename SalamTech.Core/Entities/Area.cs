@@ -10,6 +10,7 @@ namespace SalamTech.Core.Entities
         public Area()
         {
             HealthEntities = new HashSet<HealthEntity>();
+            MobileClinicForms = new HashSet<MobileClinicForm>();
             Patients = new HashSet<Patient>();
         }
 
@@ -22,6 +23,7 @@ namespace SalamTech.Core.Entities
 
         public virtual City City { get; set; }
         public virtual ICollection<HealthEntity> HealthEntities { get; set; }
+        public virtual ICollection<MobileClinicForm> MobileClinicForms { get; set; }
         public virtual ICollection<Patient> Patients { get; set; }
     }
 }

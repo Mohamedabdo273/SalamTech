@@ -1049,7 +1049,7 @@ namespace SalamTech.BLL
                             {
                                 address = (he.City?.Name ?? "") + " - " + (he.Area?.Name ?? "") + "- ";
                                 if (!string.IsNullOrEmpty(he.Address))
-                                    address += he.Address + " ";
+                                    address += "Address: " + he.Address + " ";
                                 if (!string.IsNullOrEmpty(he.Street))
                                     address += "Street: " + he.Street + " ";
                                 if (!string.IsNullOrEmpty(he.BlockNo))
@@ -1063,7 +1063,7 @@ namespace SalamTech.BLL
                             {
                                 address = (he.City?.NameAr ?? "") + " - " + (he.Area?.NameAr ?? "") + "- ";
                                 if (!string.IsNullOrEmpty(he.Address))
-                                    address += he.Address + " ";
+                                    address += "العنوان: " + he.Address + " ";
                                 if (!string.IsNullOrEmpty(he.Street))
                                     address += "الشارع " + he.Street + " ";
                                 if (!string.IsNullOrEmpty(he.BlockNo))

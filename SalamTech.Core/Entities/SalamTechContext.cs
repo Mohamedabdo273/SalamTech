@@ -49,6 +49,9 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<LegalDocumentType> LegalDocumentTypes { get; set; }
         public virtual DbSet<MaritalStatue> MaritalStatues { get; set; }
         public virtual DbSet<MedicalExaminationType> MedicalExaminationTypes { get; set; }
+        public virtual DbSet<NursingService> NursingServices { get; set; }
+        public virtual DbSet<MobileClinicForm> MobileClinicForms { get; set; }
+        public virtual DbSet<MobileClinicConfirmationForm> MobileClinicConfirmationForms { get; set; }
         public virtual DbSet<MilitaryStatus> MilitaryStatuses { get; set; }
         public virtual DbSet<Patient> Patients { get; set; }
         public virtual DbSet<PatientAddress> PatientAddresses { get; set; }
@@ -59,6 +62,7 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<PatientWallet> PatientWallets { get; set; }
         public virtual DbSet<SeniorityLevel> SeniorityLevels { get; set; }
         public virtual DbSet<Service> Services { get; set; }
+        public virtual DbSet<ServicePhase2> ServicePhase2s { get; set; }
         public virtual DbSet<ServiceSpecialist> ServiceSpecialists { get; set; }
         public virtual DbSet<Specialist> Specialists { get; set; }
         public virtual DbSet<Status> Statuses { get; set; }
@@ -689,6 +693,75 @@ namespace SalamTech.Core.Entities
                     .HasMaxLength(50);
             });
 
+            modelBuilder.Entity<NursingService>(entity =>
+            {
+                entity.ToTable("NursingService");
+
+                entity.Property(e => e.FullName)
+                    .HasMaxLength(150);
+
+                entity.Property(e => e.MobailPhone)
+                    .HasMaxLength(20);
+
+                entity.Property(e => e.BuildingNumber)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.Street)
+                    .HasMaxLength(200);
+
+                entity.Property(e => e.Floor)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.Apartment)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.FromDay)
+                    .HasColumnType("date");
+
+                entity.Property(e => e.ToDay)
+                    .HasColumnType("date");
+
+                entity.Property(e => e.FromHour)
+                    .HasColumnType("time(3)");
+
+                entity.Property(e => e.ToHour)
+                    .HasColumnType("time(3)");
+
+                entity.Property(e => e.Service)
+                    .HasMaxLength(500);
+
+                entity.Property(e => e.SpecialRequiremets)
+                    .HasMaxLength(1000);
+
+                entity.Property(e => e.CreatedDate)
+                    .HasColumnType("datetime");
+
+                entity.HasOne(d => d.User)
+                    .WithMany()
+                    .HasForeignKey(d => d.UserId)
+                    .HasConstraintName("FK_NursingService_User");
+
+                entity.HasOne(d => d.City)
+                    .WithMany()
+                    .HasForeignKey(d => d.CityId)
+                    .HasConstraintName("FK_NursingService_City");
+
+                entity.HasOne(d => d.Area)
+                    .WithMany()
+                    .HasForeignKey(d => d.AreaId)
+                    .HasConstraintName("FK_NursingService_Area");
+
+                entity.HasOne(d => d.Gender)
+                    .WithMany()
+                    .HasForeignKey(d => d.GenderId)
+                    .HasConstraintName("FK_NursingService_Gender");
+
+                entity.HasOne(d => d.ServiceNavigation)
+                    .WithMany(p => p.NursingServices)
+                    .HasForeignKey(d => d.ServiceId)
+                    .HasConstraintName("FK_NursingService_ServicePhase2");
+            });
+
             modelBuilder.Entity<MilitaryStatus>(entity =>
             {
                 entity.ToTable("MilitaryStatus");
@@ -931,6 +1004,17 @@ namespace SalamTech.Core.Entities
                     .WithMany(p => p.InverseParent)
                     .HasForeignKey(d => d.ParentId)
                     .HasConstraintName("FK_ClinicService_ClinicService");
+            });
+
+            modelBuilder.Entity<ServicePhase2>(entity =>
+            {
+                entity.ToTable("ServicePhase2");
+
+                entity.Property(e => e.Name)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.NameAr)
+                    .HasMaxLength(50);
             });
 
             modelBuilder.Entity<ServiceSpecialist>(entity =>

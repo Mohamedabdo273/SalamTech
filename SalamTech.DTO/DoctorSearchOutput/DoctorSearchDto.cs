@@ -89,6 +89,40 @@ namespace SalamTech.DTO.DoctorSearchOutput
         public string InsuranceID { get; set; }
       
     }
+      public class DoctorSearchInputDtoPhase2 : PagedResultRequestDto
+  {
+      public string DoctorName { get; set; }
+      public int? SpecialistId { get; set; }
+      public int? CityId { get; set; }
+      public int? AreaId { get; set; }
+      public int? SubAreaId { get; set; }
+      public int? GenderId { get; set; }
+      //public decimal? Fees { get; set; }
+      public decimal? FeesFrom { get; set; }
+      public decimal? FeesTo { get; set; }
+      public int? SeniortyLevelId { get; set; }
+      public List<int> SubSpecialistId { get; set; }
+      public DateTime? AvalibleDate { get; set; }
+      public string InsuranceID { get; set; }
+
+  }
+    public class DoctorSearchInputDtoDocotorSpecialist : PagedResultRequestDto
+    {
+        public string DoctorName { get; set; }
+        public int? CityId { get; set; }
+        public int? AreaId { get; set; }
+        public int? SubAreaId { get; set; }
+        public int? GenderId { get; set; }
+        //public decimal? Fees { get; set; }
+        public decimal? FeesFrom { get; set; }
+        public decimal? FeesTo { get; set; }
+        public int? SeniortyLevelId { get; set; }
+        public List<int> SubSpecialistId { get; set; }
+        public int? MedicalExaminationTypeId { get; set; }
+        public DateTime? AvalibleDate { get; set; }
+        public string InsuranceID { get; set; }
+
+    }
     public class GetFilteredFeesDto
     {
         public decimal MinimumFees { get; set; }

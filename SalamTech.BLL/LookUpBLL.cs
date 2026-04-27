@@ -2053,7 +2053,15 @@ namespace SalamTech.BLL
         {
             var response = new Response<List<GetHomeServiceDto>>();
             var days = await _HomeService.GetAllListAsync();
-            response.Data = _mapper.Map<List<GetHomeServiceDto>>(days, opts => opts.Items["Lang"] = lang);
+
+            var allItems = _mapper.Map<List<GetHomeServiceDto>>(days, opts => opts.Items["Lang"] = lang);
+            var requestedOrder = new List<int> { 2, 17, 18, 16, 10, 15, 19, 4, 1, 3, 5 };
+
+            response.Data = requestedOrder
+                .Select(id => allItems.FirstOrDefault(x => x.Id == id))
+                .Where(x => x != null)
+                .ToList();
+
             return response;
         }
 
@@ -2486,6 +2494,107 @@ namespace SalamTech.BLL
                 var normalizedNationalId = input.NationalId.Trim();
                 var doctor = await _doctorRepository
                     .GetAll()
+                    .Include(d => d.User).Include(d=>d.DoctorCertificates)
+                    .FirstOrDefaultAsync(d => d.NationalId == normalizedNationalId);
+
+                if (doctor == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = $"Doctor with NationalId '{normalizedNationalId}' not found";
+                    return response;
+                }
+
+                doctor.UpdatedDate = DateTime.Now;
+                _doctorRepository.Update(doctor);
+
+                var certificate = doctor.DoctorCertificates?
+                    .OrderByDescending(c => c.CreatedDate ?? DateTime.MinValue)
+                    .ThenByDescending(c => c.Id)
+                    .FirstOrDefault(c =>
+                        !string.IsNullOrWhiteSpace(c.Title) ||
+                        !string.IsNullOrWhiteSpace(c.TitleAr) ||
+                        !string.IsNullOrWhiteSpace(c.Description) ||
+                        !string.IsNullOrWhiteSpace(c.DescriptionAr) ||
+                        c.Year > 0)
+                    ?? doctor.DoctorCertificates?
+                        .OrderByDescending(c => c.CreatedDate ?? DateTime.MinValue)
+                        .ThenByDescending(c => c.Id)
+                        .FirstOrDefault();
+
+                if (certificate != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(input.Disc))
+                    {
+                        certificate.Description = input.Disc.Trim();
+                    }
+                    if (!string.IsNullOrWhiteSpace(input.Title))
+                    {
+                        certificate.Title = input.Title.Trim();
+                    }
+
+                    if (input.Year > 0)
+                    {
+                        certificate.Year = input.Year;
+                    }
+
+                    _doctorCertificateRepository.Update(certificate);
+                }
+                else
+                {
+                    var newCertificate = new DoctorCertificate
+                    {
+                        DoctorId = doctor.Id,
+                        Title = string.IsNullOrWhiteSpace(input.Title) ? null : input.Title.Trim(),
+                        Description = string.IsNullOrWhiteSpace(input.Disc) ? null : input.Disc.Trim(),
+                        Year = input.Year > 0 ? input.Year : 0,
+                        CreatedDate = DateTime.Now
+                    };
+
+                    await _doctorCertificateRepository.AddAsync(newCertificate);
+                }
+               
+
+                _unitOfWork.Commit();
+
+                response.Success = true;
+                response.MessageCode = 200;
+                response.Message = skippedSubSpecialists.Any()
+                    ? $"Doctor updated successfully. Skipped unknown SubSpecialists: {string.Join(", ", skippedSubSpecialists)}"
+                    : "Doctor updated successfully";
+                response.Data = new OperationStatues { Statues = true };
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = $"Error updating doctor: {ex.Message}";
+                response.Data = new OperationStatues { Statues = false };
+            }
+
+            return response;
+        }
+        public async Task<IResponse<OperationStatues>> UpdateDoctorByNationalId2(UpdateDoctorByNationalIdDto input)
+        {
+            var response = new Response<OperationStatues>
+            {
+                Data = new OperationStatues { Statues = false }
+            };
+            var skippedSubSpecialists = new List<string>();
+
+            try
+            {
+                if (input == null || string.IsNullOrWhiteSpace(input.NationalId))
+                {
+                    response.Success = false;
+                    response.MessageCode = 400;
+                    response.Message = "NationalId is required";
+                    return response;
+                }
+
+                var normalizedNationalId = input.NationalId.Trim();
+                var doctor = await _doctorRepository
+                    .GetAll()
                     .Include(d => d.User)
                     .FirstOrDefaultAsync(d => d.NationalId == normalizedNationalId);
 
@@ -2497,135 +2606,7 @@ namespace SalamTech.BLL
                     return response;
                 }
 
-                if (!string.IsNullOrWhiteSpace(input.Specialist))
-                {
-                    var specialistName = input.Specialist.Trim();
-                    var specialist = await _specialistRepository
-                        .GetAll()
-                        .FirstOrDefaultAsync(s => s.Name == specialistName || s.NameAr == specialistName);
-
-                    if (specialist == null)
-                    {
-                        response.Success = false;
-                        response.MessageCode = 400;
-                        response.Message = $"Specialist '{specialistName}' not found";
-                        return response;
-                    }
-
-                    doctor.SpecialistId = specialist.Id;
-                }
-
-                if (!string.IsNullOrWhiteSpace(input.SeniorityLevel))
-                {
-                    var seniorityName = input.SeniorityLevel.Trim();
-                    var seniorityLevel = await _seniorityLevelRepository
-                        .GetAll()
-                        .FirstOrDefaultAsync(s => s.Name == seniorityName || s.NameAr == seniorityName);
-
-                    if (seniorityLevel == null)
-                    {
-                        response.Success = false;
-                        response.MessageCode = 400;
-                        response.Message = $"SeniorityLevel '{seniorityName}' not found";
-                        return response;
-                    }
-
-                    doctor.SeniorityLevelId = seniorityLevel.Id;
-                }
-
-                if (input.SubSpecialists != null)
-                {
-                    var requestedSubSpecialists = input.SubSpecialists
-                        .Where(s => !string.IsNullOrWhiteSpace(s))
-                        .Select(s => s.Trim())
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToList();
-
-                    var newSubSpecialistIds = new List<int>();
-                    foreach (var subSpecialistValue in requestedSubSpecialists)
-                    {
-                        Specialist subSpecialist = null;
-                        if (int.TryParse(subSpecialistValue, out var parsedSubSpecialistId))
-                        {
-                            subSpecialist = await _specialistRepository
-                                .GetAll()
-                                .FirstOrDefaultAsync(s => s.Id == parsedSubSpecialistId);
-                        }
-                        else
-                        {
-                            subSpecialist = await _specialistRepository
-                                .GetAll()
-                                .FirstOrDefaultAsync(s => s.Name == subSpecialistValue || s.NameAr == subSpecialistValue);
-                        }
-
-                        if (subSpecialist == null)
-                        {
-                            // Do not block doctor update when a sub-specialist cannot be resolved.
-                            skippedSubSpecialists.Add(subSpecialistValue);
-                            continue;
-                        }
-
-                        newSubSpecialistIds.Add(subSpecialist.Id);
-                    }
-
-                    // Replace existing relations only when there are resolved sub-specialists,
-                    // or when caller intentionally sends an empty list to clear them.
-                    if (newSubSpecialistIds.Any() || requestedSubSpecialists.Count == 0)
-                    {
-                        var existingSubSpecialists = await _doctorSubSpecialistRepository
-                            .GetAll()
-                            .Where(ds => ds.DoctorId == doctor.Id)
-                            .ToListAsync();
-
-                        foreach (var existingSubSpecialist in existingSubSpecialists)
-                        {
-                            _doctorSubSpecialistRepository.Delete(existingSubSpecialist);
-                        }
-
-                        foreach (var newSubSpecialistId in newSubSpecialistIds)
-                        {
-                            await _doctorSubSpecialistRepository.AddAsync(new DoctorSubSpecialist
-                            {
-                                DoctorId = doctor.Id,
-                                SubSpecialistId = newSubSpecialistId
-                            });
-                        }
-                    }
-                }
-
-                if (!string.IsNullOrWhiteSpace(input.FullNameAr))
-                    doctor.FullName = input.FullNameAr.Trim();
-
-                if (!string.IsNullOrWhiteSpace(input.NickNameAr))
-                    doctor.NickName = input.NickNameAr.Trim();
-
-                if (!string.IsNullOrWhiteSpace(input.Website))
-                    doctor.Website = input.Website.Trim();
-
-                if (!string.IsNullOrWhiteSpace(input.FacebookAccount))
-                    doctor.FacebookAccount = input.FacebookAccount.Trim();
-
-                    doctor.DoctorInfo = input.DoctorInfoAr.Trim();
-
-                if (input.Birthday.HasValue)
-                {
-                    doctor.Birthday = input.Birthday.Value;
-                }
-                else if (!string.IsNullOrWhiteSpace(input.BirthdayStr))
-                {
-                    if (!DateTime.TryParse(input.BirthdayStr.Trim(), out var parsedBirthday))
-                    {
-                        response.Success = false;
-                        response.MessageCode = 400;
-                        response.Message = "Invalid BirthdayStr format";
-                        return response;
-                    }
-
-                    doctor.Birthday = parsedBirthday;
-                }
-
-                if (!string.IsNullOrWhiteSpace(input.Email) && doctor.User != null)
-                    doctor.User.Email = input.Email.Trim();
+            
 
                 doctor.UpdatedDate = DateTime.Now;
 
@@ -2650,7 +2631,64 @@ namespace SalamTech.BLL
             return response;
         }
 
-       
+        public async Task<bool> CheckIfSpecialistExistsAsync(string specialistName)
+        {
+            if (string.IsNullOrWhiteSpace(specialistName))
+                return false;
+
+            var normalizedName = specialistName.Trim();
+            try
+            {
+                var exists = await _specialistRepository
+                    .GetAll()
+                    .AnyAsync(s => s.Name == normalizedName || s.NameAr == normalizedName);
+                return exists;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public async Task<bool> DeleteDoctorSubSpecialistsByNationalIdAsync(string nationalId)
+        {
+            if (string.IsNullOrWhiteSpace(nationalId))
+                return false;
+
+            try
+            {
+                var normalizedNationalId = nationalId.Trim();
+                var doctor = await _doctorRepository
+                    .GetAll()
+                    .FirstOrDefaultAsync(d => d.NationalId == normalizedNationalId);
+
+                if (doctor == null)
+                    return false;
+
+                var existingSubSpecialists = await _doctorSubSpecialistRepository
+                    .GetAll()
+                    .Where(ds => ds.DoctorId == doctor.Id)
+                    .ToListAsync();
+
+                foreach (var existingSubSpecialist in existingSubSpecialists)
+                {
+                    _doctorSubSpecialistRepository.Delete(existingSubSpecialist);
+                }
+
+                if (existingSubSpecialists.Any())
+                {
+                    _unitOfWork.Commit();
+                    return true;
+                }
+
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
 
         private bool TryParseTime(string timeString, out TimeSpan time)
         {

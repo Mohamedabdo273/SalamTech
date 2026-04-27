@@ -16,6 +16,7 @@ using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
 using System.Net.Http;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace SalamTech.BLL
 {
@@ -447,39 +448,46 @@ namespace SalamTech.BLL
             var result = validator.Validate(userDto);
             if (result.IsValid)
             {
-                // 1) Phone must be unique (always required)
-                var userByPhone = await _userRepository.GetAsync(us => us.Phone == userDto.Phone
-                                                                      && us.UserTypeId == userDto.UserTypeId
-                                                                      && us.Inactive == false
-                                                                      && us.IsVerified == true);
-                if (userByPhone != null)
+                var user = await _userRepository.GetAsync(us => us.Phone == userDto.Phone && us.UserTypeId == userDto.UserTypeId && us.Inactive == false && us.IsVerified == true);
+                string errorMessages = string.Empty;
+                if (user != null)
                 {
+
+                    if (user.Phone == userDto.Phone && user.Email == userDto.Email && user.IsVerified == true)
+                    {
+                        errorMessages = ErrorMessage.PhoneAndEmailAlreadyRegisted;
+
+
+                    }
+                    else if (user.Phone == userDto.Phone && user.IsVerified == true)
+                    {
+                        errorMessages = ErrorMessage.PhoneAlreadyRegisted;
+
+
+                    }
+                    else if (!string.IsNullOrWhiteSpace(user.Email)
+                             && !string.IsNullOrWhiteSpace(userDto.Email)
+                             && string.Equals(user.Email, userDto.Email, StringComparison.OrdinalIgnoreCase)
+                             && user.IsVerified == true)
+                    {
+                        errorMessages = ErrorMessage.EmailAlreadyRegisted;
+
+
+                    }
                     response.Success = false;
                     response.MessageCode = 404;
-                    response.Message = ErrorMessage.PhoneAlreadyRegisted;
-                    return response;
-                }
+                    response.Message = errorMessages;
 
-                // 2) Email uniqueness only when provided
-                if (!string.IsNullOrWhiteSpace(userDto.Email))
+
+
+                }
+                else
                 {
-                    var normalizedEmail = userDto.Email.Trim();
-                    var userByEmail = await _userRepository.GetAsync(us => us.Email == normalizedEmail
-                                                                            && us.UserTypeId == userDto.UserTypeId
-                                                                            && us.Inactive == false
-                                                                            && us.IsVerified == true);
-                    if (userByEmail != null)
-                    {
-                        response.Success = false;
-                        response.MessageCode = 404;
-                        response.Message = ErrorMessage.EmailAlreadyRegisted;
-                        return response;
-                    }
-                }
+                    response.Data = new GetUserDto();
 
-                response.Data = new GetUserDto();
-                response.Success = true;
-                response.MessageCode = 200;
+                    response.Success = true;
+                    response.MessageCode = 200;
+                }
             }
             else
             {
@@ -1127,11 +1135,11 @@ namespace SalamTech.BLL
                 var json = JsonConvert.SerializeObject(requestBody);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Sending to: https://whatsappotp-b6hshmhwephhbzf8.eastus-01.azurewebsites.net/sendotp");
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Sending to: https://salamtakapi.salamtakgroup.com/bot2/sendotp");
                 System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Formatted Phone: {formattedPhone}");
                 System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Request Body: {json}");
 
-                var result = await client.PostAsync("https://whatsappotp-b6hshmhwephhbzf8.eastus-01.azurewebsites.net/sendotp", content);
+                var result = await client.PostAsync("https://salamtakapi.salamtakgroup.com/bot2/sendotp", content);
 
                 var responseContent = await result.Content.ReadAsStringAsync();
                 System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Response Status: {result.StatusCode}");
@@ -1141,8 +1149,25 @@ namespace SalamTech.BLL
                 {
                     try
                     {
+                        string apiMessage = null;
+
                         // Parse the API response to extract the OTP code
                         var apiResponse = JsonConvert.DeserializeObject<dynamic>(responseContent);
+                        if (!string.IsNullOrWhiteSpace(responseContent))
+                        {
+                            try
+                            {
+                                var obj = JObject.Parse(responseContent);
+                                apiMessage = obj["message"]?.ToString()
+                                    ?? obj["msg"]?.ToString()
+                                    ?? obj["status"]?.ToString();
+                            }
+                            catch
+                            {
+                                // Ignore parse issues for message extraction; OTP parsing below still applies.
+                            }
+                        }
+
                         string otpCodeStr = apiResponse?.code?.ToString();
 
                         if (!string.IsNullOrEmpty(otpCodeStr) && int.TryParse(otpCodeStr, out int otpCode))
@@ -1152,13 +1177,18 @@ namespace SalamTech.BLL
                             response.Data.ReSendCounter = 900;
                             response.Success = true;
                             response.MessageCode = 200;
+                            response.Message = string.IsNullOrWhiteSpace(apiMessage)
+                                ? "OTP sent successfully"
+                                : apiMessage;
                             System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] OTP Code extracted: {otpCode}");
                         }
                         else
                         {
                             response.Success = false;
                             response.MessageCode = 400;
-                            response.Message = "OTP code not found in API response or invalid format";
+                            response.Message = string.IsNullOrWhiteSpace(apiMessage)
+                                ? "OTP code not found in API response or invalid format"
+                                : apiMessage;
                         }
                     }
                     catch (JsonException jex)
@@ -1171,9 +1201,28 @@ namespace SalamTech.BLL
                 }
                 else
                 {
+                    string apiMessage = null;
+                    if (!string.IsNullOrWhiteSpace(responseContent))
+                    {
+                        try
+                        {
+                            var obj = JObject.Parse(responseContent);
+                            apiMessage = obj["message"]?.ToString()
+                                ?? obj["msg"]?.ToString()
+                                ?? obj["error"]?.ToString()
+                                ?? obj["status"]?.ToString();
+                        }
+                        catch
+                        {
+                            // Keep fallback message below.
+                        }
+                    }
+
                     response.Success = false;
                     response.MessageCode = (int)result.StatusCode;
-                    response.Message = $"Failed to send OTP: {result.StatusCode}";
+                    response.Message = string.IsNullOrWhiteSpace(apiMessage)
+                        ? $"Failed to send OTP: {result.StatusCode}"
+                        : apiMessage;
                 }
             }
             catch (HttpRequestException ex)
@@ -1229,10 +1278,10 @@ namespace SalamTech.BLL
                 var json = JsonConvert.SerializeObject(requestBody);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Sending to: https://whatsappotp-b6hshmhwephhbzf8.eastus-01.azurewebsites.net/verifyotp");
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Sending to:https://salamtakapi.salamtakgroup.com/bot2/verifyotp");
                 System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Formatted Phone: {formattedPhone}");
 
-                var result = await client.PostAsync("https://whatsappotp-b6hshmhwephhbzf8.eastus-01.azurewebsites.net/verifyotp", content);
+                var result = await client.PostAsync("https://salamtakapi.salamtakgroup.com/bot2/verifyotp", content);
 
                 var responseContent = await result.Content.ReadAsStringAsync();
                 System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Response Status: {result.StatusCode}");

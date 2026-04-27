@@ -95,6 +95,33 @@ namespace SalamTech.BLL.Mapping
                     return lang == "ar" ? src.NameAr : src.Name;
                 }));
             #endregion
+
+            CreateMap<MedicalConsultationForm, GetMedicalConsultationFormDto>()
+                .ForMember(dest => dest.FullName, opts => opts.MapFrom(src =>
+                    string.IsNullOrWhiteSpace(src.FullName)
+                        ? string.Empty
+                        : src.FullName.Replace("*", " ")));
+
+            CreateMap<MobileClinicForm, GetMobileClinicFormDto>();
+            CreateMap<NursingService, GetNursingServiceDto>();
+            CreateMap<MonitoringDeviceLevel, GetMonitoringDeviceLevelDto>()
+                .ForMember(dest => dest.DisplayName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                    context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"].ToString().ToLower() == "ar"
+                        ? src.Name : src.NameEn));
+            CreateMap<MonitoringDevice, GetMonitoringDeviceDto>()
+                .ForMember(dest => dest.DisplayName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                    context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"].ToString().ToLower() == "ar"
+                        ? src.NameAr : src.Name));
+            CreateMap<MonitoringDeviceRequest, GetMonitoringDeviceRequestDto>()
+                .ForMember(dest => dest.CityName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                    context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"].ToString().ToLower() == "ar"
+                        ? (src.City != null ? src.City.NameAr : null)
+                        : (src.City != null ? src.City.Name : null)))
+                .ForMember(dest => dest.AreaName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                    context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"].ToString().ToLower() == "ar"
+                        ? (src.Area != null ? src.Area.NameAr : null)
+                        : (src.Area != null ? src.Area.Name : null)));
+
             #region MedicineAllergy Entity to MedicineAllergyDtos
             CreateMap<MedicineAllergy, GetMedicineAllergy>().ForMember(dest => dest.Name, opts => opts.MapFrom((src, dest, destMember, context) =>
 
@@ -2521,6 +2548,9 @@ namespace SalamTech.BLL.Mapping
             #region Lookup
             CreateMap<Highlights, GetHighlightDto>();
             CreateMap<ContactUs, ContactUsDto>();
+            CreateMap<RoyalMediaFormcs, GetRoyalMediaFormcsDto>()
+                .ForMember(dest => dest.RequestTypeName, opts => opts.MapFrom(o => o.RequestTypeRoyalMedia != null ? o.RequestTypeRoyalMedia.Name : null))
+                .ForMember(dest => dest.RequestTypeNameAr, opts => opts.MapFrom(o => o.RequestTypeRoyalMedia != null ? o.RequestTypeRoyalMedia.NameAr : null));
             CreateMap<Blog, GetBlogDto>();
             // Explicitly configure the QandA to GetQandADto mapping
             CreateMap<QandA, GetQandADto>()

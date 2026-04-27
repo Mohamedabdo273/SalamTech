@@ -87,9 +87,19 @@ namespace SalamTech.BLL.Interfaces
         Task<int> UploadClinicSchedulesBulkAsync(IEnumerable<int> doctorWorkingDayTimeIds);
 
         /// <summary>
+        /// Search Zoho Contacts by doctor NationalId and return Zoho record Id
+        /// </summary>
+        Task<string> SearchDoctorZohoIdAsync(string nationalId);
+
+        /// <summary>
+        /// Search Zoho Products by clinic code and return Zoho record Id
+        /// </summary>
+        Task<string> SearchHealthEntityZohoIdAsync(string clinicCode);
+
+        /// <summary>
         /// Sync all clinic schedules (HealthEntityTypeId = 1, MedicalExaminationTypeId = 1) to Zoho
         /// </summary>
-        Task<int> SyncAllClinicSchedulesToZohoAsync();
+        Task<int> SyncAllClinicSchedulesToZohoAsync(int skip = 0, int take = 0);
 
         // ============= Local Database Sync =============
         
