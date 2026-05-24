@@ -194,8 +194,7 @@ namespace SalamTech.DTO
 
         public string DescriptionAr { get; set; }
 
-        [Required]
-        public int Year { get; set; }
+        public int? Year { get; set; }
 
 
     }

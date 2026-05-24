@@ -2,6 +2,7 @@
 using SalamTech.BLL.Enums;
 using SalamTech.DTO;
 using SalamTech.DTO.DoctorRate;
+using SalamTech.DTO.DoctorExcel;
 using SalamTech.DTO.HealthEntityDto;
 using SalamTech.DTO.Offers;
 using System;
@@ -21,6 +22,7 @@ namespace SalamTech.BLL
         Task<IResponse<GetDoctorProfileAndClinicDto>> GetDoctorProfileByDoctorIdAndClinicID(int doctorId,int ClinicID, int userId, string lang);
         Task<IResponse<GetDoctorCertificateDto>> CreateDoctorCertificate(CreateDoctorCertificateDto  createDoctorCertificateDto, int userId,string certificateUrl,bool IsCsUser);
         Task<IResponse<GetDoctorCertificateDto>> UpdateDoctorCertificate(UpdateDoctorCertificateDto  updateDoctorCertificateDto, int userId, string certificateUrl);
+        Task<IResponse<DoctorCertificateExcelUpdateResultDto>> UpdateDoctorCertificateUrlsFromExcelAsync(List<DoctorCertificateExcelRowUpdateDto> rows);
         Task<IResponse<List<GetDoctorCertificateDto>>> GetDoctorCertificate(int userId,int?DoctorID);
         Task<IResponse<OperationStatues>> DeleteDoctorCertificate(int certificateId, int userId);
         Task<IResponse<GetDoctorCertificateDto>> GetDoctorCertificateByCertificateId(int certificateId);
@@ -73,6 +75,7 @@ namespace SalamTech.BLL
         Task<IResponse<List<GetDoctorDto>>> GetDoctorByClinicId(int clinicId,string lang, int?SpecID,bool IsApproved);
         Task<IResponse<OperationStatues>> DeleteClinic(int clinicId);
         Task<IResponse<OperationStatues>> DeleteHealthEntityWithRelations(int healthEntityId);
+        Task<IResponse<OperationStatues>> DeleteDoctorWithRelations(int doctorId);
         Task<IResponse<List<GetDoctorDto>>>  GetDoctorswithOffers();
 
         // Task<IResponse<List<GetDoctorClinicDto>>> GetDoctorClinicssCs(int userId, string lang);

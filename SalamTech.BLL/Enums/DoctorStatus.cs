@@ -7,19 +7,19 @@ namespace SalamTech.BLL.Enums
 {
     /// <summary>   Values that represent Status. </summary>
     public enum DoctorStatus
-{
-    /// <summary>   An enum constant representing the Approve option. </summary>
-    [Description("Approve")]
+    {
+    /// <summary>   An enum constant representing the Approved option. </summary>
+    [Description("Approved/الموافقة")]
         Approve = 1,
 
-    /// <summary>   An enum constant representing the Reject option. </summary>
-    [Description("Reject")]
+    /// <summary>   An enum constant representing the Rejected option. </summary>
+    [Description("Rejected/مرفوض")]
         Reject = 2,
-        /// <summary>   An enum constant representing the Inactive option. </summary>
-        [Description("Inactive")]
+        /// <summary>   An enum constant representing the In Active option. </summary>
+        [Description("In Active/غير مفعل")]
         Inactive = 3,
-        /// <summary>   An enum constant representing the In review option. </summary>
-        [Description("In review")]
+        /// <summary>   An enum constant representing the In Review option. </summary>
+        [Description("In Review/في المراجعة")]
         InReview = 4
     }
 }

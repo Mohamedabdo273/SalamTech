@@ -32,6 +32,7 @@ namespace SalamTech.BLL
         private readonly IMapper _mapper;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IPasswordHasher _passwordHasher;
+        private readonly IDoctorBLL _doctorBLL;
         private IRepository<Notifications> _notificationsRepository;
         /// <summary>
         /// Change Log 
@@ -113,7 +114,8 @@ namespace SalamTech.BLL
              IRepository<Patient> patRepository,
             IPasswordHasher passwordHasher,
             IRepository<Notifications> notificationsRepository,
-            IRepository<LabOwner>labOwnerRepository) : base(mapper)
+            IRepository<LabOwner>labOwnerRepository,
+            IDoctorBLL doctorBLL) : base(mapper)
         {
             ///Change Log
             _userRepository = userRepository;
@@ -143,6 +145,7 @@ namespace SalamTech.BLL
             _unitOfWork = unitOfWork;
             _passwordHasher = passwordHasher;
             _notificationsRepository = notificationsRepository;
+            _doctorBLL = doctorBLL;
             _healthEntityServiceRepository = healthEntityServiceRepository;
             _healthEntityPhoneRepository = healthEntityPhoneRepository;
             _Poly_infoRepository = Poly_infoRepository;
@@ -779,6 +782,47 @@ namespace SalamTech.BLL
             return response;
         }
 
+        public async Task<IResponse<OperationStatues>> DeleteUserWithRelations(int userId)
+        {
+            var userResponse = await GetUser(userId);
+            if (userResponse == null || userResponse.Data == null)
+            {
+                return new Response<OperationStatues>
+                {
+                    Data = new OperationStatues { Statues = false },
+                    Success = false,
+                    MessageCode = 404,
+                    Message = ErrorMessage.DataNotFound
+                };
+            }
+
+            // If this user is a doctor user, reuse the existing full doctor relation deletion flow.
+            var doctor = await _doctorRepository.GetAsync(x => x.UserId == userId);
+            if (doctor != null)
+            {
+                return await _doctorBLL.DeleteDoctorWithRelations(doctor.Id);
+            }
+
+            // Remove simple user-bound relations where repositories are available.
+            _notificationsRepository.Delete(x => x.UserID == userId);
+
+            var owner = await _Poly_ownerRepository.GetAsync(x => x.UserID == userId);
+            if (owner != null)
+            {
+                _Poly_infoRepository.Delete(x => x.OwnerID == owner.Id);
+                _Poly_ownerRepository.Delete(owner);
+            }
+
+            var labOwner = await _labOwnerRepository.GetAsync(x => x.UserId == userId);
+            if (labOwner != null)
+            {
+                _labOwnerRepository.Delete(labOwner);
+            }
+
+            // Keep existing behavior for other user types to avoid breaking unknown FK chains.
+            return await DeleteUser(userId);
+        }
+
         public async Task<IResponse<OperationStatues>> DoctorStatus(DoctorStatus doctorStatus, int userId)
         {
             var response = new Response<OperationStatues>();
@@ -1135,11 +1179,11 @@ namespace SalamTech.BLL
                 var json = JsonConvert.SerializeObject(requestBody);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Sending to: https://salamtakapi.salamtakgroup.com/bot2/sendotp");
+                System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Sending to: https://salamtakapi.salamtakgroup.com/otp1/sendotp");
                 System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Formatted Phone: {formattedPhone}");
                 System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Request Body: {json}");
 
-                var result = await client.PostAsync("https://salamtakapi.salamtakgroup.com/bot2/sendotp", content);
+                var result = await client.PostAsync("https://salamtakapi.salamtakgroup.com/otp1/sendotp", content);
 
                 var responseContent = await result.Content.ReadAsStringAsync();
                 System.Diagnostics.Debug.WriteLine($"[SendOTPByWhatsApp] Response Status: {result.StatusCode}");
@@ -1278,10 +1322,10 @@ namespace SalamTech.BLL
                 var json = JsonConvert.SerializeObject(requestBody);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Sending to:https://salamtakapi.salamtakgroup.com/bot2/verifyotp");
+                System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Sending to:https://salamtakapi.salamtakgroup.com/otp1/verifyotp");
                 System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Formatted Phone: {formattedPhone}");
 
-                var result = await client.PostAsync("https://salamtakapi.salamtakgroup.com/bot2/verifyotp", content);
+                var result = await client.PostAsync("https://salamtakapi.salamtakgroup.com/otp1/verifyotp", content);
 
                 var responseContent = await result.Content.ReadAsStringAsync();
                 System.Diagnostics.Debug.WriteLine($"[VerifyOTP] Response Status: {result.StatusCode}");

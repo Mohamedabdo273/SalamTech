@@ -319,6 +319,12 @@ namespace SalamTech.Core.Entities
                     .IsRequired()
                     .HasMaxLength(150);
 
+                entity.Property(e => e.Code)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.ZohoCertificateId)
+                    .HasMaxLength(100);
+
                 entity.Property(e => e.Title)
                     .IsRequired()
                     .HasMaxLength(100);

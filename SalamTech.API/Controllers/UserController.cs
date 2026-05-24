@@ -659,6 +659,40 @@ namespace SalamTech.API.Controllers
 
         }
 
+        [Route("[action]/{userId}")]
+        [HttpDelete]
+        [Authorize]
+        public async Task<ActionResult<OperationStatues>> DeleteUserWithRelations(int userId)
+        {
+            var currentUserId = GetUserIdFromToken();
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return Unauthorized(new BaseResponse
+                {
+                    Message = "User not authenticated",
+                    MessageCode = StatusCodes.Status401Unauthorized,
+                    Sucess = false
+                });
+            }
+
+            var currentUser = await _userBLL.GetUser(int.Parse(currentUserId));
+            if (currentUser == null || currentUser.Data == null || currentUser.Data.RoleID != 1)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new BaseResponse
+                {
+                    Message = "You are not authorized to delete users. Only Admin users can perform this action.",
+                    MessageCode = StatusCodes.Status403Forbidden,
+                    Sucess = false
+                });
+            }
+
+            var response = await _userBLL.DeleteUserWithRelations(userId);
+            if (response.Success)
+                return Ok(response);
+
+            return BadRequest(response);
+        }
+
         [Route("[action]")]
         [HttpGet]
         public async Task<ActionResult<GetUSerNotVerify>> MakeUserVerify(int userId)

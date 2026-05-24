@@ -696,8 +696,8 @@ namespace SalamTech.BLL.Services
                 ["City"] = product.City ?? string.Empty,
                 ["E_mail"] = !string.IsNullOrWhiteSpace(product.Email) && IsValidEmail(product.Email) ? product.Email : null,
                 ["Phone_Number"] = product.PhoneNumber ?? string.Empty,
-                ["Another_Phone_Number"] = product.AnotherPhoneNumber ?? string.Empty,
-                ["Another_Phone_Number2"] = product.AnotherPhoneNumber2 ?? string.Empty,
+                ["Phone_Number_2"] = product.AnotherPhoneNumber ?? string.Empty,
+                ["Land_Line"] = product.AnotherPhoneNumber2 ?? string.Empty,
                 ["FixedFee"] = product.FixedFee ?? string.Empty,
                 ["Doctor"] = product.Doctor != null && !string.IsNullOrWhiteSpace(product.Doctor.Id)
                     ? new { id = product.Doctor.Id }

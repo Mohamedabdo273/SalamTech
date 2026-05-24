@@ -17,9 +17,19 @@ namespace SalamTech.BLL.Validation
             RuleFor(r => r.TitleAr).NotEmpty();
             //RuleFor(r => r.DescriptionAr).NotEmpty();
             //RuleFor(r => r.DocumentUrl).NotEmpty();
-            RuleFor(r => r.Year).NotEmpty().GreaterThan(0);
+            RuleFor(r => r.Year.Value).GreaterThan(0).When(r => r.Year.HasValue);
           
 
         }
     }
+
+        internal class UpdateDoctorCertificateDtoValidation : DtoValidationAbstractBase<UpdateDoctorCertificateDto>
+        {
+            public UpdateDoctorCertificateDtoValidation()
+            {
+                RuleFor(r => r.Title).NotEmpty();
+                RuleFor(r => r.TitleAr).NotEmpty();
+                RuleFor(r => r.Year.Value).GreaterThan(0).When(r => r.Year.HasValue);
+            }
+        }
 }

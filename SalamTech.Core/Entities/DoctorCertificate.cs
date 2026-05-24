@@ -14,7 +14,9 @@ namespace SalamTech.Core.Entities
         public string Description { get; set; }
         public string DescriptionAr { get; set; }
         public string CertificateUrl { get; set; }
-        public int Year { get; set; }
+        public string Code { get; set; }
+        public string ZohoCertificateId { get; set; }
+        public int? Year { get; set; }
         public DateTime? CreatedDate { get; set; }
 
         public virtual Doctor Doctor { get; set; }

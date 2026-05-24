@@ -1771,22 +1771,23 @@ namespace SalamTech.BLL
 
                 int? effectiveCityId = input.CityId;
                 bool hasOverrides = false;
-                List<int> cityAreaIds = null;
-                List<int> overrideAreaIds = null;
+                var requestAreaId = input.AreaId ?? 0;
+                List<int> cityAreaIds = new();
+                List<int> overrideAreaIds = new();
 
                 if (input.AreaId.HasValue)
                 {
                     hasOverrides = await _areaOrderOverride.GetAllAsNoTracking()
-                        .AnyAsync(o => o.IsActive && o.RequestAreaId == input.AreaId.Value);
+                        .AnyAsync(o => o.IsActive && o.RequestAreaId == requestAreaId);
 
                     if (hasOverrides)
                     {
                         overrideAreaIds = await _areaOrderOverride.GetAllAsNoTracking()
-                            .Where(o => o.IsActive && o.RequestAreaId == input.AreaId.Value)
+                            .Where(o => o.IsActive && o.RequestAreaId == requestAreaId)
                             .Select(o => o.AreaId)
                             .ToListAsync();
 
-                        var areaIds = new List<int> { input.AreaId.Value };
+                        var areaIds = new List<int> { requestAreaId };
                         areaIds.AddRange(overrideAreaIds);
 
                         effectiveCityId = await _areaRepository.GetAllAsNoTracking()
@@ -1797,7 +1798,7 @@ namespace SalamTech.BLL
                     else
                     {
                         effectiveCityId = await _areaRepository.GetAllAsNoTracking()
-                            .Where(a => a.Id == input.AreaId.Value)
+                            .Where(a => a.Id == requestAreaId)
                             .Select(a => (int?)a.CityId)
                             .FirstOrDefaultAsync();
 
@@ -1830,12 +1831,46 @@ namespace SalamTech.BLL
                         select wd.HealthEntityDoctor.DoctorId;
                 }
 
-                List<int> topDoctorIds = null;
+                var hasFeesFilter = input.FeesFrom.HasValue || input.FeesTo.HasValue;
 
-                if (hasDrName)
+                var feeAggQ = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                    .Where(t => !t.Inactive
+                             && t.DoctorWorkingDay != null
+                             && t.DoctorWorkingDay.HealthEntityDoctor != null
+                             && EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)).HasValue
+                             && EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)).HasValue)
+                    .GroupBy(t => new
+                    {
+                        DoctorId = EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)) ?? 0,
+                        ClinicId = EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)) ?? 0
+                    })
+                    .Select(g => new
+                    {
+                        g.Key.DoctorId,
+                        g.Key.ClinicId,
+                        MinFee = g.Min(t => (decimal?)t.Fees) ?? 0m,
+                        MaxFee = g.Max(t => (decimal?)t.Fees) ?? 0m
+                    });
+
+                if (input.FeesFrom.HasValue)
                 {
-                    topDoctorIds = await _doctorRepository.GetAllAsNoTracking()
-                        .Where(doc => doc.StatusId == 1 && (
+                    feeAggQ = feeAggQ.Where(x => x.MinFee >= input.FeesFrom.Value);
+                }
+
+                if (input.FeesTo.HasValue)
+                {
+                    feeAggQ = feeAggQ.Where(x => x.MaxFee <= input.FeesTo.Value);
+                }
+
+                var mainQ =
+                    from doc in _doctorRepository.GetAllAsNoTracking()
+                    from h in _healthEntityDoctorRepository.GetAllAsNoTracking()
+                    where
+                        EF.Property<int?>(h, nameof(HealthEntityDoctor.DoctorId)) == doc.Id
+                        && EF.Property<int?>(h, nameof(HealthEntityDoctor.HealthEntityId)).HasValue
+                        && doc.StatusId == 1 && doc.ProfileStatus == 4
+                        && h.HealthEntity.HealthEntityTypeId == 1
+                        && (!hasDrName || (
                             hasToken ? (
                                 ((doc.FullNameArNormalizedAll ?? "")
                                     .ToUpper().Replace(" ", "*").Replace(" ", "").Trim()
@@ -1905,131 +1940,9 @@ namespace SalamTech.BLL
                                     .StartsWith(inputArStar)
                             )
                         ))
-                        .Select(doc => doc.Id)
-                        .ToListAsync();
-
-                    if (!topDoctorIds.Any())
-                    {
-                        var sp = raw.IndexOf(' ');
-                        if (sp > 0)
-                        {
-                            var tok = raw.Substring(0, sp);
-                            var tokEnStar = tok.ToUpper().Replace(" ", "*");
-                            var tokArStar = ArNorm(tok).Replace(" ", "*");
-
-                            topDoctorIds = await _doctorRepository.GetAllAsNoTracking()
-                                .Where(doc => doc.StatusId == 1 && (
-                                    (doc.FullName ?? "").ToUpper().Replace(" ", "*").StartsWith(tokEnStar)
-                                    || (doc.NickName ?? "").ToUpper().Replace(" ", "*").StartsWith(tokEnStar)
-                                    || (doc.FullNameAr ?? "")
-                                        .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                                        .Replace("ى", "ي").Replace("ة", "ه")
-                                        .Replace("ؤ", "و").Replace("ئ", "ي")
-                                        .Replace(" ", "*").StartsWith(tokArStar)
-                                    || (doc.NickNameAr ?? "")
-                                        .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
-                                        .Replace("ى", "ي").Replace("ة", "ه")
-                                        .Replace("ؤ", "و").Replace("ئ", "ي")
-                                        .Replace(" ", "*").StartsWith(tokArStar)
-                                ))
-                                .Select(doc => doc.Id)
-                                .ToListAsync();
-                        }
-                    }
-
-                    if (!topDoctorIds.Any())
-                    {
-                        var fuzzyKey = NormalizeForFuzzy(raw);
-
-                        var allDocs = await _doctorRepository.GetAllAsNoTracking()
-                            .Where(d => d.StatusId == 1)
-                            .Select(d => new
-                            {
-                                d.Id,
-                                N1 = d.FullName,
-                                N2 = d.NickName,
-                                N3 = d.FullNameAr,
-                                N4 = d.NickNameAr
-                            })
-                            .ToListAsync();
-
-                        topDoctorIds = allDocs
-                            .Select(d => new
-                            {
-                                d.Id,
-                                Score = new[]
-                                {
-                            NormalizeForFuzzy(d.N1),
-                            NormalizeForFuzzy(d.N2),
-                            NormalizeForFuzzy(d.N3),
-                            NormalizeForFuzzy(d.N4)
-                                }
-                                .Where(n => !string.IsNullOrEmpty(n))
-                                .Select(n => Fuzz.TokenSetRatio(fuzzyKey, n))
-                                .DefaultIfEmpty(0)
-                                .Max()
-                            })
-                            .Where(x => x.Score >= 65)
-                            .OrderByDescending(x => x.Score)
-                            .Select(x => x.Id)
-                            .ToList();
-                    }
-
-                    if (!topDoctorIds.Any())
-                    {
-                        response.Data = new PagedResultDto<DoctorSearchOutputDto>
-                        {
-                            Items = new List<DoctorSearchOutputDto>(),
-                            TotalCount = 0
-                        };
-                        return response;
-                    }
-                }
-
-                var hasFeesFilter = input.FeesFrom.HasValue || input.FeesTo.HasValue;
-
-                var feeAggQ = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
-                    .Where(t => !t.Inactive
-                             && t.DoctorWorkingDay != null
-                             && t.DoctorWorkingDay.HealthEntityDoctor != null
-                             && EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)).HasValue
-                             && EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)).HasValue)
-                    .GroupBy(t => new
-                    {
-                        DoctorId = EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)) ?? 0,
-                        ClinicId = EF.Property<int?>(t.DoctorWorkingDay.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)) ?? 0
-                    })
-                    .Select(g => new
-                    {
-                        g.Key.DoctorId,
-                        g.Key.ClinicId,
-                        MinFee = g.Min(t => (decimal?)t.Fees) ?? 0m,
-                        MaxFee = g.Max(t => (decimal?)t.Fees) ?? 0m
-                    });
-
-                if (input.FeesFrom.HasValue)
-                {
-                    feeAggQ = feeAggQ.Where(x => x.MinFee >= input.FeesFrom.Value);
-                }
-
-                if (input.FeesTo.HasValue)
-                {
-                    feeAggQ = feeAggQ.Where(x => x.MaxFee <= input.FeesTo.Value);
-                }
-
-                var mainQ =
-                    from doc in _doctorRepository.GetAllAsNoTracking()
-                    join h in _healthEntityDoctorRepository.GetAllAsNoTracking()
-                        on doc.Id equals h.DoctorId
-                    where
-                        EF.Property<int?>(h, nameof(HealthEntityDoctor.DoctorId)).HasValue
-                        && EF.Property<int?>(h, nameof(HealthEntityDoctor.HealthEntityId)).HasValue
-                        && doc.StatusId == 1
-                        && h.HealthEntity.IsApproved == true
-                        && (topDoctorIds == null || topDoctorIds.Contains(doc.Id))
                         && !vacDocIdsQ.Contains(doc.Id)
                         && !_doctorVacationsRepository.GetAllAsNoTracking()
-                            .Any(v => v.ClinicID == h.HealthEntityId
+                            .Any(v => v.ClinicID == (EF.Property<int?>(h, nameof(HealthEntityDoctor.HealthEntityId)) ?? 0)
                                    && v.FromDate <= targetDate
                                    && v.ToDate >= targetDate)
                         && (!targetDate.HasValue
@@ -2053,10 +1966,10 @@ namespace SalamTech.BLL
                         && (effectiveCityId == null || (
                                 input.AreaId.HasValue
                                     ? (hasOverrides
-                                        ? (h.HealthEntity.AreaId.HasValue
-                                           && overrideAreaIds.Contains(h.HealthEntity.AreaId.Value))
-                                        : (h.HealthEntity.AreaId.HasValue
-                                           && cityAreaIds.Contains(h.HealthEntity.AreaId.Value)))
+                                                     ? (h.HealthEntity.AreaId.HasValue
+                                                         && overrideAreaIds.Contains(h.HealthEntity.AreaId ?? 0))
+                                                     : (h.HealthEntity.AreaId.HasValue
+                                                         && cityAreaIds.Contains(h.HealthEntity.AreaId ?? 0)))
                                     : ((effectiveCityId == 1 || effectiveCityId == 2)
                                         ? (h.HealthEntity.CityId == 1 || h.HealthEntity.CityId == 2)
                                         : h.HealthEntity.CityId == effectiveCityId)
@@ -2064,102 +1977,136 @@ namespace SalamTech.BLL
                     select new
                     {
                         doc.Id,
-                        DoctorName = lang == "en" ? doc.FullName : doc.FullNameAr,
-                        doc.FullName,
-                        doc.FullNameAr,
-                        doc.NickName,
-                        doc.NickNameAr,
+                        DoctorName = lang == "en"
+                            ? ((doc.FullName == null || doc.FullName == "") ? null : doc.FullName)
+                            : ((doc.FullNameAr == null || doc.FullNameAr == "") ? null : doc.FullNameAr),
+                        FullName = (doc.FullName == null || doc.FullName == "") ? null : doc.FullName,
+                        FullNameAr = (doc.FullNameAr == null || doc.FullNameAr == "") ? null : doc.FullNameAr,
+                        NickName = (doc.NickName == null || doc.NickName == "") ? null : doc.NickName,
+                        NickNameAr = (doc.NickNameAr == null || doc.NickNameAr == "") ? null : doc.NickNameAr,
                         GenderId = EF.Property<int?>(doc, nameof(Doctor.GenderId)) ?? 0,
-                        doc.Image,
+                        Image = (doc.Image == null || doc.Image == "") ? null : doc.Image,
                         doc.SpecialistId,
                         SeniorityOrder = doc.SeniorityLevel != null
                             ? (int?)doc.SeniorityLevel.SeniorityOrder
                             : null,
                         SpecialistName = lang == "en"
-                            ? (doc.Specialist != null ? (doc.Specialist.Name ?? "") : "")
-                            : (doc.Specialist != null ? (doc.Specialist.NameAr ?? "") : ""),
+                            ? (doc.Specialist != null
+                                ? ((doc.Specialist.Name == null || doc.Specialist.Name == "") ? null : doc.Specialist.Name)
+                                : null)
+                            : (doc.Specialist != null
+                                ? ((doc.Specialist.NameAr == null || doc.Specialist.NameAr == "") ? null : doc.Specialist.NameAr)
+                                : null),
                         SeniortyLvlName = lang == "en"
-                            ? (doc.SeniorityLevel != null ? (doc.SeniorityLevel.Name ?? "") : "")
-                            : (doc.SeniorityLevel != null ? (doc.SeniorityLevel.NameAr ?? "") : ""),
-                        ClinicId = EF.Property<int?>(h.HealthEntity, nameof(HealthEntity.Id)) ?? 0,
+                            ? (doc.SeniorityLevel != null
+                                ? ((doc.SeniorityLevel.Name == null || doc.SeniorityLevel.Name == "") ? null : doc.SeniorityLevel.Name)
+                                : null)
+                            : (doc.SeniorityLevel != null
+                                ? ((doc.SeniorityLevel.NameAr == null || doc.SeniorityLevel.NameAr == "") ? null : doc.SeniorityLevel.NameAr)
+                                : null),
+                        ClinicId = EF.Property<int?>(h, nameof(HealthEntityDoctor.HealthEntityId)) ?? 0,
                         ClinicName = lang == "en"
-                            ? (h.HealthEntity.Name ?? "")
-                            : (h.HealthEntity.NameAr ?? ""),
+                            ? ((h.HealthEntity.Name == null || h.HealthEntity.Name == "") ? null : h.HealthEntity.Name)
+                            : ((h.HealthEntity.NameAr == null || h.HealthEntity.NameAr == "") ? null : h.HealthEntity.NameAr),
                         Phone = h.HealthEntity.HealthEntityPhones
                             .Select(p => p.Phone)
-                            .FirstOrDefault() ?? "",
-                        Address = h.HealthEntity.Address ?? "",
+                            .Select(p => (p == null || p == "") ? null : p)
+                            .FirstOrDefault(),
+                        Address = (h.HealthEntity.Address == null || h.HealthEntity.Address == "")
+                            ? null
+                            : h.HealthEntity.Address,
                         AreaId = h.HealthEntity.AreaId,
                         AreaName = lang == "en"
-                            ? (h.HealthEntity.Area != null ? (h.HealthEntity.Area.Name ?? "") : "")
-                            : (h.HealthEntity.Area != null ? (h.HealthEntity.Area.NameAr ?? "") : ""),
+                            ? (h.HealthEntity.Area != null
+                                ? ((h.HealthEntity.Area.Name == null || h.HealthEntity.Area.Name == "") ? null : h.HealthEntity.Area.Name)
+                                : null)
+                            : (h.HealthEntity.Area != null
+                                ? ((h.HealthEntity.Area.NameAr == null || h.HealthEntity.Area.NameAr == "") ? null : h.HealthEntity.Area.NameAr)
+                                : null),
                         CityName = lang == "en"
-                            ? (h.HealthEntity.City != null ? (h.HealthEntity.City.Name ?? "") : "")
-                            : (h.HealthEntity.City != null ? (h.HealthEntity.City.NameAr ?? "") : ""),
+                            ? (h.HealthEntity.City != null
+                                ? ((h.HealthEntity.City.Name == null || h.HealthEntity.City.Name == "") ? null : h.HealthEntity.City.Name)
+                                : null)
+                            : (h.HealthEntity.City != null
+                                ? ((h.HealthEntity.City.NameAr == null || h.HealthEntity.City.NameAr == "") ? null : h.HealthEntity.City.NameAr)
+                                : null),
                         SubAreaName = h.HealthEntity.SubArea != null
                             ? (lang == "en"
-                                ? h.HealthEntity.SubArea.NameEn
-                                : h.HealthEntity.SubArea.NameAr)
-                            : "",
-                        ClinicLat = h.HealthEntity.Latitude ?? "",
-                        ClinicLng = h.HealthEntity.Longitude ?? "",
+                                ? ((h.HealthEntity.SubArea.NameEn == null || h.HealthEntity.SubArea.NameEn == "") ? null : h.HealthEntity.SubArea.NameEn)
+                                : ((h.HealthEntity.SubArea.NameAr == null || h.HealthEntity.SubArea.NameAr == "") ? null : h.HealthEntity.SubArea.NameAr))
+                            : null,
+                        ClinicLat = (h.HealthEntity.Latitude == null || h.HealthEntity.Latitude == "")
+                            ? null
+                            : h.HealthEntity.Latitude,
+                        ClinicLng = (h.HealthEntity.Longitude == null || h.HealthEntity.Longitude == "")
+                            ? null
+                            : h.HealthEntity.Longitude,
                         AreaRank = hasOverrides
                             ? (_areaOrderOverride.GetAllAsNoTracking()
                                 .Where(o => o.IsActive
-                                         && o.RequestAreaId == input.AreaId.Value
+                                         && o.RequestAreaId == requestAreaId
                                          && h.HealthEntity.AreaId.HasValue
-                                         && o.AreaId == h.HealthEntity.AreaId.Value)
+                                         && o.AreaId == (h.HealthEntity.AreaId ?? 0))
                                 .Select(o => (int?)o.Rank)
                                 .FirstOrDefault() ?? 999)
                             : 999
                     };
 
-                var filteredQ =
-                    from item in mainQ
-                    join fee in feeAggQ
-                        on new { DoctorId = item.Id, item.ClinicId }
-                        equals new { fee.DoctorId, fee.ClinicId }
-                        into feeJoin
-                    from fee in feeJoin.DefaultIfEmpty()
-                    select new
-                    {
-                        item.Id,
-                        item.DoctorName,
-                        item.FullName,
-                        item.FullNameAr,
-                        item.NickName,
-                        item.NickNameAr,
-                        item.GenderId,
-                        item.Image,
-                        item.SpecialistId,
-                        item.SeniorityOrder,
-                        item.SpecialistName,
-                        item.SeniortyLvlName,
-                        item.ClinicId,
-                        item.ClinicName,
-                        item.Phone,
-                        item.Address,
-                        item.AreaId,
-                        item.AreaName,
-                        item.CityName,
-                        item.SubAreaName,
-                        item.ClinicLat,
-                        item.ClinicLng,
-                        item.AreaRank,
-                        MinFee = fee != null ? fee.MinFee : 0m,
-                        MaxFee = fee != null ? fee.MaxFee : 0m,
-                        HasFeeMatch = fee != null
-                    };
-
-                if (hasFeesFilter)
+                if (mainQ == null)
                 {
-                    filteredQ = filteredQ.Where(x => x.HasFeeMatch);
+                    response.Data = new PagedResultDto<DoctorSearchOutputDto>
+                    {
+                        Items = new List<DoctorSearchOutputDto>(),
+                        TotalCount = 0
+                    };
+                    return response;
                 }
+
+               
+
+             
+                var  filteredQ =
+                        from item in mainQ
+                        join fee in feeAggQ
+                            on new { DoctorId = item.Id, item.ClinicId }
+                            equals new { fee.DoctorId, fee.ClinicId }
+                        select new
+                        {
+                            item.Id,
+                            item.DoctorName,
+                            item.FullName,
+                            item.FullNameAr,
+                            item.NickName,
+                            item.NickNameAr,
+                            item.GenderId,
+                            item.Image,
+                            item.SpecialistId,
+                            item.SeniorityOrder,
+                            item.SpecialistName,
+                            item.SeniortyLvlName,
+                            item.ClinicId,
+                            item.ClinicName,
+                            item.Phone,
+                            item.Address,
+                            item.AreaId,
+                            item.AreaName,
+                            item.CityName,
+                            item.SubAreaName,
+                            item.ClinicLat,
+                            item.ClinicLng,
+                            item.AreaRank,
+                            MinFee = (decimal?)fee.MinFee ?? 0m,
+                            MaxFee = (decimal?)fee.MaxFee ?? 0m,
+                            HasFeeMatch = true
+                        };
+               
+
+                var specialistIdFilter = input.SpecialistId;
 
                 var orderedQ = hasDrName
                     ? filteredQ
                         .OrderByDescending(x =>
-                            input.SpecialistId.HasValue && x.SpecialistId == input.SpecialistId.Value)
+                            specialistIdFilter.HasValue && x.SpecialistId == specialistIdFilter)
                         .ThenByDescending(x =>
                             isArabic
                                 ? (((x.FullNameAr ?? "").Replace("*", " ").StartsWith(raw))
@@ -2180,17 +2127,20 @@ namespace SalamTech.BLL
                         .ThenBy(x => x.AreaRank)
                     : filteredQ
                         .OrderByDescending(x =>
-                            input.SpecialistId.HasValue && x.SpecialistId == input.SpecialistId.Value)
+                            specialistIdFilter.HasValue && x.SpecialistId == specialistIdFilter)
                         .ThenBy(x => x.SeniorityOrder ?? 999)
                         .ThenBy(x => x.AreaRank)
                         .ThenBy(x => x.DoctorName ?? x.FullName ?? x.FullNameAr);
 
-                var totalCount = await filteredQ.CountAsync();
+
 
                 var page = await orderedQ
                     .Skip(input.SkipCount)
                     .Take(input.MaxResultCount)
                     .ToListAsync();
+
+                var totalCount =  page.Count();
+
 
                 if (!page.Any())
                 {
@@ -2248,16 +2198,18 @@ namespace SalamTech.BLL
                 var fees = await _doctorWorkingDayRepository.GetAllAsNoTracking()
                     .Where(wd => wd.DayId == dayNo
                               && wd.HealthEntityDoctor != null
-                              && drIdSet.Contains(wd.HealthEntityDoctor.DoctorId)
-                              && clinicIds.Contains(wd.HealthEntityDoctor.HealthEntityId))
+                              && EF.Property<int?>(wd.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)).HasValue
+                              && EF.Property<int?>(wd.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)).HasValue
+                              && drIdSet.Contains(EF.Property<int?>(wd.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)) ?? 0)
+                              && clinicIds.Contains(EF.Property<int?>(wd.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)) ?? 0))
                     .SelectMany(wd => wd.DoctorWorkingDayTimes
                         .Where(t => !t.Inactive
                                  && (input.FeesFrom == null || t.Fees >= input.FeesFrom)
                                  && (input.FeesTo == null || t.Fees <= input.FeesTo))
                         .Select(t => new
                         {
-                            DoctorId = wd.HealthEntityDoctor.DoctorId,
-                            ClinicId = wd.HealthEntityDoctor.HealthEntityId,
+                            DoctorId = EF.Property<int?>(wd.HealthEntityDoctor, nameof(HealthEntityDoctor.DoctorId)) ?? 0,
+                            ClinicId = EF.Property<int?>(wd.HealthEntityDoctor, nameof(HealthEntityDoctor.HealthEntityId)) ?? 0,
                             t.Fees
                         }))
                     .ToListAsync();

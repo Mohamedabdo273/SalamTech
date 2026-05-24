@@ -17,7 +17,7 @@ namespace SalamTech.BLL.Interfaces
         Task<ZohoDoctorDto> GetDoctorFromZohoByIdAsync(string zohoId);
         Task<ZohoDoctorDto> GetDoctorFromZohoByMobileAsync(string mobile);
         Task<bool> UpsertDoctorFromZohoAsync(string zohoId, string mobile = null);
-        Task<bool> CreateDoctorFromZohoAsync(string mobile = null);
+        Task<bool> CreateDoctorFromZohoAsync(string zohoId = null, string mobile = null);
         Task<bool> UpdateDoctorFromZohoAsync(string zohoId, string mobile = null);
         Task<int> ImportUsersFromZohoAsync();
         Task<IEnumerable<string>> GetAllSpecialistNamesAsync();

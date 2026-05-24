@@ -7,12 +7,15 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using OfficeOpenXml;
 using SalamTech.BLL;
+using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
 using SalamTech.BLL.Interfaces;
 using SalamTech.Core.Entities;
 using SalamTech.DTO;
 using SalamTech.DTO.Day;
+using SalamTech.DTO.DoctorExcel;
 using SalamTech.DTO.DoctorRate;
 using SalamTech.DTO.HealthEntityDto;
 using SalamTech.DTO.QandA;
@@ -39,6 +42,7 @@ namespace SalamTech.API.Controllers
         public readonly IDoctorBLL _doctorBLL;
         public readonly ILookUpBLL _lookUpBLL;
         public readonly IDoctorWebhookService _doctorWebhookService;
+        private readonly IUserBLL _userBLL;
         private readonly IConfiguration _configuration;
         /// <summary>
         /// 
@@ -46,13 +50,14 @@ namespace SalamTech.API.Controllers
         /// <param name="doctorBLL"></param>
         /// <param name="lookUpBLL"></param>
         /// <param name="doctorWebhookService"></param>
-        public DoctorController(IDoctorBLL doctorBLL, ILookUpBLL lookUpBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration)
+        public DoctorController(IDoctorBLL doctorBLL, ILookUpBLL lookUpBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration, IUserBLL userBLL)
         {
 
             _doctorBLL = doctorBLL;
             _lookUpBLL = lookUpBLL;
             _doctorWebhookService = doctorWebhookService;
             _configuration = configuration;
+            _userBLL = userBLL;
 
         }
         #region Admin panel APIs
@@ -647,15 +652,16 @@ namespace SalamTech.API.Controllers
             }
             else
             {
-                return BadRequest(
+                var response = await _doctorBLL.CreateDoctorCertificate(createDoctorCertificateDto, int.Parse(userId), null, false);
 
-                           new BaseResponse()
-                           {
-
-                               Message = ErrorMessage.UplaodCertificateImage,
-                               MessageCode = StatusCodes.Status406NotAcceptable,
-                               Sucess = false
-                           }); ; ;
+                if (response.Success)
+                {
+                    return Ok(response);
+                }
+                else
+                {
+                    return BadRequest(response);
+                }
             }
         }
 
@@ -822,6 +828,143 @@ namespace SalamTech.API.Controllers
                       });
                 }
 
+            }
+        }
+
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<ActionResult<IResponse<DoctorCertificateExcelUpdateResultDto>>> UpdateDoctorCertificateUrlsFromExcel(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return BadRequest(new Response<DoctorCertificateExcelUpdateResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status400BadRequest,
+                    Message = "Please provide a valid Excel file"
+                });
+            }
+
+            var fileExtension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (fileExtension != ".xlsx" && fileExtension != ".xls")
+            {
+                return BadRequest(new Response<DoctorCertificateExcelUpdateResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status400BadRequest,
+                    Message = "Please provide an Excel file (.xlsx or .xls)"
+                });
+            }
+
+            var expectedHeaders = new List<string>
+            {
+                "Phone",
+                "FullName",
+                "FullNameAr",
+                "SyndicateId",
+                "Url"
+            };
+
+            try
+            {
+                using (var stream = new MemoryStream())
+                {
+                    await file.CopyToAsync(stream);
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var worksheet = package.Workbook.Worksheets.FirstOrDefault();
+                        var rowCount = worksheet?.Dimension?.Rows ?? 0;
+                        var columnCount = worksheet?.Dimension?.Columns ?? 0;
+
+                        if (worksheet == null || rowCount <= 1)
+                        {
+                            return BadRequest(new Response<DoctorCertificateExcelUpdateResultDto>
+                            {
+                                Success = false,
+                                MessageCode = StatusCodes.Status400BadRequest,
+                                Message = "Excel file must contain header and at least one data row"
+                            });
+                        }
+
+                        var foundHeaders = new List<string>();
+                        for (int col = 1; col <= expectedHeaders.Count; col++)
+                        {
+                            foundHeaders.Add(worksheet.Cells[1, col].Text?.Trim() ?? string.Empty);
+                        }
+
+                        var mismatchedColumns = new List<string>();
+                        for (int i = 0; i < expectedHeaders.Count; i++)
+                        {
+                            var expected = NormalizeExcelHeader(expectedHeaders[i]);
+                            var actual = NormalizeExcelHeader(foundHeaders.ElementAtOrDefault(i) ?? string.Empty);
+                            if (!string.Equals(expected, actual, StringComparison.Ordinal))
+                            {
+                                mismatchedColumns.Add($"Column {i + 1}: expected '{expectedHeaders[i]}' but found '{foundHeaders.ElementAtOrDefault(i) ?? string.Empty}'");
+                            }
+                        }
+
+                        if (columnCount < expectedHeaders.Count)
+                        {
+                            mismatchedColumns.Add($"Excel sheet has {columnCount} columns, expected at least {expectedHeaders.Count}");
+                        }
+
+                        if (mismatchedColumns.Any())
+                        {
+                            return BadRequest(new Response<DoctorCertificateExcelUpdateResultDto>
+                            {
+                                Success = false,
+                                MessageCode = StatusCodes.Status400BadRequest,
+                                Message = string.Join(" | ", mismatchedColumns)
+                            });
+                        }
+
+                        var rows = new List<DoctorCertificateExcelRowUpdateDto>();
+                        for (int row = 2; row <= rowCount; row++)
+                        {
+                            var phone = worksheet.Cells[row, 1].Text?.Trim() ?? string.Empty;
+                            var fullName = worksheet.Cells[row, 2].Text?.Trim() ?? string.Empty;
+                            var fullNameAr = worksheet.Cells[row, 3].Text?.Trim() ?? string.Empty;
+                            var syndicateId = worksheet.Cells[row, 4].Text?.Trim() ?? string.Empty;
+                            var url = worksheet.Cells[row, 5].Text?.Trim() ?? string.Empty;
+
+                            if (string.IsNullOrWhiteSpace(phone)
+                                && string.IsNullOrWhiteSpace(fullName)
+                                && string.IsNullOrWhiteSpace(fullNameAr)
+                                && string.IsNullOrWhiteSpace(syndicateId)
+                                && string.IsNullOrWhiteSpace(url))
+                            {
+                                continue;
+                            }
+
+                            rows.Add(new DoctorCertificateExcelRowUpdateDto
+                            {
+                                RowNumber = row,
+                                Phone = phone,
+                                FullName = fullName,
+                                FullNameAr = fullNameAr,
+                                SyndicateId = syndicateId,
+                                Url = url
+                            });
+                        }
+
+                        var response = await _doctorBLL.UpdateDoctorCertificateUrlsFromExcelAsync(rows);
+                        if (response.Success)
+                        {
+                            return Ok(response);
+                        }
+
+                        return BadRequest(response);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<DoctorCertificateExcelUpdateResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status500InternalServerError,
+                    Message = $"Error processing Excel file: {ex.Message}"
+                });
             }
         }
 
@@ -1540,6 +1683,40 @@ namespace SalamTech.API.Controllers
 
         }
 
+        [Route("[action]/{doctorId}")]
+        [HttpDelete]
+        public async Task<ActionResult<OperationStatues>> DeleteDoctorWithRelations(int doctorId)
+        {
+            var userId = GetUserIdFromToken();
+            if (string.IsNullOrEmpty(userId))
+            {
+                return Unauthorized(new BaseResponse
+                {
+                    Message = "User not authenticated",
+                    MessageCode = StatusCodes.Status401Unauthorized,
+                    Sucess = false
+                });
+            }
+
+            var userResponse = await _userBLL.GetUser(int.Parse(userId));
+            if (userResponse == null || userResponse.Data == null || userResponse.Data.RoleID != 1)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new BaseResponse
+                {
+                    Message = "You are not authorized to delete doctor. Only Admin users can perform this action.",
+                    MessageCode = StatusCodes.Status403Forbidden,
+                    Sucess = false
+                });
+            }
+
+            var response = await _doctorBLL.DeleteDoctorWithRelations(doctorId);
+
+            if (response.Success)
+                return Ok(response);
+
+            return BadRequest(response);
+        }
+
         [Route("[action]")]
         [HttpGet]
         public async Task<ActionResult<List<GetDoctorVideoDto>>> GetDoctorVideos([FromQuery] int DoctorID)
@@ -1654,6 +1831,14 @@ namespace SalamTech.API.Controllers
             });
 
             return blobClient.Uri.ToString();
+        }
+
+        private static string NormalizeExcelHeader(string header)
+        {
+            if (string.IsNullOrWhiteSpace(header))
+                return string.Empty;
+
+            return header.Trim().Replace(" ", string.Empty).ToLowerInvariant();
         }
 
         ///// <summary>

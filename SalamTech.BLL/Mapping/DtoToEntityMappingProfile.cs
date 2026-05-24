@@ -77,7 +77,9 @@ namespace SalamTech.BLL.Mapping
             CreateMap<UpdateDoctorProfile, Doctor>();
                 // .AfterMap((src, dest, context) => dest.User.Email = src.Email);
             CreateMap<CreateDoctorCertificateDto, DoctorCertificate>();
-            CreateMap<UpdateDoctorCertificateDto, DoctorCertificate>().ForMember(dest => dest.CreatedDate, opts => opts.MapFrom(aa => DateTime.UtcNow));
+            CreateMap<UpdateDoctorCertificateDto, DoctorCertificate>()
+                .ForMember(dest => dest.CreatedDate, opts => opts.MapFrom(aa => DateTime.UtcNow))
+                .ForMember(dest => dest.Year, opts => opts.Condition(src => src.Year.HasValue));
             CreateMap<CreateDoctorCertificatePolyclinicDto, DoctorCertificate>();
              CreateMap<DoctorDocumentDto, DoctorDocument>();
             CreateMap<CreateDoctorDocumentDto, DoctorDocument>();
@@ -187,6 +189,7 @@ namespace SalamTech.BLL.Mapping
             CreateMap<CreateMonitoringDeviceLevelDto, MonitoringDeviceLevel>()
                 .ForMember(dest => dest.Image, opts => opts.Ignore());
             CreateMap<CreateMonitoringDeviceDto, MonitoringDevice>();
+            CreateMap<CreateDailyInformationDto, DailyInformation>();
             CreateMap<CreateMonitoringDeviceRequestDto, MonitoringDeviceRequest>();
             CreateMap<CreateNursingServiceDto, NursingService>()
                 .ForMember(dest => dest.FromDay, opt => opt.Ignore())

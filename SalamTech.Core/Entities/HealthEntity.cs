@@ -48,7 +48,6 @@ namespace SalamTech.Core.Entities
         public int? FollowUp_Period { get; set; }
         public Guid Code { get; set; }
         public string? ZohoRecordId { get; set; }
-
         public virtual SubArea? SubArea { get; set; }
         public virtual Area? Area { get; set; }
         public virtual City? City { get; set; }

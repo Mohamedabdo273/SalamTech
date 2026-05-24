@@ -152,14 +152,19 @@ namespace SalamTech.API
             services.AddScoped<IMonitoringDeviceLevelBLL, MonitoringDeviceLevelBLL>();
             services.AddScoped<IMonitoringDeviceBLL, MonitoringDeviceBLL>();
             services.AddScoped<IMonitoringDeviceRequestBLL, MonitoringDeviceRequestBLL>();
+            services.AddScoped<IMonitoringDeviceConfirmationBLL, MonitoringDeviceConfirmationBLL>();
+            services.AddScoped<IDailyInformationBLL, DailyInformationBLL>();
             
             // Register Zoho CRM service with proper configuration
             services.Configure<SalamTech.DTO.ZohoCRM.ZohoSettings>(Configuration.GetSection("Zoho"));
             services.AddScoped<IZohoCrmService, ZohoCrmService>();
+            services.AddScoped<IZohoRegistrationService, ZohoRegistrationService>();
             services.AddScoped<IZohoProductService, ZohoProductService>();
+            services.AddScoped<IZohoOffersService, ZohoOffersService>();
             services.AddScoped<IZohoClinicScheduleService, ZohoClinicScheduleService>();
             services.AddScoped<IDoctorWebhookService, DoctorWebhookService>();
             services.AddScoped<IPolyClinicService, PolyClinicService>();
+            services.AddScoped<IZohoPolyClinicRegistrationService, ZohoPolyClinicRegistrationService>();
             services.AddScoped<IPolyClinic, PolyClinic>();
             
             // Register Zoho Token Refresh Background Service (refreshes token every 23 hours)

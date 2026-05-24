@@ -13,6 +13,7 @@ using SalamTech.DTO;
 using SalamTech.DTO.Appointment;
 using SalamTech.DTO.DoctorRate;
 using SalamTech.DTO.DoctorSearchOutput;
+using SalamTech.DTO.DoctorExcel;
 using SalamTech.DTO.HealthEntityDto;
 using SalamTech.DTO.Offers;
 using SalamTech.DTO.Patient;
@@ -1742,7 +1743,7 @@ namespace SalamTech.BLL
         public async Task<IResponse<GetDoctorCertificateDto>> UpdateDoctorCertificate(UpdateDoctorCertificateDto updateDoctorCertificateDto, int userId, string certificateUrl)
         {
             var response = new Response<GetDoctorCertificateDto>();
-            var validator = new DoctorCertificateDtoValidation();
+            var validator = new UpdateDoctorCertificateDtoValidation();
             var user = _userRepository.GetById(userId);
             var result = validator.Validate(updateDoctorCertificateDto);
             if (result.IsValid)
@@ -1761,7 +1762,7 @@ namespace SalamTech.BLL
                             TitleAr = c.TitleAr ?? string.Empty,
                             Description = c.Description ?? string.Empty,
                             DescriptionAr = c.DescriptionAr ?? string.Empty,
-                            CertificateUrl = c.CertificateUrl ?? string.Empty,
+                            CertificateUrl = c.CertificateUrl,
                             c.Year,
                             c.CreatedDate
                         })
@@ -1811,7 +1812,11 @@ namespace SalamTech.BLL
                         {
                             doctorCertificateEntity = _mapper.Map(updateDoctorCertificateDto, doctorCertificateEntity);
 
-                            if (!string.IsNullOrEmpty(certificateUrl))
+                            // Allow clearing year when request sends it as null/empty.
+                            doctorCertificateEntity.Year = updateDoctorCertificateDto.Year;
+
+                            // Keep existing image URL if request does not include a new image.
+                            if (!string.IsNullOrWhiteSpace(certificateUrl))
                             {
                                 doctorCertificateEntity.CertificateUrl = Uri.IsWellFormedUriString(certificateUrl, UriKind.Absolute)
                                     ? certificateUrl
@@ -1928,6 +1933,138 @@ namespace SalamTech.BLL
             }
             return response;
         }
+
+        public async Task<IResponse<DoctorCertificateExcelUpdateResultDto>> UpdateDoctorCertificateUrlsFromExcelAsync(List<DoctorCertificateExcelRowUpdateDto> rows)
+        {
+            var response = new Response<DoctorCertificateExcelUpdateResultDto>();
+            var result = new DoctorCertificateExcelUpdateResultDto();
+
+            if (rows == null || !rows.Any())
+            {
+                response.Success = false;
+                response.MessageCode = 400;
+                response.Message = "No rows found to process";
+                response.Data = result;
+                return response;
+            }
+
+            try
+            {
+                var orderedRows = rows
+                    .Where(r => r != null)
+                    .OrderBy(r => r.RowNumber)
+                    .ToList();
+
+                result.TotalRows = orderedRows.Count;
+
+                foreach (var row in orderedRows)
+                {
+                    result.ProcessedRows++;
+
+                    if (string.IsNullOrWhiteSpace(row.SyndicateId))
+                    {
+                        result.Errors.Add($"Row {row.RowNumber}: SyndicateId is required");
+                    }
+                }
+
+                var validRows = orderedRows
+                    .Where(r => !string.IsNullOrWhiteSpace(r.SyndicateId))
+                    .GroupBy(r => r.SyndicateId.Trim())
+                    .ToList();
+
+                foreach (var doctorRows in validRows)
+                {
+                    var syndicateId = doctorRows.Key;
+
+                    var doctor = await _doctorRepository
+                        .Where(d => d.SyndicateId == syndicateId)
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync();
+
+                    if (doctor == null)
+                    {
+                        foreach (var row in doctorRows)
+                        {
+                            result.Errors.Add($"Row {row.RowNumber}: Doctor not found for SyndicateId '{syndicateId}'");
+                        }
+
+                        continue;
+                    }
+
+                    var certificates = await _doctorCertificateRepository
+                        .Where(c => c.DoctorId == doctor.Id)
+                        .Select(c => new
+                        {
+                            c.Id,
+                            c.CreatedDate
+                        })
+                        .OrderBy(c => c.CreatedDate ?? DateTime.MinValue)
+                        .ThenBy(c => c.Id)
+                        .ToListAsync();
+
+                    if (certificates.Count == 0)
+                    {
+                        foreach (var row in doctorRows)
+                        {
+                            result.Errors.Add($"Row {row.RowNumber}: No certificates found for doctor '{doctor.FullName}' (SyndicateId '{syndicateId}')");
+                        }
+
+                        continue;
+                    }
+
+                    int certificateIndex = 0;
+                    foreach (var row in doctorRows.OrderBy(r => r.RowNumber))
+                    {
+                        if (certificateIndex >= certificates.Count)
+                        {
+                            result.Errors.Add($"Row {row.RowNumber}: Doctor '{doctor.FullName}' has only {certificates.Count} certificate(s), cannot map more rows");
+                            continue;
+                        }
+
+                        var targetCertificate = certificates[certificateIndex];
+                        certificateIndex++;
+
+                        if (string.IsNullOrWhiteSpace(row.Url))
+                        {
+                            result.Errors.Add($"Row {row.RowNumber}: Url is required");
+                            continue;
+                        }
+
+                        var certificateToUpdate = new DoctorCertificate
+                        {
+                            Id = targetCertificate.Id,
+                            CertificateUrl = row.Url.Trim()
+                        };
+
+                        _doctorCertificateRepository.Update(
+                            certificateToUpdate,
+                            new System.Linq.Expressions.Expression<Func<DoctorCertificate, object>>[]
+                            {
+                                x => x.CertificateUrl
+                            });
+                        _unitOfWork.Commit();
+                        result.UpdatedRows++;
+                    }
+                }
+
+                result.FailedRows = result.TotalRows - result.UpdatedRows;
+                response.Data = result;
+                response.Success = result.Errors.Count == 0;
+                response.MessageCode = response.Success ? 200 : 400;
+                response.Message = $"Processed {result.ProcessedRows} row(s). Updated: {result.UpdatedRows}, Failed: {result.FailedRows}";
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = $"Error processing certificate URL import: {ex.Message}";
+                response.Data = result;
+            }
+
+            return response;
+        }
+
         public async Task<IResponse<List<GetDoctorCertificateDto>>> GetDoctorCertificateByDoctorID(int DoctorID)
         {
             var response = new Response<List<GetDoctorCertificateDto>>();
@@ -2791,6 +2928,40 @@ namespace SalamTech.BLL
                         }
                     }
                 }
+
+                // Remove duplicated values in response lists.
+                data.HealthEntityPhoneDtos = (data.HealthEntityPhoneDtos ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                data.HealthEntityFeaturesDtos = (data.HealthEntityFeaturesDtos ?? new List<int>())
+                    .Distinct()
+                    .ToList();
+
+                data.HealthEntityFeaturesNamesDtos = (data.HealthEntityFeaturesNamesDtos ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                data.HealthEntityServices = (data.HealthEntityServices ?? new List<int>())
+                    .Distinct()
+                    .ToList();
+
+                data.HealthEntityServiceName = (data.HealthEntityServiceName ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                data.HealthEntityInsID = (data.HealthEntityInsID ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                data.HealthEntityInsName = (data.HealthEntityInsName ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
 
             
                 // Set success response
@@ -4930,44 +5101,26 @@ namespace SalamTech.BLL
                 doctorEntity.User.Email = doctorCSProfileDto.Email;
                 doctorEntity.User.Phone = doctorCSProfileDto.Phone;
 
-                // التعامل مع التخصصات الفرعية
-                if (doctorCSProfileDto.DoctorSubSpecialist != null && doctorCSProfileDto.DoctorSubSpecialist.Any())
+                // حذف كل التخصصات الفرعية الحالية وإضافة الجديدة
+                var existingSubSpecialties = await _doctorSubSpecialistRepository
+                    .GetAll()
+                    .Where(ds => ds.DoctorId == doctorEntity.Id)
+                    .ToListAsync();
+
+                foreach (var subSpecialty in existingSubSpecialties)
                 {
-                    // الحصول على التخصصات الحالية
-                    var existingSubSpecialties = await _doctorSubSpecialistRepository
-                        .GetAll()
-                        .Where(ds => ds.DoctorId == doctorEntity.Id)
-                        .ToListAsync();
+                    _doctorSubSpecialistRepository.Delete(subSpecialty);
+                }
 
-                    // تحديث التخصصات الموجودة فقط
-                    foreach (var subSpecialty in existingSubSpecialties)
+                if (doctorCSProfileDto.DoctorSubSpecialist != null)
+                {
+                    foreach (var subId in doctorCSProfileDto.DoctorSubSpecialist)
                     {
-                        // إذا كان التخصص الحالي غير موجود في القائمة الجديدة، تخطيه
-                        if (!doctorCSProfileDto.DoctorSubSpecialist.Contains(subSpecialty.SubSpecialistId))
-                        {
-                            continue;
-                        }
-
-                        // يمكنك تحديث أي خصائص إضافية هنا إذا لزم الأمر
-                        // subSpecialty.SomeProperty = newValue;
-
-                        _doctorSubSpecialistRepository.Update(subSpecialty);
-                    }
-
-                    // إضافة التخصصات الجديدة فقط
-                    var existingSubSpecialtyIds = existingSubSpecialties.Select(s => s.SubSpecialistId).ToList();
-                    var newSubSpecialties = doctorCSProfileDto.DoctorSubSpecialist
-                        .Where(id => !existingSubSpecialtyIds.Contains(id))
-                        .Select(subId => new DoctorSubSpecialist
+                        await _doctorSubSpecialistRepository.AddAsync(new DoctorSubSpecialist
                         {
                             DoctorId = doctorEntity.Id,
                             SubSpecialistId = subId
-                        })
-                        .ToList();
-
-                    foreach (var newSubSpecialty in newSubSpecialties)
-                    {
-                        await _doctorSubSpecialistRepository.AddAsync(newSubSpecialty);
+                        });
                     }
                 }
 
@@ -5583,6 +5736,123 @@ namespace SalamTech.BLL
                 response.MessageCode = 500;
                 response.Message = ErrorMessage.InternalServerError + " - " + ex.Message;
             }
+            return response;
+        }
+
+        public async Task<IResponse<OperationStatues>> DeleteDoctorWithRelations(int doctorId)
+        {
+            var response = new Response<OperationStatues>();
+            try
+            {
+                var doctor = await _doctorRepository.GetByIdAsync(doctorId);
+                if (doctor == null)
+                {
+                    response.Data = new OperationStatues { Statues = false };
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.DataNotFound;
+                    return response;
+                }
+
+                var userId = doctor.UserId;
+
+                // Direct relations
+                _patientFavoirtDoctorRepository.Delete(x => x.DoctorId == doctorId);
+                _doctor_VideosRepository.Delete(x => x.DoctorID == doctorId);
+                _qandaAnswersRepository.Delete(x => x.DoctorID == doctorId);
+                _doctorSubSpecialistRepository.Delete(x => x.DoctorId == doctorId);
+                _doctorCertificateRepository.Delete(x => x.DoctorId == doctorId);
+                _doctorDocumentRepository.Delete(x => x.DoctorId == doctorId);
+                _doctorMedicalExaminationTypeRepository.Delete(x => x.DoctorId == doctorId);
+
+                // Doctor-working schedule relations
+                var healthEntityDoctors = _healthEntityDoctorRepository.Where(x => x.DoctorId == doctorId).ToList();
+                foreach (var healthEntityDoctor in healthEntityDoctors)
+                {
+                    var workingDays = _doctorWorkingDayRepository
+                        .Where(x => x.HealthEntityDoctorId == healthEntityDoctor.Id)
+                        .ToList();
+
+                    foreach (var workingDay in workingDays)
+                    {
+                        var workingDayTimes = _doctorWorkingDayTimeRepository
+                            .Where(x => x.DoctorWorkingDayId == workingDay.Id)
+                            .ToList();
+
+                        foreach (var workingDayTime in workingDayTimes)
+                        {
+                            _patientAppointmentRepository.Delete(x => x.DoctorWorkingDayTimeId == workingDayTime.Id);
+                            _doctorWorkingDayTimeRepository.Delete(workingDayTime);
+                        }
+
+                        _doctorWorkingDayRepository.Delete(workingDay);
+                    }
+
+                    _healthEntityDoctorRepository.Delete(healthEntityDoctor);
+                }
+
+                // Any remaining appointments linked by DoctorId
+                _patientAppointmentRepository.Delete(x => x.DoctorId == doctorId);
+
+                // Finally delete doctor and linked user
+                _doctorRepository.Delete(doctor);
+
+                if (userId > 0)
+                {
+                    // Clear audit rows that reference this user before deleting the user row.
+                    var userChangeLogIds = _changeLogRepository
+                        .Where(x => x.userID == userId)
+                        .Select(x => x.id)
+                        .ToList();
+
+                    if (userChangeLogIds.Any())
+                    {
+                        // Delete dependent details first and commit before deleting parent ChangeLog rows
+                        // to avoid FK_ChangeLog_Details_ChangeLog ordering issues.
+                        var userChangeLogDetails = _ChangeLog_DetailsRepository
+                            .Where(x => userChangeLogIds.Contains(x.ChangeID))
+                            .ToList();
+
+                        foreach (var detail in userChangeLogDetails)
+                        {
+                            _ChangeLog_DetailsRepository.Delete(detail);
+                        }
+
+                        _unitOfWork.Commit();
+
+                        var userChangeLogs = _changeLogRepository
+                            .Where(x => userChangeLogIds.Contains(x.id))
+                            .ToList();
+
+                        foreach (var log in userChangeLogs)
+                        {
+                            _changeLogRepository.Delete(log);
+                        }
+
+                        _unitOfWork.Commit();
+                    }
+
+                    var user = await _userRepository.GetByIdAsync(userId);
+                    if (user != null)
+                        _userRepository.Delete(user);
+                }
+
+                _unitOfWork.Commit();
+
+                response.Data = new OperationStatues { Statues = true };
+                response.Success = true;
+                response.MessageCode = 200;
+                response.Message = "Doctor and all related records deleted successfully";
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Data = new OperationStatues { Statues = false };
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError + " - " + ex.Message;
+            }
+
             return response;
         }
 
@@ -7478,9 +7748,16 @@ namespace SalamTech.BLL
             {
                 var doctorCertificate = _mapper.Map<DoctorCertificate>(createDoctorCertificateDto);
                 doctorCertificate.DoctorId = DoctorID;
-                doctorCertificate.CertificateUrl = Uri.IsWellFormedUriString(certificateUrl, UriKind.Absolute)
-                    ? certificateUrl
-                    : ImagePathHelper.ToBlobImageUrl(certificateUrl);
+                if (string.IsNullOrWhiteSpace(certificateUrl))
+                {
+                    doctorCertificate.CertificateUrl = null;
+                }
+                else
+                {
+                    doctorCertificate.CertificateUrl = Uri.IsWellFormedUriString(certificateUrl, UriKind.Absolute)
+                        ? certificateUrl
+                        : ImagePathHelper.ToBlobImageUrl(certificateUrl);
+                }
                 var outputEntity = await _doctorCertificateRepository.AddAsync(doctorCertificate);
 
 

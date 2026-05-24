@@ -50,7 +50,11 @@ namespace SalamTech.DTO.ZohoCRM
 
         [JsonPropertyName("Asst_Phone")]
         public string AssistantPhone { get; set; }
-        
+
+
+        [JsonPropertyName("Country")]
+        public string Country { get; set; }
+
         [JsonPropertyName("Description")]
         public string Description { get; set; }
         
@@ -76,12 +80,22 @@ namespace SalamTech.DTO.ZohoCRM
         
         [JsonPropertyName("Doctor_Stage")]
         public string DoctorStage { get; set; }
+
+        [JsonPropertyName("Doctor_Stage1")]
+        public string DoctorStage1 { get; set; }
         
         [JsonPropertyName("First_Name")]
         public string FirstName { get; set; }
         
         [JsonPropertyName("Middel_Name")]
         public string MiddleName { get; set; }
+
+        [JsonIgnore]
+        public string Middel_Name
+        {
+            get => MiddleName;
+            set => MiddleName = value;
+        }
         
         [JsonPropertyName("Last_Name")]
         public string LastName { get; set; }
@@ -190,8 +204,7 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("Connected_To__s")]
         public object ConnectedTo { get; set; }
 
-        [JsonPropertyName("Country")]
-        public string Country { get; set; }
+       
 
         [JsonPropertyName("Department")]
         public string Department { get; set; }
@@ -408,6 +421,7 @@ namespace SalamTech.DTO.ZohoCRM
         }
 
         [JsonPropertyName("Tag")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
         public string Tag { get; set; }
 
         [JsonPropertyName("Title")]

@@ -269,15 +269,28 @@ namespace SalamTech.API.Controllers
             }
             else
             {
-                return BadRequest(
+                var response = await _doctorBLL.CreateDoctorCertificateCS(createDoctorCertificateByCSDto, null, createDoctorCertificateByCSDto.DoctorID);
+                if (response != null)
+                {
+                    if (response.Success)
+                    {
+                        return Ok(response);
+                    }
+                    else
+                    {
+                        return BadRequest(response);
+                    }
 
-                           new BaseResponse()
-                           {
+                }
+                else
+                {
+                    return Unauthorized(
+                      new BaseResponse()
+                      {
 
-                               Message = ErrorMessage.UplaodCertificateImage,
-                               MessageCode = StatusCodes.Status406NotAcceptable,
-                               Sucess = false
-                           }); ; ;
+                          MessageCode = StatusCodes.Status404NotFound,
+                      });
+                }
 
             }
         }

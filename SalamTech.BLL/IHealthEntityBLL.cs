@@ -52,5 +52,6 @@ namespace SalamTech.BLL
         Task<IResponse<OperationStatues>> DeleteLabAvailability(int id);
         Task<IResponse<OperationStatues>> CreateHealthEntityFromImport(HealthEntity healthEntity);
         Task<IResponse<UpdateHealthEntityAddressExcelResultDto>> UpdateHealthEntityAddressFromExcel(List<UpdateHealthEntityAddressDto> addressUpdates);
+        Task<IResponse<UpdateHealthEntityNameExcelResultDto>> UpdateHealthEntityNameFromExcel(List<UpdateHealthEntityNameDto> nameUpdates);
     }
 }

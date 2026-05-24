@@ -23,6 +23,7 @@ namespace SalamTech.API.Controllers
         private readonly IZohoCrmService _zohoCrmService;
         private readonly ILogger<ZohoCrmController> _logger;
         private readonly IZohoProductService _zohoProductService;
+        private readonly IZohoOffersService _zohoOffersService;
         private readonly IZohoClinicScheduleService _zohoClinicScheduleService;
         private readonly IDoctorWebhookService _doctorWebhookService;
 
@@ -30,12 +31,14 @@ namespace SalamTech.API.Controllers
             IZohoCrmService zohoCrmService,
             ILogger<ZohoCrmController> logger,
             IZohoProductService zohoProductService,
+            IZohoOffersService zohoOffersService,
             IZohoClinicScheduleService zohoClinicScheduleService,
             IDoctorWebhookService doctorWebhookService)
         {
             _zohoCrmService = zohoCrmService ?? throw new ArgumentNullException(nameof(zohoCrmService));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             this._zohoProductService = zohoProductService;
+            _zohoOffersService = zohoOffersService ?? throw new ArgumentNullException(nameof(zohoOffersService));
             _zohoClinicScheduleService = zohoClinicScheduleService ?? throw new ArgumentNullException(nameof(zohoClinicScheduleService));
             this._doctorWebhookService = doctorWebhookService;
         }
@@ -416,6 +419,107 @@ namespace SalamTech.API.Controllers
                 });
             }
         }
+
+        /// <summary>
+        /// Push all local Service names to Zoho Offers module (CustomModule8) field Service_Name.
+        /// </summary>
+        [HttpPost("offers/services/push")]
+        [ProducesResponseType(typeof(Response<ZohoOffersPushResultDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(Response<ZohoOffersPushResultDto>), StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<Response<ZohoOffersPushResultDto>>> PushOfferServiceNames(int Skip, int Take)
+        {
+            try
+            {
+                var pushResult = await _zohoOffersService.PushAllServiceNamesToOffersAsync( Skip,  Take);
+
+                if (!pushResult.Success)
+                {
+                    return StatusCode(StatusCodes.Status500InternalServerError, new Response<ZohoOffersPushResultDto>
+                    {
+                        Success = false,
+                        Data = pushResult,
+                        Message = string.IsNullOrWhiteSpace(pushResult.ErrorMessage)
+                            ? "Failed to push all service names to Zoho CustomModule8."
+                            : pushResult.ErrorMessage,
+                        MessageCode = StatusCodes.Status500InternalServerError
+                    });
+                }
+
+                return new Response<ZohoOffersPushResultDto>
+                {
+                    Success = true,
+                    Data = pushResult,
+                    Message = "All service names were pushed to Zoho CustomModule8.",
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error pushing service names to Zoho CustomModule8");
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<ZohoOffersPushResultDto>
+                {
+                    Success = false,
+                    Data = new ZohoOffersPushResultDto
+                    {
+                        Success = false,
+                        ErrorMessage = ex.Message
+                    },
+                    Message = ex.Message,
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        /// <summary>
+        /// Push all HealthEntity_Offers records to Zoho Offers module (CustomModule8).
+        /// </summary>
+        [HttpPost("offers/records/push")]
+        [ProducesResponseType(typeof(Response<ZohoOffersRecordsPushResultDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(Response<ZohoOffersRecordsPushResultDto>), StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<Response<ZohoOffersRecordsPushResultDto>>> PushOfferRecords([FromQuery] int Skip = 0, [FromQuery] int Take = 1000)
+        {
+            try
+            {
+            var pushResult = await _zohoOffersService.PushAllHealthEntityOffersAsync(Skip, Take);
+
+                if (!pushResult.Success)
+                {
+                    return StatusCode(StatusCodes.Status500InternalServerError, new Response<ZohoOffersRecordsPushResultDto>
+                    {
+                        Success = false,
+                        Data = pushResult,
+                        Message = string.IsNullOrWhiteSpace(pushResult.ErrorMessage)
+                            ? "Failed to push all HealthEntity_Offers records to Zoho CustomModule8."
+                            : pushResult.ErrorMessage,
+                        MessageCode = StatusCodes.Status500InternalServerError
+                    });
+                }
+
+                return new Response<ZohoOffersRecordsPushResultDto>
+                {
+                    Success = true,
+                    Data = pushResult,
+                    Message = "All HealthEntity_Offers records were pushed to Zoho CustomModule8.",
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error pushing HealthEntity_Offers records to Zoho CustomModule8");
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<ZohoOffersRecordsPushResultDto>
+                {
+                    Success = false,
+                    Data = new ZohoOffersRecordsPushResultDto
+                    {
+                        Success = false,
+                        ErrorMessage = ex.Message
+                    },
+                    Message = ex.Message,
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
         /// <summary>
         /// Get doctor from Zoho CRM by Mobile number
         /// </summary>
@@ -634,8 +738,8 @@ namespace SalamTech.API.Controllers
 
                         if (eventType == "CREATE")
                         {
-                            _logger.LogInformation("Processing CREATE event for doctor. Mobile: {Mobile}", mobile);
-                            success = await _zohoCrmService.CreateDoctorFromZohoAsync(mobile);
+                            _logger.LogInformation("Processing CREATE event for doctor. ZohoId: {ZohoId}, Mobile: {Mobile}", zohoId, mobile);
+                            success = await _zohoCrmService.CreateDoctorFromZohoAsync(zohoId, mobile);
                         }
                         else if (eventType == "UPDATE")
                         {
@@ -718,8 +822,8 @@ namespace SalamTech.API.Controllers
 
                         if (eventType == "CREATE")
                         {
-                            _logger.LogInformation("Processing CREATE event for doctor. Mobile: {Mobile}", mobile);
-                            success = await _zohoCrmService.CreateDoctorFromZohoAsync(mobile);
+                            _logger.LogInformation("Processing CREATE event for doctor. ZohoId: {ZohoId}, Mobile: {Mobile}", zohoId, mobile);
+                            success = await _zohoCrmService.CreateDoctorFromZohoAsync(zohoId, mobile);
                         }
                         else if (eventType == "UPDATE")
                         {

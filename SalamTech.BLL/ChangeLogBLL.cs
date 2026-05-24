@@ -2976,7 +2976,7 @@ namespace SalamTech.BLL
                         }
                         if (item.FieldName == "Year")
                         {
-                            doctorCertificate.Year = Convert.ToInt32(item.NewValue);
+                            doctorCertificate.Year = int.TryParse(item.NewValue, out var parsedYear) ? parsedYear : (int?)null;
                         }
 
 
@@ -3374,7 +3374,8 @@ namespace SalamTech.BLL
                     doctorcert.Description = _changeLogDetRepository.Where(a => a.ChangeID == change.id && a.FieldName == "Description").FirstOrDefault().NewValue;
                     doctorcert.DescriptionAr = _changeLogDetRepository.Where(a => a.ChangeID == change.id && a.FieldName == "DescriptionAr").FirstOrDefault().NewValue;
                     doctorcert.CertificateUrl = _changeLogDetRepository.Where(a => a.ChangeID == change.id && a.FieldName == "CertificateUrl").FirstOrDefault().NewValue;
-                    doctorcert.Year = Convert.ToInt32(_changeLogDetRepository.Where(a => a.ChangeID == change.id && a.FieldName == "Year").FirstOrDefault().NewValue);
+                    var yearValue = _changeLogDetRepository.Where(a => a.ChangeID == change.id && a.FieldName == "Year").FirstOrDefault()?.NewValue;
+                    doctorcert.Year = int.TryParse(yearValue, out var parsedYear) ? parsedYear : (int?)null;
                     var outputEntity = _doctorCertificateRepository.Add(doctorcert);
                     var doctorEntity = _doctorRepository.Get(doc => doc.Id == doctorcert.DoctorId);
                     if (doctorEntity.ProfileStatus <= 1)

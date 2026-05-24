@@ -53,6 +53,7 @@ namespace SalamTech.BLL
 
         Task<IResponse<GetUserDto>> CreateUserByCs(CreateUserByCSDto userDto);
         Task<IResponse<OperationStatues>> DeleteUser(int userId);
+        Task<IResponse<OperationStatues>> DeleteUserWithRelations(int userId);
         Task<IResponse<OperationStatues>>  CheckToken();
         Task<IResponse<GetUserDto>> ChangeserPassword(UserUpdatePasswordDto userUpdatePasswordDto);
         Task<IResponse<OperationStatues>> DoctorStatus(DoctorStatus doctorStatus,int userId);

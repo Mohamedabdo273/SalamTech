@@ -112,6 +112,10 @@ namespace SalamTech.BLL.Mapping
                 .ForMember(dest => dest.DisplayName, opts => opts.MapFrom((src, dest, destMember, context) =>
                     context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"].ToString().ToLower() == "ar"
                         ? src.NameAr : src.Name));
+            CreateMap<DailyInformation, GetDailyInformationDto>()
+                .ForMember(dest => dest.DisplayName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                    context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"].ToString().ToLower() == "ar"
+                        ? src.NameAr : src.Name));
             CreateMap<MonitoringDeviceRequest, GetMonitoringDeviceRequestDto>()
                 .ForMember(dest => dest.CityName, opts => opts.MapFrom((src, dest, destMember, context) =>
                     context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"].ToString().ToLower() == "ar"
@@ -798,7 +802,7 @@ namespace SalamTech.BLL.Mapping
 
                     }
                 }
-                return Serviceid;
+                return Serviceid.Distinct().ToList();
             }))
 
             .ForMember(dest => dest.HealthEntityFeaturesDtos, opts => opts.MapFrom((src, dest, destMember, context) =>
@@ -816,7 +820,7 @@ namespace SalamTech.BLL.Mapping
 
                     }
                 }
-                return featureID;
+                return featureID.Distinct().ToList();
             }))
             ;
             //.ForMember(dest => dest.HealthEntityServiceName, opt => opt.MapFrom(so => so.HealthEntityServices.Select(t => t.ClinicService.Name).ToList()));

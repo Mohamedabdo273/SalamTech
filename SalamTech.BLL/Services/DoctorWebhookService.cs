@@ -429,8 +429,8 @@ namespace SalamTech.BLL.Services
                         UserId = doctor.UserId,
 
                         // Names - English (split by *)
-                        DoctorName = doctor.FullName,
-                        FullName = doctor.FullName,
+                        DoctorName = doctor.FullName.Replace('*',' '),
+                        FullName = doctor.FullName.Replace('*', ' '),
                         FirstName = nameParts.Length > 0 ? nameParts[0].Trim() : "Doctor",
                         MiddleName = nameParts.Length > 1 ? nameParts[1].Trim() : "",
                         LastName = nameParts.Length > 2 ? nameParts[2].Trim() : (nameParts.Length > 0 ? nameParts[0].Trim() : "Doctor"),
@@ -438,7 +438,7 @@ namespace SalamTech.BLL.Services
                         NickName = doctor.NickName,
 
                         // Names - Arabic (split by *)
-                        FullNameAr = doctor.FullNameAr,
+                        FullNameAr = doctor.FullNameAr.Replace('*', ' '),
                         FirstNameArabic = namePartsAr.Length > 0 ? namePartsAr[0].Trim() : "",
                         MiddleNameArabic = namePartsAr.Length > 1 ? namePartsAr[1].Trim() : "",
                         LastNameArabic = namePartsAr.Length > 2 ? namePartsAr[2].Trim() : (namePartsAr.Length > 0 ? namePartsAr[0].Trim() : ""),
@@ -669,8 +669,8 @@ namespace SalamTech.BLL.Services
                     UserId = doctor.UserId,
 
                     // Names - English (split by *)
-                    DoctorName = doctor.FullName,
-                    FullName = doctor.FullName,
+                    DoctorName = doctor.FullName.Replace('*', ' '),
+                    FullName = doctor.FullName.Replace('*', ' '),
                     FirstName = nameParts.Length > 0 ? nameParts[0].Trim() : "Doctor",
                     MiddleName = nameParts.Length > 1 ? nameParts[1].Trim() : "",
                     LastName = nameParts.Length > 2 ? nameParts[2].Trim() : (nameParts.Length > 0 ? nameParts[0].Trim() : "Doctor"),
@@ -678,7 +678,7 @@ namespace SalamTech.BLL.Services
                     NickName = doctor.NickName,
 
                     // Names - Arabic (split by *)
-                    FullNameAr = doctor.FullNameAr,
+                    FullNameAr = doctor.FullNameAr.Replace('*', ' '),
                     FirstNameArabic = namePartsAr.Length > 0 ? namePartsAr[0].Trim() : "",
                     MiddleNameArabic = namePartsAr.Length > 1 ? namePartsAr[1].Trim() : "",
                     LastNameArabic = namePartsAr.Length > 2 ? namePartsAr[2].Trim() : (namePartsAr.Length > 0 ? namePartsAr[0].Trim() : ""),
@@ -1527,17 +1527,17 @@ namespace SalamTech.BLL.Services
                     DoctorCode = doctor.Code,
                     
                     // Names - English
-                    DoctorName = doctor.FullName,
-                    FullName = doctor.FullName,
-                    FullNameAlt = doctor.FullName,
+                    DoctorName = doctor.FullName.Replace('*', ' '),
+                    FullName = doctor.FullName.Replace('*', ' '),
+                    FullNameAlt = doctor.FullName.Replace('*', ' '),
                     FirstName = ExtractFirstName(doctor.FullName),
                     MiddleName = ExtractMiddleName(doctor.FullName),
                     LastName = ExtractLastName(doctor.FullName),
                     NickNameEnglish = doctor.NickName,
                     
                     // Names - Arabic
-                    FullNameAr = doctor.FullNameAr,
-                    FullNameArAlt = doctor.FullNameAr,
+                    FullNameAr = doctor.FullNameAr.Replace('*', ' '),
+                    FullNameArAlt = doctor.FullNameAr.Replace('*', ' '),
                     FirstNameArabic = ExtractFirstName(doctor.FullNameAr),
                     MiddleNameArabic = ExtractMiddleName(doctor.FullNameAr),
                     LastNameArabic = ExtractLastName(doctor.FullNameAr),
@@ -2489,11 +2489,11 @@ namespace SalamTech.BLL.Services
         {
             return profileStatus switch
             {
-                4 => "In review",
-                2 => "Reject",
-                3 => "Inactive",
-                1 => "Approve",
-                _ => "New"
+                4 => "In Review/في المراجعة",
+                2 => "Rejected/مرفوض",
+                3 => "In Active/غير مفعل",
+                1 => "Approved/الموافقة",
+                _ => "-None-"
             };
         }
 

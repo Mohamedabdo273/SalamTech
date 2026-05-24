@@ -22,4 +22,25 @@ namespace SalamTech.DTO.HealthEntityDto
         public int SuccessCount { get; set; }
         public int FailedCount { get; set; }
     }
+
+    public class UpdateHealthEntityNameDto
+    {
+        public long Id { get; set; }
+        public string Name { get; set; }
+    }
+
+    public class UpdateHealthEntityNameResultDto
+    {
+        public long Id { get; set; }
+        public bool IsUpdated { get; set; }
+        public string Message { get; set; }
+    }
+
+    public class UpdateHealthEntityNameExcelResultDto
+    {
+        public List<UpdateHealthEntityNameResultDto> Results { get; set; } = new List<UpdateHealthEntityNameResultDto>();
+        public int TotalProcessed { get; set; }
+        public int SuccessCount { get; set; }
+        public int FailedCount { get; set; }
+    }
 }

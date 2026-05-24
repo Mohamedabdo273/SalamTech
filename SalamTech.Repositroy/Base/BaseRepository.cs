@@ -150,17 +150,23 @@ namespace SalamTech.Repositroy.Base
             entry.State = EntityState.Unchanged;
             foreach (var property in properties)
             {
-                string propertyName = "";
+                string propertyName = null;
                 Expression bodyExpression = property.Body;
-                if (bodyExpression.NodeType == ExpressionType.Convert && bodyExpression is UnaryExpression)
+                if (bodyExpression is UnaryExpression unaryExpression && unaryExpression.NodeType == ExpressionType.Convert)
                 {
-                    Expression operand = ((UnaryExpression)property.Body).Operand;
-                    propertyName = ((MemberExpression)operand).Member.Name;
+                    bodyExpression = unaryExpression.Operand;
                 }
-                //else
-                //{
-                //    propertyName = ExpressionHelper.GetExpressionText(property);
-                //}
+
+                if (bodyExpression is MemberExpression memberExpression)
+                {
+                    propertyName = memberExpression.Member.Name;
+                }
+
+                if (string.IsNullOrWhiteSpace(propertyName))
+                {
+                    throw new ArgumentException("propertyName cannot be empty", nameof(properties));
+                }
+
                 entry.Property(propertyName).IsModified = true;
             }
 

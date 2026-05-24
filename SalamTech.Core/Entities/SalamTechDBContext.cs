@@ -88,6 +88,8 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<MonitoringDeviceLevel> MonitoringDeviceLevels { get; set; }
         public virtual DbSet<MonitoringDevice> MonitoringDevices { get; set; }
         public virtual DbSet<MonitoringDeviceRequest> MonitoringDeviceRequests { get; set; }
+        public virtual DbSet<MonitoringDeviceConfirmation> MonitoringDeviceConfirmations { get; set; }
+        public virtual DbSet<DailyInformation> DailyInformation { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -538,6 +540,65 @@ namespace SalamTech.Core.Entities
                     .HasConstraintName("FK_MonitoringDeviceRequest_Area");
             });
 
+            modelBuilder.Entity<MonitoringDeviceConfirmation>(entity =>
+            {
+                entity.ToTable("MonitoringDeviceConfirmation");
+
+                entity.Property(e => e.Text)
+                    .HasMaxLength(500);
+
+                entity.Property(e => e.DoctorOrAgentName)
+                    .HasMaxLength(200);
+
+                entity.Property(e => e.MonitoringDevicesLevel)
+                    .HasMaxLength(300);
+
+                entity.Property(e => e.FromDay)
+                    .HasColumnType("date");
+
+                entity.Property(e => e.ToDay)
+                    .HasColumnType("date");
+
+                entity.Property(e => e.FromHour)
+                    .HasColumnType("time(3)");
+
+                entity.Property(e => e.ToHour)
+                    .HasColumnType("time(3)");
+
+                entity.Property(e => e.FeesPerDay)
+                    .HasColumnType("decimal(18, 2)");
+
+                entity.Property(e => e.TotalFees)
+                    .HasColumnType("decimal(18, 2)");
+
+                entity.Property(e => e.PayNowUrl)
+                    .HasMaxLength(1000);
+
+                entity.Property(e => e.IsPaid)
+                    .HasDefaultValue(false);
+
+                entity.Property(e => e.IsShow)
+                    .HasDefaultValue(true);
+
+                entity.Property(e => e.CreatedDate)
+                    .HasColumnType("datetime");
+
+                entity.HasOne(d => d.User)
+                    .WithMany()
+                    .HasForeignKey(d => d.UserId)
+                    .HasConstraintName("FK_MonitoringDeviceConfirmation_User");
+
+                entity.HasOne(d => d.MonitoringDeviceRequest)
+                    .WithMany()
+                    .HasForeignKey(d => d.MonitoringDeviceRequestId)
+                    .HasConstraintName("FK_MonitoringDeviceConfirmation_MonitoringDeviceRequest");
+
+                entity.HasOne(d => d.MonitoringDeviceLevel)
+                    .WithMany()
+                    .HasForeignKey(d => d.MonitoringDeviceLevelId)
+                    .HasConstraintName("FK_MonitoringDeviceConfirmation_MonitoringDeviceLevel");
+            });
+
             modelBuilder.Entity<PatientSymptomDetails>(entity =>
             {
                 entity.ToTable("PatientSymptomDetails");
@@ -781,8 +842,13 @@ namespace SalamTech.Core.Entities
                 entity.ToTable("DoctorCertificate");
 
                 entity.Property(e => e.CertificateUrl)
-                    .IsRequired()
                     .HasMaxLength(150);
+
+                entity.Property(e => e.Code)
+                    .HasMaxLength(50);
+
+                entity.Property(e => e.ZohoCertificateId)
+                    .HasMaxLength(100);
 
                 entity.Property(e => e.CreatedDate)
                     .HasColumnType("datetime")

@@ -2143,6 +2143,97 @@ namespace SalamTech.BLL
             return response;
         }
 
+        /// <summary>
+        /// Update HealthEntity Name from Excel data based on Id
+        /// </summary>
+        public async Task<IResponse<UpdateHealthEntityNameExcelResultDto>>
+       UpdateHealthEntityNameFromExcel(List<UpdateHealthEntityNameDto> nameUpdates)
+        {
+            var response = new Response<UpdateHealthEntityNameExcelResultDto>();
+            var resultData = new UpdateHealthEntityNameExcelResultDto();
+
+            try
+            {
+                if (nameUpdates == null || nameUpdates.Count == 0)
+                {
+                    response.Success = false;
+                    response.Message = "No data provided to update";
+                    return response;
+                }
+
+                foreach (var item in nameUpdates)
+                {
+                    var result = new UpdateHealthEntityNameResultDto
+                    {
+                        Id = item.Id
+                    };
+                    try
+                    {
+                        // Validate input
+                        if (item.Id <= 0)
+                        {
+                            result.IsUpdated = false;
+                            result.Message = "Id is required";
+                            resultData.Results.Add(result);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(item.Name))
+                        {
+                            result.IsUpdated = false;
+                            result.Message = "Name is required";
+                            resultData.Results.Add(result);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        // Find by Id
+                        var healthEntity = await _healthEntityRepository.GetAsync(he => he.Id == item.Id);
+
+                        if (healthEntity == null)
+                        {
+                            result.IsUpdated = false;
+                            result.Message = $"HealthEntity not found with Id: {item.Id}";
+                            resultData.Results.Add(result);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        healthEntity.Name = item.Name.Trim();
+
+                        _healthEntityRepository.Update(healthEntity);
+
+                        result.IsUpdated = true;
+                        result.Message = "Name updated successfully";
+                        resultData.Results.Add(result);
+                        resultData.SuccessCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        result.IsUpdated = false;
+                        result.Message = $"Error: {ex.Message}";
+                        resultData.Results.Add(result);
+                        resultData.FailedCount++;
+                    }
+                }
+
+                _unitOfWork.Commit();
+
+                resultData.TotalProcessed = nameUpdates.Count;
+                response.Data = resultData;
+                response.Success = resultData.FailedCount == 0;
+                response.Message = $"Processing completed. Success: {resultData.SuccessCount}, Failed: {resultData.FailedCount}";
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.Message = $"Error processing Excel data: {ex.Message}";
+            }
+
+            return response;
+        }
+
 
     }
 }

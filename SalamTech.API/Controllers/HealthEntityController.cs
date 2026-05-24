@@ -1677,6 +1677,108 @@ namespace SalamTech.API.Controllers
             }
         }
 
+        /// <summary>
+        /// Update HealthEntity Name from Excel file (Id, Name columns)
+        /// </summary>
+        /// <param name="excelFile">Excel file with Id and Name columns</param>
+        /// <returns>Update result summary</returns>
+        [HttpPost("UpdateNameFromExcel")]
+        public async Task<IActionResult> UpdateNameFromExcel(IFormFile excelFile)
+        {
+            try
+            {
+                if (excelFile == null || excelFile.Length == 0)
+                {
+                    return BadRequest(new Response<UpdateHealthEntityNameExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "Please upload a valid Excel file",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var fileExtension = Path.GetExtension(excelFile.FileName).ToLower();
+                if (fileExtension != ".xlsx" && fileExtension != ".xls")
+                {
+                    return BadRequest(new Response<UpdateHealthEntityNameExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "Only Excel files (.xlsx, .xls) are allowed",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var nameUpdates = new List<UpdateHealthEntityNameDto>();
+
+                using (var stream = new MemoryStream())
+                {
+                    await excelFile.CopyToAsync(stream);
+                    stream.Position = 0;
+
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var workSheet = package.Workbook.Worksheets[0];
+                        int rowCount = workSheet.Dimension?.Rows ?? 0;
+
+                        if (rowCount == 0)
+                        {
+                            return BadRequest(new Response<UpdateHealthEntityNameExcelResultDto>
+                            {
+                                Success = false,
+                                Message = "Excel file is empty",
+                                MessageCode = StatusCodes.Status400BadRequest
+                            });
+                        }
+
+                        for (int row = 2; row <= rowCount; row++)
+                        {
+                            var idCell = workSheet.Cells[row, 1]?.Value?.ToString()?.Trim();
+                            var nameCell = workSheet.Cells[row, 2]?.Value?.ToString()?.Trim();
+
+                            if (long.TryParse(idCell, out var id) && id > 0)
+                            {
+                                nameUpdates.Add(new UpdateHealthEntityNameDto
+                                {
+                                    Id = id,
+                                    Name = nameCell
+                                });
+                            }
+                        }
+                    }
+                }
+
+                if (nameUpdates.Count == 0)
+                {
+                    return BadRequest(new Response<UpdateHealthEntityNameExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "No valid data found in Excel file",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var response = await _healthEntityBLL.UpdateHealthEntityNameFromExcel(nameUpdates);
+
+                if (response.Success)
+                {
+                    return Ok(response);
+                }
+                else
+                {
+                    return BadRequest(response);
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<UpdateHealthEntityNameExcelResultDto>
+                {
+                    Success = false,
+                    Message = $"An error occurred while processing the file: {ex.Message}",
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
         private async Task<string> UploadImageToBlobAsync(Image image, string blobFolder)
         {
             var connectionString = _configuration["AzureBlob:ConnectionString"];
