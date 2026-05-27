@@ -60,11 +60,17 @@ namespace SalamTech.BLL.Services
         private readonly IRepository<Insurance_Companies> _insuranceCompaniesRepository;
         private readonly IRepository<City> _cityRepository;
         private readonly IRepository<Area> _areaRepository;
+        private readonly IRepository<DoctorWorkingDay> _doctorWorkingDayRepository;
+        private readonly IRepository<DoctorWorkingDayTime> _doctorWorkingDayTimeRepository;
+        private readonly IRepository<Day> _dayRepository;
+        private readonly IRepository<MedicalExaminationType> _medicalExaminationTypeRepository;
+        private readonly IRepository<DoctorMedicalExaminationType> _doctorMedicalExaminationTypeRepository;
         private readonly IUserBLL _userBLL;
 
         protected virtual string DoctorsEndpoint => "CustomModule22";
         private const string DoctorCertificatesEndpoint = "CustomModule5";
         private const string ClinicRegistrationEndpoint = "CustomModule6";
+        private const string ScheduleRegistrationEndpoint = "CustomModule7";
         private const string UpsertAction = "/upsert";
 
         private string _accessToken;
@@ -95,6 +101,11 @@ namespace SalamTech.BLL.Services
                 IRepository<Insurance_Companies> insuranceCompaniesRepository,
                 IRepository<City> cityRepository,
                 IRepository<Area> areaRepository,
+                IRepository<DoctorWorkingDay> doctorWorkingDayRepository,
+                IRepository<DoctorWorkingDayTime> doctorWorkingDayTimeRepository,
+                IRepository<Day> dayRepository,
+                IRepository<MedicalExaminationType> medicalExaminationTypeRepository,
+                IRepository<DoctorMedicalExaminationType> doctorMedicalExaminationTypeRepository,
                 IDoctorBLL doctorBLL,
                 IUserBLL userBLL)
             {
@@ -122,6 +133,11 @@ namespace SalamTech.BLL.Services
                 _insuranceCompaniesRepository = insuranceCompaniesRepository;
                 _cityRepository = cityRepository;
                 _areaRepository = areaRepository;
+                _doctorWorkingDayRepository = doctorWorkingDayRepository;
+                _doctorWorkingDayTimeRepository = doctorWorkingDayTimeRepository;
+                _dayRepository = dayRepository;
+                _medicalExaminationTypeRepository = medicalExaminationTypeRepository;
+                _doctorMedicalExaminationTypeRepository = doctorMedicalExaminationTypeRepository;
                 _userBLL = userBLL;
             } 
 
@@ -6010,7 +6026,7 @@ namespace SalamTech.BLL.Services
             {
                 if (string.IsNullOrWhiteSpace(value)) return value;
 
-                // Values like "Male/ذكر" or "Dermatology/جلدية" should match by the English part before '/'.
+                // Values like "Male/ذكر" or "Dermatology/جلدية" — English part is before '/'.
                 var slashIndex = value.IndexOf('/');
                 if (slashIndex > 0)
                 {
@@ -6020,6 +6036,25 @@ namespace SalamTech.BLL.Services
                 }
 
                 return value.Trim();
+            }
+
+            /// <summary>
+            /// Extracts the Arabic part from a bilingual string like "Saturday / السبت" → "السبت".
+            /// Returns null when no '/' separator is present.
+            /// </summary>
+            private string ExtractArabicPart(string value)
+            {
+                if (string.IsNullOrWhiteSpace(value)) return null;
+
+                var slashIndex = value.IndexOf('/');
+                if (slashIndex >= 0 && slashIndex < value.Length - 1)
+                {
+                    var arabicPart = value.Substring(slashIndex + 1).Trim();
+                    if (!string.IsNullOrWhiteSpace(arabicPart))
+                        return arabicPart;
+                }
+
+                return null;
             }
 
             /// <summary>
@@ -6086,7 +6121,871 @@ namespace SalamTech.BLL.Services
                 return specialist?.Id;
             }
 
-        
+        // ═══════════════════════════════════════════════════════════
+        // ═══════════════════════════════════════════════════════════
+        // PULL  —  Zoho CustomModule7 → local DoctorWorkingDay/Time
+        // ═══════════════════════════════════════════════════════════
+
+        public async Task<int> ImportSchedulesFromZohoModule7Async()
+        {
+            int successCount = 0;
+            int failCount    = 0;
+
+            using var client = await GetAuthenticatedHttpClientAsync();
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            const string fields = "id,Name,Day,DateFrom,DateTo,Fees,Follow_Up_Fees,Max_No_Of_Patients,Clinic,Doctor,Service";
+            string pageToken    = null;
+            bool moreRecords    = true;
+
+            try
+            {
+                while (moreRecords)
+                {
+                    var url = BuildApiUrl($"{ScheduleRegistrationEndpoint}?per_page=200&fields={fields}"
+                                         + (pageToken != null ? $"&page_token={pageToken}" : ""));
+
+                    var response = await client.GetAsync(url);
+                    var body     = await response.Content.ReadAsStringAsync();
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        _logger.LogError("Zoho GET CustomModule7 failed — Status:{S}, Body:{B}",
+                            response.StatusCode, body);
+                        break;
+                    }
+
+                    using var doc = JsonDocument.Parse(body);
+                    var root = doc.RootElement;
+
+                    if (!root.TryGetProperty("data", out var dataArr) || dataArr.GetArrayLength() == 0)
+                    {
+                        moreRecords = false;
+                        break;
+                    }
+
+                    foreach (var item in dataArr.EnumerateArray())
+                    {
+                        try
+                        {
+                            var ok = await UpsertScheduleFromZohoRecordAsync(item);
+                            if (ok) successCount++; else failCount++;
+                        }
+                        catch (Exception ex)
+                        {
+                            failCount++;
+                            _logger.LogError(ex, "Error processing Zoho schedule record Id={Id}",
+                                item.TryGetProperty("id", out var idP) ? idP.GetString() : "?");
+                        }
+                    }
+
+                    // pagination
+                    if (root.TryGetProperty("info", out var info))
+                    {
+                        moreRecords = info.TryGetProperty("more_records", out var mr) && mr.GetBoolean();
+                        pageToken   = info.TryGetProperty("next_page_token", out var npt)
+                            ? npt.GetString() : null;
+                    }
+                    else
+                    {
+                        moreRecords = false;
+                    }
+                }
+
+                _logger.LogInformation(
+                    "ImportSchedulesFromZohoModule7 done — success={S}, fail={F}", successCount, failCount);
+                return successCount;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Fatal error in ImportSchedulesFromZohoModule7Async");
+                return successCount;
+            }
+        }
+
+        private async Task<bool> UpsertScheduleFromZohoRecordAsync(JsonElement item)
+        {
+            // ── Read raw fields ────────────────────────────────────────────────
+            var zohoId   = item.TryGetProperty("id",   out var idP)   ? idP.GetString()   : null;
+            var name     = item.TryGetProperty("Name", out var nameP) ? nameP.GetString() : null;
+
+            if (string.IsNullOrWhiteSpace(zohoId))
+            {
+                _logger.LogWarning("Zoho schedule record missing id — skipped");
+                return false;
+            }
+
+            // Fees
+            decimal fees        = item.TryGetProperty("Fees",           out var feesP) && feesP.ValueKind == JsonValueKind.Number
+                                  ? feesP.GetDecimal() : 0m;
+            decimal? followUp   = item.TryGetProperty("Follow_Up_Fees", out var fuP) && fuP.ValueKind == JsonValueKind.Number
+                                  ? fuP.GetDecimal() : (decimal?)null;
+            int? maxPatients    = item.TryGetProperty("Max_No_Of_Patients", out var mpP) && mpP.ValueKind == JsonValueKind.Number
+                                  ? mpP.GetInt32() : (int?)null;
+
+            // DateFrom → TimeFrom  /  DateTo → TimeTo
+            TimeSpan timeFrom = TimeSpan.Zero;
+            TimeSpan timeTo   = TimeSpan.Zero;
+            DateTime? workingDate = null;
+
+            if (item.TryGetProperty("DateFrom", out var dfP) && dfP.ValueKind == JsonValueKind.String)
+            {
+                if (DateTime.TryParse(dfP.GetString(), out var dt))
+                {
+                    workingDate = dt.Date;
+                    timeFrom    = dt.TimeOfDay;
+                }
+            }
+            if (item.TryGetProperty("DateTo", out var dtP) && dtP.ValueKind == JsonValueKind.String)
+            {
+                if (DateTime.TryParse(dtP.GetString(), out var dt2))
+                    timeTo = dt2.TimeOfDay;
+            }
+
+            // Clinic lookup → HealthEntityId via ZohoRecordId
+            int? healthEntityId = null;
+            if (item.TryGetProperty("Clinic", out var clinicProp) && clinicProp.ValueKind == JsonValueKind.Object)
+            {
+                var clinicZohoId = clinicProp.TryGetProperty("id", out var cId) ? cId.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(clinicZohoId))
+                {
+                    var clinic = await _healthEntityRepository
+                        .Where(h => h.ZohoRecordId == clinicZohoId)
+                        .Select(h => new { h.Id })
+                        .FirstOrDefaultAsync();
+                    healthEntityId = clinic?.Id;
+                }
+            }
+
+            // Doctor lookup → DoctorId via ZohoId
+            int? doctorId = null;
+            if (item.TryGetProperty("Doctor", out var doctorProp) && doctorProp.ValueKind == JsonValueKind.Object)
+            {
+                var doctorZohoId = doctorProp.TryGetProperty("id", out var dId) ? dId.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(doctorZohoId))
+                {
+                    var doctor = await _doctorRepository
+                        .Where(d => d.ZohoId == doctorZohoId)
+                        .Select(d => new { d.Id })
+                        .FirstOrDefaultAsync();
+                    doctorId = doctor?.Id;
+                }
+            }
+
+            // Day → bilingual → DayId
+            int? dayId = null;
+            if (item.TryGetProperty("Day", out var dayProp) && dayProp.ValueKind == JsonValueKind.String)
+            {
+                var dayBilingual = dayProp.GetString();
+                var dayEn = ExtractEnglishPart(dayBilingual);
+                var dayAr = ExtractArabicPart(dayBilingual);
+                var day = await _dayRepository
+                    .Where(d => d.Name == dayEn || (dayAr != null && d.NameAr == dayAr))
+                    .Select(d => new { d.Id })
+                    .FirstOrDefaultAsync();
+                dayId = day?.Id;
+            }
+
+            // Service → MedicalExaminationTypeId (optional)
+            int? medExamTypeId = null;
+            if (item.TryGetProperty("Service", out var svcProp) && svcProp.ValueKind == JsonValueKind.String)
+            {
+                var svcEn = ExtractEnglishPart(svcProp.GetString());
+                var svcAr = ExtractArabicPart(svcProp.GetString());
+                var met = await _medicalExaminationTypeRepository
+                    .Where(m => m.Name == svcEn || (svcAr != null && m.NameAr == svcAr))
+                    .Select(m => new { m.Id })
+                    .FirstOrDefaultAsync();
+                medExamTypeId = met?.Id;
+            }
+
+            // ── Find existing DoctorWorkingDayTime ─────────────────────────────
+            DoctorWorkingDayTime existing = null;
+
+            // 1st priority: by ZohoScheduleId
+            if (!string.IsNullOrWhiteSpace(zohoId))
+                existing = await _doctorWorkingDayTimeRepository
+                    .Where(t => t.ZohoScheduleId == zohoId)
+                    .FirstOrDefaultAsync();
+
+            // 2nd priority: by Code (Name field)
+            if (existing == null && !string.IsNullOrWhiteSpace(name))
+                existing = await _doctorWorkingDayTimeRepository
+                    .Where(t => t.Code == name)
+                    .FirstOrDefaultAsync();
+
+            if (existing != null)
+            {
+                // ── UPDATE ────────────────────────────────────────────────────
+                existing.TimeFrom         = timeFrom;
+                existing.TimeTo           = timeTo;
+                existing.Fees             = fees;
+                existing.FollowUp_Fees    = followUp;
+                existing.MaxNoOfPatients  = maxPatients;
+                existing.Code             = name;
+                existing.ZohoScheduleId   = zohoId;
+                unitOfWork.Commit();
+
+                _logger.LogInformation("Updated DoctorWorkingDayTime Id={Id} from Zoho Id={ZId}", existing.Id, zohoId);
+                return true;
+            }
+
+            // ── CREATE ────────────────────────────────────────────────────────
+            if (!healthEntityId.HasValue || !doctorId.HasValue)
+            {
+                _logger.LogWarning(
+                    "Cannot create schedule for Zoho Id={ZId}: clinic or doctor not found locally", zohoId);
+                return false;
+            }
+
+            // Find or create HealthEntityDoctor
+            var hed = await _healthEntityDoctorRepository
+                .Where(h => h.HealthEntityId == healthEntityId.Value && h.DoctorId == doctorId.Value)
+                .FirstOrDefaultAsync();
+
+            if (hed == null)
+            {
+                hed = new HealthEntityDoctor
+                {
+                    HealthEntityId = healthEntityId.Value,
+                    DoctorId       = doctorId.Value,
+                    Inactive       = false
+                };
+                await _healthEntityDoctorRepository.AddAsync(hed);
+                unitOfWork.Commit();
+            }
+
+            // Find or create DoctorMedicalExaminationType if we have a service
+            int? dmedTypeId = null;
+            if (medExamTypeId.HasValue)
+            {
+                var dmet = await _doctorMedicalExaminationTypeRepository
+                    .Where(x => x.DoctorId == doctorId.Value
+                             && x.MedicalExaminationTypeId == medExamTypeId.Value)
+                    .Select(x => new { x.Id })
+                    .FirstOrDefaultAsync();
+
+                if (dmet != null)
+                {
+                    dmedTypeId = dmet.Id;
+                }
+                else
+                {
+                    // Create the link if it doesn't exist yet
+                    var newDmet = new DoctorMedicalExaminationType
+                    {
+                        DoctorId               = doctorId.Value,
+                        MedicalExaminationTypeId = medExamTypeId.Value
+                    };
+                    await _doctorMedicalExaminationTypeRepository.AddAsync(newDmet);
+                    unitOfWork.Commit();
+                    dmedTypeId = newDmet.Id;
+                }
+            }
+
+            // Find or create DoctorWorkingDay
+            var workingDay = await _doctorWorkingDayRepository
+                .Where(d => d.HealthEntityDoctorId == hed.Id
+                         && d.DayId == dayId
+                         && d.DoctorMedicalExaminationTypeId == dmedTypeId)
+                .FirstOrDefaultAsync();
+
+            if (workingDay == null)
+            {
+                workingDay = new DoctorWorkingDay
+                {
+                    HealthEntityDoctorId           = hed.Id,
+                    DayId                          = dayId,
+                    DoctorMedicalExaminationTypeId = dmedTypeId,
+                    WorkingDate                    = workingDate,
+                    Inactive                       = false
+                };
+                await _doctorWorkingDayRepository.AddAsync(workingDay);
+                unitOfWork.Commit();
+            }
+
+            // Create DoctorWorkingDayTime
+            var newTime = new DoctorWorkingDayTime
+            {
+                DoctorWorkingDayId = workingDay.Id,
+                TimeFrom           = timeFrom,
+                TimeTo             = timeTo,
+                Fees               = fees,
+                FollowUp_Fees      = followUp,
+                MaxNoOfPatients    = maxPatients,
+                Code               = name,
+                ZohoScheduleId     = zohoId,
+                Inactive           = false
+            };
+            await _doctorWorkingDayTimeRepository.AddAsync(newTime);
+            unitOfWork.Commit();
+
+            _logger.LogInformation(
+                "Created DoctorWorkingDayTime Id={Id} from Zoho Id={ZId}", newTime.Id, zohoId);
+            return true;
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // PUSH  —  HealthEntity (Clinics) → Zoho CustomModule6
+        // ═══════════════════════════════════════════════════════════
+
+        public async Task<bool> SyncClinicsToZohoAsync(int skip, int take)
+        {
+            int successCount = 0;
+            int failCount    = 0;
+
+            try
+            {
+                using var client = await GetAuthenticatedHttpClientAsync();
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+                var query = _healthEntityRepository.GetAllAsNoTracking()
+                    .Where(h => h.HealthEntityTypeId == 1);
+
+                var total = await query.CountAsync();
+                _logger.LogInformation("SyncClinicsToZoho — total={Total}, skip={Skip}, take={Take}", total, skip, take);
+
+                var clinics = await query
+                    .Include(h => h.City)
+                    .Include(h => h.Area)
+                    .Include(h => h.Country)
+                    .Include(h => h.HealthEntityPhones)
+                    .Include(h => h.HealthEntityServices)
+                        .ThenInclude(s => s.ClinicService)
+                    .Include(h => h.HealthEntityFeatures)
+                        .ThenInclude(f => f.Feature)
+                    .Include(h => h.HealthEntityDoctors)
+                        .ThenInclude(d => d.Doctor)
+                    .Where(x=>x.HealthEntityTypeId ==1)
+                    .OrderBy(h => h.Id)
+                    .Skip(skip).Take(take)
+                    .ToListAsync();
+
+                if (clinics.Count == 0)
+                {
+                    _logger.LogWarning("SyncClinicsToZoho — no clinics matched. skip={Skip}, take={Take}", skip, take);
+                    return true;
+                }
+
+                // Load insurance companies for these clinics in one query
+                var clinicIds = clinics.Select(c => c.Id).ToList();
+                var insuranceLinks = await _healthEntityInsuranceCompaniesRepository
+                    .Where(i => clinicIds.Contains(i.HealthEntityID))
+                    .ToListAsync();
+                var allInsuranceCompanies = _insuranceCompaniesRepository.GetAll().ToList();
+
+                foreach (var clinic in clinics)
+                {
+                    try
+                    {
+                        var record = BuildClinicRecord(clinic, insuranceLinks, allInsuranceCompanies);
+                        var zohoId = await PushOneRecordAsync(client, ClinicRegistrationEndpoint, record,
+                            new[] { "field1" }); // field1 = علامة مميزة (Unique)
+
+                        if (!string.IsNullOrWhiteSpace(zohoId))
+                        {
+                            // Always update ZohoRecordId with the CustomModule6 ID
+                            var tracked = await _healthEntityRepository
+                                .Where(h => h.Id == clinic.Id).FirstOrDefaultAsync();
+                            if (tracked != null && tracked.ZohoRecordId != zohoId)
+                            {
+                                tracked.ZohoRecordId = zohoId;
+                                unitOfWork.Commit();
+                            }
+                            successCount++;
+                            _logger.LogInformation("Synced clinic Id={Id} → ZohoId={ZohoId}", clinic.Id, zohoId);
+                        }
+                        else
+                        {
+                            failCount++;
+                            _logger.LogWarning("Failed to sync clinic Id={Id}", clinic.Id);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failCount++;
+                        _logger.LogError(ex, "Error syncing clinic Id={Id}", clinic.Id);
+                    }
+                }
+
+                _logger.LogInformation("SyncClinicsToZoho done — success={S}, fail={F}", successCount, failCount);
+                return failCount == 0;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Fatal error in SyncClinicsToZohoAsync");
+                return false;
+            }
+        }
+
+        private Dictionary<string, object> BuildClinicRecord(
+            HealthEntity clinic,
+            List<HealthEntity_InsuranceCompanies> insuranceLinks,
+            List<Insurance_Companies> allInsurance)
+        {
+            var phones  = clinic.HealthEntityPhones?.ToList() ?? new List<HealthEntityPhone>();
+            var phone1  = phones.ElementAtOrDefault(0)?.Phone;
+            var phone2  = phones.ElementAtOrDefault(1)?.Phone;
+
+            var primaryDoctor = clinic.HealthEntityDoctors?
+                .FirstOrDefault(d => !d.Inactive)?.Doctor;
+
+            // Services — bilingual multiselect
+            var services = clinic.HealthEntityServices?
+                .Where(s => s.ClinicService != null)
+                .Select(s => BuildBilingualValue(s.ClinicService.Name, s.ClinicService.NameAr))
+                .Where(v => v != null).ToList() ?? new List<string>();
+
+            // Features — bilingual multiselect
+            var features = clinic.HealthEntityFeatures?
+                .Where(f => f.Feature != null)
+                .Select(f => BuildBilingualValue(f.Feature.Name, f.Feature.NameAr))
+                .Where(v => v != null).ToList() ?? new List<string>();
+
+            // Insurance companies — bilingual multiselect
+            var clinicInsuranceIds = insuranceLinks
+                .Where(i => i.HealthEntityID == clinic.Id)
+                .Select(i => i.InsCompanyID)
+                .ToHashSet();
+            var insuranceValues = allInsurance
+                .Where(i => clinicInsuranceIds.Contains(i.ID))
+                .Select(i => BuildBilingualValue(i.Name, i.NameAr))
+                .Where(v => v != null).ToList();
+
+            var record = new Dictionary<string, object>
+            {
+                // Name
+                ["Name"]   = clinic.Name ?? string.Empty,
+                ["field6"] = clinic.NameAr,                          // اسم العيادة
+
+                // Phone / contact
+                ["Phone_1"]          = phone1,
+                ["Phone_Number_2"]   = phone2,
+                ["Email"]            = clinic.Email,
+
+                // Address
+                ["Building"]         = clinic.BlockNo,               // Building No
+                ["field7"]           = clinic.BlockNo,               // عقار رقم (same value)
+                ["Street"]           = clinic.Street,
+                ["field8"]           = clinic.Street,                // شارع
+                ["Floor"]            = MapFloorToPickList(clinic.FloorNo),
+                ["field9"]           = MapFloorToPickList(clinic.FloorNo), // الدور
+                ["Appartment_Number"]= long.TryParse(clinic.ApartmentNo, out var apn) ? apn : (long?)null,
+                ["field4"]           = long.TryParse(clinic.ApartmentNo, out var apn2) ? apn2 : (long?)null,
+                ["Area"]             = BuildBilingualValue(clinic.Area?.Name, clinic.Area?.NameAr),
+                ["City"]             = BuildBilingualValue(clinic.City?.Name, clinic.City?.NameAr),
+
+                // Business — FixedFee is Single Line (text) in Zoho
+                ["FixedFee"]         = clinic.FixedFee?.ToString("G"),
+
+                // Unique key for deduplication
+                ["field1"]           = clinic.Code.ToString(),       // علامة مميزة (Unique)
+            };
+
+            // Doctor lookup → { id: ZohoId, name: FullName }
+            // ZohoId is the actual Zoho record ID stored after doctor sync to CustomModule22
+            if (primaryDoctor != null && !string.IsNullOrWhiteSpace(primaryDoctor.ZohoId))
+                record["Doctor_Nme"] = new { id = primaryDoctor.ZohoId, name = primaryDoctor.FullName ?? string.Empty };
+
+            if (services.Count > 0)
+                record["Service"] = services;
+
+            if (features.Count > 0)
+                record["Feature"] = features;
+
+            if (insuranceValues.Count > 0)
+                record["Insurance_Companies"] = insuranceValues;
+
+            // Remove nulls so we don't wipe existing CRM data
+            foreach (var key in record.Keys.Where(k => record[k] == null).ToList())
+                record.Remove(key);
+
+            return record;
+        }
+
+        private static string MapFloorToPickList(int? floorNo)
+        {
+            return floorNo switch
+            {
+                0    => "Ground Floor/الدور الأرضي",
+                1    => "1st Floor/الدور الأول",
+                2    => "2nd Floor/الدور الثاني",
+                3    => "3rd Floor/الدور الثالث",
+                4    => "4th Floor/الدور الرابع",
+                5    => "5th Floor/الدور الخامس",
+                6    => "6th Floor/الدور السادس",
+                7    => "7th Floor/الدور السابع",
+                8    => "8th Floor/الدور الثامن",
+                9    => "9th Floor/الدور التاسع",
+                10   => "10th Floor/الدور العاشر",
+                _    => null
+            };
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // PUSH  —  DoctorWorkingDayTime (Schedules) → Zoho CustomModule7
+        // ═══════════════════════════════════════════════════════════
+
+        public async Task<bool> SyncSchedulesToZohoAsync(int skip, int take)
+        {
+            int successCount = 0;
+            int failCount    = 0;
+
+            try
+            {
+                using var client = await GetAuthenticatedHttpClientAsync();
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+                var query = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                    .Where(t => !t.Inactive &&
+                                t.DoctorWorkingDay != null &&
+                                t.DoctorWorkingDay.HealthEntityDoctor != null &&
+                                t.DoctorWorkingDay.HealthEntityDoctor.HealthEntity != null &&
+                                t.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.HealthEntityTypeId == 1);
+
+                var total = await query.CountAsync();
+                _logger.LogInformation("SyncSchedulesToZoho — total={Total}, skip={Skip}, take={Take}", total, skip, take);
+
+                var times = await query
+                    .Include(t => t.DoctorWorkingDay)
+                        .ThenInclude(dwd => dwd.Day)
+                    .Include(t => t.DoctorWorkingDay)
+                        .ThenInclude(dwd => dwd.HealthEntityDoctor)
+                            .ThenInclude(hed => hed.HealthEntity)
+                    .Include(t => t.DoctorWorkingDay)
+                        .ThenInclude(dwd => dwd.HealthEntityDoctor)
+                            .ThenInclude(hed => hed.Doctor)
+                    .Include(t => t.DoctorWorkingDay)
+                        .ThenInclude(dwd => dwd.DoctorMedicalExaminationType)
+                            .ThenInclude(mt => mt.MedicalExaminationType)
+                    .OrderBy(t => t.Id)
+                    .Skip(skip).Take(take)
+                    .ToListAsync();
+
+                if (times.Count == 0)
+                {
+                    _logger.LogWarning("SyncSchedulesToZoho — no schedules matched. skip={Skip}, take={Take}", skip, take);
+                    return true;
+                }
+
+                foreach (var time in times)
+                {
+                    try
+                    {
+                        var record = BuildScheduleRecord(time);
+                        if (record == null)
+                        {
+                            failCount++;
+                            continue;
+                        }
+
+                        var zohoId = await PushOneRecordAsync(client, ScheduleRegistrationEndpoint, record,
+                            new[] { "Name" }); // Name = Exceptional Day = unique Code
+
+                        if (!string.IsNullOrWhiteSpace(zohoId))
+                        {
+                            // Always update ZohoScheduleId with the CustomModule7 ID
+                            var tracked = await _doctorWorkingDayTimeRepository
+                                .Where(t => t.Id == time.Id).FirstOrDefaultAsync();
+                            if (tracked != null && tracked.ZohoScheduleId != zohoId)
+                            {
+                                tracked.ZohoScheduleId = zohoId;
+                                unitOfWork.Commit();
+                            }
+                            successCount++;
+                            _logger.LogInformation("Synced schedule Id={Id} → ZohoId={ZohoId}", time.Id, zohoId);
+                        }
+                        else
+                        {
+                            failCount++;
+                            _logger.LogWarning("Failed to sync schedule Id={Id}", time.Id);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failCount++;
+                        _logger.LogError(ex, "Error syncing schedule Id={Id}", time.Id);
+                    }
+                }
+
+                _logger.LogInformation("SyncSchedulesToZoho done — success={S}, fail={F}", successCount, failCount);
+                return failCount == 0;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Fatal error in SyncSchedulesToZohoAsync");
+                return false;
+            }
+        }
+
+        private Dictionary<string, object> BuildScheduleRecord(
+            DoctorWorkingDayTime time,
+            string overrideClinicZohoId = null,
+            string overrideClinicName   = null)
+        {
+            var workingDay = time.DoctorWorkingDay;
+            var hed        = workingDay?.HealthEntityDoctor;
+            var clinic     = hed?.HealthEntity;
+            var doctor     = hed?.Doctor;
+            var day        = workingDay?.Day;
+
+            if (doctor == null || day == null)
+            {
+                _logger.LogWarning("Skipping schedule Id={Id}: missing doctor/day", time.Id);
+                return null;
+            }
+
+            // Prefer the freshly obtained override; fall back to stored ZohoRecordId
+            var clinicZohoId = !string.IsNullOrWhiteSpace(overrideClinicZohoId)
+                ? overrideClinicZohoId
+                : clinic?.ZohoRecordId;
+            var clinicName = !string.IsNullOrWhiteSpace(overrideClinicName)
+                ? overrideClinicName
+                : clinic?.Name;
+
+            if (string.IsNullOrWhiteSpace(clinicZohoId))
+            {
+                _logger.LogWarning("Skipping schedule Id={Id}: no Zoho ID for clinic", time.Id);
+                return null;
+            }
+
+            var dayBilingual = BuildBilingualValue(day.Name, day.NameAr);
+
+            // Record name = Code if set, else "Schedule-{Id}"
+            var recordName = !string.IsNullOrWhiteSpace(time.Code)
+                ? time.Code
+                : $"Schedule-{time.Id}";
+
+            // DateFrom = WorkingDate + TimeFrom  |  DateTo = WorkingDate + TimeTo
+            // Times are stored as local (Egypt) time — send WITHOUT timezone suffix so Zoho
+            // treats them as the org's local timezone instead of shifting by UTC offset.
+            // If WorkingDate is null (recurring schedule) use today's local date as base.
+            var baseDate = workingDay.WorkingDate?.Date ?? DateTime.Now.Date;
+            var dateFrom = baseDate.Add(time.TimeFrom).ToString("yyyy-MM-ddTHH:mm:ss");
+            var dateTo   = baseDate.Add(time.TimeTo).ToString("yyyy-MM-ddTHH:mm:ss");
+
+            var record = new Dictionary<string, object>
+            {
+                ["Name"]               = recordName,
+                ["Day"]                = dayBilingual,
+                ["DateFrom"]           = dateFrom,
+                ["DateTo"]             = dateTo,
+                ["Fees"]               = time.Fees,
+                ["Follow_Up_Fees"]     = time.FollowUp_Fees,
+                ["Max_No_Of_Patients"] = time.MaxNoOfPatients,
+            };
+
+            // Clinic lookup → { id: ZohoId (CustomModule6), name: ClinicName }
+            record["Clinic"] = new { id = clinicZohoId, name = clinicName ?? string.Empty };
+
+            // Doctor lookup → { id: ZohoId (CustomModule22), name: FullName }
+            if (!string.IsNullOrWhiteSpace(doctor.ZohoId))
+                record["Doctor"] = new { id = doctor.ZohoId, name = doctor.FullName ?? string.Empty };
+
+            // Service from MedicalExaminationType
+            var examType = workingDay?.DoctorMedicalExaminationType?.MedicalExaminationType;
+            if (examType != null)
+                record["Service"] = BuildBilingualValue(examType.Name, examType.NameAr);
+
+            // Remove nulls so we don't wipe existing CRM data
+            foreach (var key in record.Keys.Where(k => record[k] == null).ToList())
+                record.Remove(key);
+
+            return record;
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // PUSH  —  Combined: Clinic → CustomModule6 then its Schedules → CustomModule7
+        // ═══════════════════════════════════════════════════════════
+
+        public async Task<bool> SyncClinicsWithSchedulesToZohoAsync(int skip, int take)
+        {
+            int clinicSuccess = 0, clinicFail = 0;
+            int schedSuccess  = 0, schedFail  = 0;
+
+            try
+            {
+                using var client = await GetAuthenticatedHttpClientAsync();
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+                var clinicQuery = _healthEntityRepository.GetAllAsNoTracking()
+                    .Where(h => h.HealthEntityTypeId == 1);
+
+                var total = await clinicQuery.CountAsync();
+                _logger.LogInformation(
+                    "SyncClinicsWithSchedules — total={Total}, skip={Skip}, take={Take}", total, skip, take);
+
+                var clinics = await clinicQuery
+                    .Include(h => h.City)
+                    .Include(h => h.Area)
+                    .Include(h => h.Country)
+                    .Include(h => h.HealthEntityPhones)
+                    .Include(h => h.HealthEntityServices)
+                        .ThenInclude(s => s.ClinicService)
+                    .Include(h => h.HealthEntityFeatures)
+                        .ThenInclude(f => f.Feature)
+                    .Include(h => h.HealthEntityDoctors)
+                        .ThenInclude(d => d.Doctor)
+                    .Where(x => x.HealthEntityTypeId == 1)
+                    .OrderBy(h => h.Id)
+                    .Skip(skip).Take(take)
+                    .ToListAsync();
+
+                if (clinics.Count == 0)
+                {
+                    _logger.LogWarning(
+                        "SyncClinicsWithSchedules — no clinics. skip={Skip}, take={Take}", skip, take);
+                    return true;
+                }
+
+                // Insurance companies in one query
+                var clinicIds = clinics.Select(c => c.Id).ToList();
+                var insuranceLinks = await _healthEntityInsuranceCompaniesRepository
+                    .Where(i => clinicIds.Contains(i.HealthEntityID))
+                    .ToListAsync();
+                var allInsuranceCompanies = _insuranceCompaniesRepository.GetAll().ToList();
+
+                foreach (var clinic in clinics)
+                {
+                    try
+                    {
+                        // ── 1. Push clinic to CustomModule6 ───────────────────────
+                        var clinicRecord  = BuildClinicRecord(clinic, insuranceLinks, allInsuranceCompanies);
+                        var zohoClinicId  = await PushOneRecordAsync(
+                            client, ClinicRegistrationEndpoint, clinicRecord, new[] { "field1" });
+
+                        if (string.IsNullOrWhiteSpace(zohoClinicId))
+                        {
+                            _logger.LogWarning(
+                                "Failed to sync clinic Id={Id} — skipping its schedules", clinic.Id);
+                            clinicFail++;
+                            continue;
+                        }
+
+                        // Persist correct CustomModule6 ID
+                        var trackedClinic = await _healthEntityRepository
+                            .Where(h => h.Id == clinic.Id).FirstOrDefaultAsync();
+                        if (trackedClinic != null && trackedClinic.ZohoRecordId != zohoClinicId)
+                        {
+                            trackedClinic.ZohoRecordId = zohoClinicId;
+                            unitOfWork.Commit();
+                        }
+                        clinicSuccess++;
+                        _logger.LogInformation(
+                            "Synced clinic Id={Id} → ZohoClinicId={ZohoId}", clinic.Id, zohoClinicId);
+
+                        // ── 2. Push all schedules for this clinic to CustomModule7 ─
+                        var times = await _doctorWorkingDayTimeRepository
+                            .Where(t => !t.Inactive &&
+                                        t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == clinic.Id)
+                            .Include(t => t.DoctorWorkingDay)
+                                .ThenInclude(dwd => dwd.Day)
+                            .Include(t => t.DoctorWorkingDay)
+                                .ThenInclude(dwd => dwd.HealthEntityDoctor)
+                                    .ThenInclude(hed => hed.Doctor)
+                            .Include(t => t.DoctorWorkingDay)
+                                .ThenInclude(dwd => dwd.DoctorMedicalExaminationType)
+                                    .ThenInclude(mt => mt.MedicalExaminationType)
+                            .ToListAsync();
+
+                        _logger.LogInformation(
+                            "Clinic Id={Id} has {Count} schedules to sync", clinic.Id, times.Count);
+
+                        foreach (var time in times)
+                        {
+                            try
+                            {
+                                // Inject the fresh zohoClinicId — no dependency on stored ZohoRecordId
+                                var schedRecord = BuildScheduleRecord(time, zohoClinicId, clinic.Name);
+                                if (schedRecord == null) { schedFail++; continue; }
+
+                                var zohoSchedId = await PushOneRecordAsync(
+                                    client, ScheduleRegistrationEndpoint, schedRecord, new[] { "Name" });
+
+                                if (!string.IsNullOrWhiteSpace(zohoSchedId))
+                                {
+                                    var trackedTime = await _doctorWorkingDayTimeRepository
+                                        .Where(t => t.Id == time.Id).FirstOrDefaultAsync();
+                                    if (trackedTime != null && trackedTime.ZohoScheduleId != zohoSchedId)
+                                    {
+                                        trackedTime.ZohoScheduleId = zohoSchedId;
+                                        unitOfWork.Commit();
+                                    }
+                                    schedSuccess++;
+                                    _logger.LogInformation(
+                                        "Synced schedule Id={Id} → ZohoSchedId={ZohoId}", time.Id, zohoSchedId);
+                                }
+                                else
+                                {
+                                    schedFail++;
+                                    _logger.LogWarning("Failed to sync schedule Id={Id}", time.Id);
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                schedFail++;
+                                _logger.LogError(ex, "Error syncing schedule Id={Id}", time.Id);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        clinicFail++;
+                        _logger.LogError(ex, "Error syncing clinic Id={Id}", clinic.Id);
+                    }
+                }
+
+                _logger.LogInformation(
+                    "SyncClinicsWithSchedules done — clinics OK={CS} FAIL={CF} | schedules OK={SS} FAIL={SF}",
+                    clinicSuccess, clinicFail, schedSuccess, schedFail);
+
+                return clinicFail == 0 && schedFail == 0;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Fatal error in SyncClinicsWithSchedulesToZohoAsync");
+                return false;
+            }
+        }
+
+        // Shared upsert helper — returns the Zoho record ID or null on failure
+        private async Task<string> PushOneRecordAsync(
+            HttpClient client,
+            string endpoint,
+            Dictionary<string, object> record,
+            string[] duplicateCheckFields)
+        {
+            var payload = JsonSerializer.Serialize(new
+            {
+                data = new[] { record },
+                duplicate_check_fields = duplicateCheckFields
+            });
+
+            var url     = BuildApiUrl(endpoint + UpsertAction);
+            var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            var response = await client.PostAsync(url, content);
+            var body    = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogError("Zoho upsert failed — endpoint:{Ep}, Status:{Status}, Body:{Body}",
+                    endpoint, response.StatusCode, body);
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("data", out var dataArr) &&
+                dataArr.GetArrayLength() > 0)
+            {
+                var first = dataArr[0];
+                if (first.TryGetProperty("details", out var details) &&
+                    details.TryGetProperty("id", out var idProp))
+                    return idProp.GetString();
+            }
+            return null;
+        }
+
+
     }
 }
 

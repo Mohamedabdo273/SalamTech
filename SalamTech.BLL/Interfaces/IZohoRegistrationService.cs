@@ -12,6 +12,17 @@ namespace SalamTech.BLL.Interfaces
     public interface IZohoRegistrationService
     {
         Task<bool> SyncDoctorsToZohoAsync(int skip, int take);
+        Task<bool> SyncClinicsToZohoAsync(int skip, int take);
+        Task<bool> SyncSchedulesToZohoAsync(int skip, int take);
+        Task<bool> SyncClinicsWithSchedulesToZohoAsync(int skip, int take);
+
+        /// <summary>
+        /// Pulls all schedules from Zoho CustomModule7, then creates or updates
+        /// the matching DoctorWorkingDay + DoctorWorkingDayTime in the local DB.
+        /// Match key: ZohoScheduleId (primary) or Code/Name (fallback).
+        /// Returns the total number of records processed successfully.
+        /// </summary>
+        Task<int> ImportSchedulesFromZohoModule7Async();
         Task<bool> UpsertDoctorAsync(ZohoRegistrationDoctorDto doctor);
         Task<bool> UpsertDoctorsBulkAsync(IEnumerable<ZohoRegistrationDoctorDto> doctors);
         Task<bool> DeleteDoctorAsync(string doctorId);

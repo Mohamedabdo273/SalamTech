@@ -137,6 +137,182 @@ namespace SalamTech.API.Controllers
 
 
 
+        // ── Push Clinics (HealthEntity) → Zoho CustomModule6 ─────────────────────
+
+        /// <summary>
+        /// Sync clinics (HealthEntityTypeId=1) from local DB to Zoho CRM (CustomModule6).
+        /// Duplicate check field: field1 (علامة مميزة — unique clinic code).
+        /// </summary>
+        [HttpPost("sync-clinics")]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<Response<object>>> SyncClinics(
+            [FromQuery] int skip = 0,
+            [FromQuery] int take = 50)
+        {
+            if (take <= 0)
+                return BadRequest(new Response<object>
+                {
+                    Success = false,
+                    Message = "take must be greater than zero",
+                    MessageCode = StatusCodes.Status400BadRequest
+                });
+
+            try
+            {
+                _logger.LogInformation("SyncClinics → Zoho CustomModule6. skip={Skip}, take={Take}", skip, take);
+                var result = await _zohoCrmService.SyncClinicsToZohoAsync(skip, take);
+
+                return new Response<object>
+                {
+                    Success     = result,
+                    Message     = result ? "Clinics synced successfully" : "Some clinics failed to sync — check logs",
+                    Data        = new { Success = result },
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error syncing clinics to Zoho CRM");
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<object>
+                {
+                    Success     = false,
+                    Message     = ex.Message,
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        // ── Push Schedules (DoctorWorkingDayTime) → Zoho CustomModule7 ───────────
+
+        /// <summary>
+        /// Sync schedules (DoctorWorkingDayTime, HealthEntityTypeId=1) from local DB to Zoho CRM (CustomModule7).
+        /// Duplicate check field: Name (schedule Code).
+        /// </summary>
+        [HttpPost("sync-schedules")]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<Response<object>>> SyncSchedules(
+            [FromQuery] int skip = 0,
+            [FromQuery] int take = 50)
+        {
+            if (take <= 0)
+                return BadRequest(new Response<object>
+                {
+                    Success = false,
+                    Message = "take must be greater than zero",
+                    MessageCode = StatusCodes.Status400BadRequest
+                });
+
+            try
+            {
+                _logger.LogInformation("SyncSchedules → Zoho CustomModule7. skip={Skip}, take={Take}", skip, take);
+                var result = await _zohoCrmService.SyncSchedulesToZohoAsync(skip, take);
+
+                return new Response<object>
+                {
+                    Success     = result,
+                    Message     = result ? "Schedules synced successfully" : "Some schedules failed to sync — check logs",
+                    Data        = new { Success = result },
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error syncing schedules to Zoho CRM");
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<object>
+                {
+                    Success     = false,
+                    Message     = ex.Message,
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        /// <summary>
+        /// Pulls all schedules from Zoho CustomModule7 and creates/updates local
+        /// DoctorWorkingDay + DoctorWorkingDayTime records.
+        /// Match key: ZohoScheduleId (primary) → Code/Name (fallback).
+        /// </summary>
+        [HttpPost("import-schedules")]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<Response<object>>> ImportSchedules()
+        {
+            try
+            {
+                _logger.LogInformation("ImportSchedules ← Zoho CustomModule7");
+                var count = await _zohoCrmService.ImportSchedulesFromZohoModule7Async();
+
+                return new Response<object>
+                {
+                    Success     = true,
+                    Message     = $"{count} schedule(s) imported/updated successfully",
+                    Data        = new { Count = count },
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error importing schedules from Zoho CRM");
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<object>
+                {
+                    Success     = false,
+                    Message     = ex.Message,
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        /// <summary>
+        /// Combined sync: pushes each clinic (HealthEntityTypeId=1) to CustomModule6,
+        /// then immediately pushes all its DoctorWorkingDayTime records to CustomModule7.
+        /// No need to call sync-clinics + sync-schedules separately.
+        /// </summary>
+        [HttpPost("sync-clinic-schedules")]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<Response<object>>> SyncClinicSchedules(
+            [FromQuery] int skip = 0,
+            [FromQuery] int take = 50)
+        {
+            if (take <= 0)
+                return BadRequest(new Response<object>
+                {
+                    Success     = false,
+                    Message     = "take must be greater than 0",
+                    MessageCode = StatusCodes.Status400BadRequest
+                });
+
+            try
+            {
+                _logger.LogInformation(
+                    "SyncClinicSchedules → CustomModule6 + CustomModule7. skip={Skip}, take={Take}", skip, take);
+
+                var result = await _zohoCrmService.SyncClinicsWithSchedulesToZohoAsync(skip, take);
+
+                return new Response<object>
+                {
+                    Success     = result,
+                    Message     = result
+                        ? "Clinics and schedules synced successfully"
+                        : "Some records failed to sync — check logs",
+                    Data        = new { Success = result },
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in SyncClinicSchedules");
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<object>
+                {
+                    Success     = false,
+                    Message     = ex.Message,
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
         [HttpPost("OnDoctorCreatedAsync")]
         [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]

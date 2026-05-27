@@ -159,6 +159,7 @@ namespace SalamTech.API
             services.Configure<SalamTech.DTO.ZohoCRM.ZohoSettings>(Configuration.GetSection("Zoho"));
             services.AddScoped<IZohoCrmService, ZohoCrmService>();
             services.AddScoped<IZohoRegistrationService, ZohoRegistrationService>();
+            services.AddScoped<IZohoPatientService, ZohoPatientService>();
             services.AddScoped<IZohoProductService, ZohoProductService>();
             services.AddScoped<IZohoOffersService, ZohoOffersService>();
             services.AddScoped<IZohoClinicScheduleService, ZohoClinicScheduleService>();
