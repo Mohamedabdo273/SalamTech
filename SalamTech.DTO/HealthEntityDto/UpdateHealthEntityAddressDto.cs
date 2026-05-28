@@ -23,6 +23,39 @@ namespace SalamTech.DTO.HealthEntityDto
         public int FailedCount { get; set; }
     }
 
+    public class UpdateDoctorHealthEntityAddressDto
+    {
+        public int RowNumber { get; set; }
+        public string SyndicateId { get; set; }
+        public string HealthEntityNameEN { get; set; }
+        public string HealthEntityNameAR { get; set; }
+        public string CityNameAR { get; set; }
+        public string AreaNameAR { get; set; }
+        public string Street { get; set; }
+        public string Landmark { get; set; }
+        public string BlockNo { get; set; }
+        public string FloorNo { get; set; }
+        public string ApartmentNo { get; set; }
+        public string AddressFull { get; set; }
+    }
+
+    public class UpdateDoctorHealthEntityAddressResultDto
+    {
+        public int RowNumber { get; set; }
+        public int? DoctorId { get; set; }
+        public int? HealthEntityId { get; set; }
+        public bool IsUpdated { get; set; }
+        public string Message { get; set; }
+    }
+
+    public class UpdateDoctorHealthEntityAddressExcelResultDto
+    {
+        public List<UpdateDoctorHealthEntityAddressResultDto> Results { get; set; } = new List<UpdateDoctorHealthEntityAddressResultDto>();
+        public int TotalProcessed { get; set; }
+        public int SuccessCount { get; set; }
+        public int FailedCount { get; set; }
+    }
+
     public class UpdateHealthEntityNameDto
     {
         public long Id { get; set; }

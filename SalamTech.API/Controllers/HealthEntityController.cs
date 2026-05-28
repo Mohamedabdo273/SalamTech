@@ -1677,6 +1677,162 @@ namespace SalamTech.API.Controllers
             }
         }
 
+        [HttpPost("UpdateDoctorHealthEntityAddressFromExcel")]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)]
+        public async Task<IActionResult> UpdateDoctorHealthEntityAddressFromExcel(IFormFile excelFile)
+        {
+            try
+            {
+                if (excelFile == null || excelFile.Length == 0)
+                {
+                    return BadRequest(new Response<UpdateDoctorHealthEntityAddressExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "Please upload a valid Excel file",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var extension = Path.GetExtension(excelFile.FileName).ToLower();
+                if (extension != ".xlsx" && extension != ".xls")
+                {
+                    return BadRequest(new Response<UpdateDoctorHealthEntityAddressExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "Only Excel files (.xlsx, .xls) are allowed",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var addressUpdates = new List<UpdateDoctorHealthEntityAddressDto>();
+                var errors = new List<string>();
+
+                using (var stream = new MemoryStream())
+                {
+                    await excelFile.CopyToAsync(stream);
+                    stream.Position = 0;
+
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var worksheet = package.Workbook.Worksheets[0];
+                        var rowCount = worksheet.Dimension?.Rows ?? 0;
+
+                        if (rowCount < 2)
+                        {
+                            return BadRequest(new Response<UpdateDoctorHealthEntityAddressExcelResultDto>
+                            {
+                                Success = false,
+                                Message = "Excel file must contain at least one data row.",
+                                MessageCode = StatusCodes.Status400BadRequest
+                            });
+                        }
+
+                        var expectedHeaders = new[]
+                        {
+                            "SyndicateID",
+                            "HealthEntityName_EN",
+                            "HealthEntityName_AR",
+                            "Street",
+                            "Land Mark",
+                            "BlockNo",
+                            "FloorNo",
+                            "ApartmentNo",
+                            "CityName_AR",
+                            "AreaName_AR",
+                            "AddressFull"
+                        };
+
+                        for (int col = 1; col <= expectedHeaders.Length; col++)
+                        {
+                            var header = worksheet.Cells[1, col]?.Text?.Trim();
+                            if (!NormalizeHeader(header).Equals(NormalizeHeader(expectedHeaders[col - 1]), StringComparison.OrdinalIgnoreCase))
+                            {
+                                return BadRequest(new Response<UpdateDoctorHealthEntityAddressExcelResultDto>
+                                {
+                                    Success = false,
+                                    Message = $"Invalid Excel header at column {col}. Expected '{expectedHeaders[col - 1]}', found '{header}'",
+                                    MessageCode = StatusCodes.Status400BadRequest
+                                });
+                            }
+                        }
+
+                        for (int row = 2; row <= rowCount; row++)
+                        {
+                            var syndicateId = worksheet.Cells[row, 1]?.Text?.Trim();
+                            var healthEntityNameEn = worksheet.Cells[row, 2]?.Text?.Trim();
+                            var healthEntityNameAr = worksheet.Cells[row, 3]?.Text?.Trim();
+                            var street = worksheet.Cells[row, 4]?.Text?.Trim();
+                            var landmark = worksheet.Cells[row, 5]?.Text?.Trim();
+                            var blockNo = worksheet.Cells[row, 6]?.Text?.Trim();
+                            var floorNo = worksheet.Cells[row, 7]?.Text?.Trim();
+                            var apartmentNo = worksheet.Cells[row, 8]?.Text?.Trim();
+                            var cityNameAr = worksheet.Cells[row, 9]?.Text?.Trim();
+                            var areaNameAr = worksheet.Cells[row, 10]?.Text?.Trim();
+                            var addressFull = worksheet.Cells[row, 11]?.Text?.Trim();
+
+                            if (string.IsNullOrWhiteSpace(syndicateId) && string.IsNullOrWhiteSpace(healthEntityNameEn) && string.IsNullOrWhiteSpace(healthEntityNameAr))
+                            {
+                                continue;
+                            }
+
+                            addressUpdates.Add(new UpdateDoctorHealthEntityAddressDto
+                            {
+                                RowNumber = row,
+                                SyndicateId = syndicateId,
+                                HealthEntityNameEN = healthEntityNameEn,
+                                HealthEntityNameAR = healthEntityNameAr,
+                                Street = street,
+                                Landmark = landmark,
+                                BlockNo = blockNo,
+                                FloorNo = floorNo,
+                                ApartmentNo = apartmentNo,
+                                CityNameAR = cityNameAr,
+                                AreaNameAR = areaNameAr,
+                                AddressFull = addressFull
+                            });
+                        }
+                    }
+                }
+
+                if (addressUpdates.Count == 0)
+                {
+                    return BadRequest(new Response<UpdateDoctorHealthEntityAddressExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "No valid rows found in the uploaded Excel file.",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var response = await _healthEntityBLL.UpdateDoctorHealthEntityAddressFromExcel(addressUpdates);
+                if (response.Success)
+                {
+                    return Ok(response);
+                }
+                else
+                {
+                    return BadRequest(response);
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<UpdateDoctorHealthEntityAddressExcelResultDto>
+                {
+                    Success = false,
+                    Message = $"An error occurred while processing the file: {ex.Message}",
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        private string NormalizeHeader(string header)
+        {
+            if (string.IsNullOrWhiteSpace(header))
+                return string.Empty;
+
+            return new string(header.Trim().Replace(" ", string.Empty).Replace("_", string.Empty).ToLowerInvariant().ToCharArray());
+        }
+
         /// <summary>
         /// Update HealthEntity Name from Excel file (Id, Name columns)
         /// </summary>

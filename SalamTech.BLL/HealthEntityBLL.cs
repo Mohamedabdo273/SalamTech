@@ -15,6 +15,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Localization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Transactions;
 using System.Net.Http;
@@ -2129,6 +2130,220 @@ namespace SalamTech.BLL
                 // ✅ Commit مرة واحدة فقط
                 _unitOfWork.Commit();
 
+                resultData.TotalProcessed = addressUpdates.Count;
+                response.Data = resultData;
+                response.Success = resultData.FailedCount == 0;
+                response.Message = $"Processing completed. Success: {resultData.SuccessCount}, Failed: {resultData.FailedCount}";
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.Message = $"Error processing Excel data: {ex.Message}";
+            }
+
+            return response;
+        }
+
+        public async Task<IResponse<UpdateDoctorHealthEntityAddressExcelResultDto>> UpdateDoctorHealthEntityAddressFromExcel(List<UpdateDoctorHealthEntityAddressDto> addressUpdates)
+        {
+            var response = new Response<UpdateDoctorHealthEntityAddressExcelResultDto>();
+            var resultData = new UpdateDoctorHealthEntityAddressExcelResultDto();
+
+            try
+            {
+                if (addressUpdates == null || addressUpdates.Count == 0)
+                {
+                    response.Success = false;
+                    response.Message = "No data provided to update";
+                    return response;
+                }
+
+                foreach (var item in addressUpdates)
+                {
+                    var rowResult = new UpdateDoctorHealthEntityAddressResultDto
+                    {
+                        RowNumber = item?.RowNumber ?? 0
+                    };
+
+                    try
+                    {
+                        if (item == null)
+                        {
+                            rowResult.IsUpdated = false;
+                            rowResult.Message = "Row data is missing.";
+                            resultData.Results.Add(rowResult);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(item.SyndicateId))
+                        {
+                            rowResult.IsUpdated = false;
+                            rowResult.Message = "SyndicateId is required.";
+                            resultData.Results.Add(rowResult);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        var syndicateId = item.SyndicateId.Trim();
+                        var doctor = await _doctorRepository.GetAsync(d => d.SyndicateId == syndicateId && d.StatusId == 1);
+                        if (doctor == null)
+                        {
+                            rowResult.IsUpdated = false;
+                            rowResult.Message = $"Doctor not found for SyndicateId: {syndicateId}";
+                            resultData.Results.Add(rowResult);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        rowResult.DoctorId = doctor.Id;
+
+                        if (
+                             string.IsNullOrWhiteSpace(item.CityNameAR)
+                            && string.IsNullOrWhiteSpace(item.AreaNameAR))
+                        {
+                            rowResult.IsUpdated = false;
+                            rowResult.Message = "At least one of HealthEntityName_EN, HealthEntityName_AR, CityName_AR, or AreaName_AR is required.";
+                            resultData.Results.Add(rowResult);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        var query = _healthEntityDoctorRepository.GetAll()
+                            .Include(hed => hed.HealthEntity).ThenInclude(he => he.City)
+                            .Include(hed => hed.HealthEntity).ThenInclude(he => he.Area)
+                            .Where(hed => hed.DoctorId == doctor.Id && hed.HealthEntity != null);
+
+                        var healthEntityDoctors = await query.ToListAsync();
+                        if (!healthEntityDoctors.Any())
+                        {
+                            rowResult.IsUpdated = false;
+                            rowResult.Message = "No health entity associations found for this doctor.";
+                            resultData.Results.Add(rowResult);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        var healthEntityDoctor = healthEntityDoctors.FirstOrDefault(hed => MatchesHealthEntity(hed.HealthEntity, item));
+                        if (healthEntityDoctor == null)
+                        {
+                            rowResult.IsUpdated = false;
+                            rowResult.Message = "No matching health entity found for this doctor with the provided name/city/area.";
+                            resultData.Results.Add(rowResult);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        static bool MatchesHealthEntity(HealthEntity healthEntity, UpdateDoctorHealthEntityAddressDto input)
+                        {
+                            if (healthEntity == null)
+                                return false;
+
+                            bool HasMatch(string source, string target)
+                            {
+                                if (string.IsNullOrWhiteSpace(target))
+                                    return true;
+
+                                if (string.IsNullOrWhiteSpace(source))
+                                    return false;
+
+                                string Normalize(string value)
+                                {
+                                    if (string.IsNullOrWhiteSpace(value))
+                                        return string.Empty;
+
+                                    var normalized = value.Trim().ToLowerInvariant();
+                                    normalized = Regex.Replace(normalized, "\\s+", " ");
+                                    normalized = Regex.Replace(normalized, "[^\\p{L}\\p{N}\\s]", " ");
+                                    normalized = Regex.Replace(normalized, "\\s+", " ");
+                                    return normalized;
+                                }
+
+                                return Normalize(source) == Normalize(target);
+                            }
+
+                            if (!HasMatch(healthEntity.City?.NameAr, input.CityNameAR))
+                                return false;
+
+                            if (!HasMatch(healthEntity.Area?.NameAr, input.AreaNameAR))
+                                return false;
+
+                            return true;
+                        }
+
+                        var healthEntity = healthEntityDoctor.HealthEntity;
+                        rowResult.HealthEntityId = healthEntity.Id;
+
+                        if (!string.IsNullOrWhiteSpace(item.Street))
+                        {
+                            healthEntity.Street = item.Street.Trim();
+                        }
+                        if (!string.IsNullOrWhiteSpace(item.AddressFull))
+                        {
+                            healthEntity.Address = item.AddressFull.Trim();
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(item.BlockNo))
+                        {
+                            healthEntity.BlockNo = item.BlockNo.Trim();
+                        }
+
+                        //if (!string.IsNullOrWhiteSpace(item.FloorNo))
+                        //{
+                        //    if (int.TryParse(item.FloorNo.Trim(), out var floorNoValue))
+                        //    {
+                        //        healthEntity.FloorNo = floorNoValue;
+                        //    }
+                        //    else
+                        //    {
+                        //        rowResult.IsUpdated = false;
+                        //        rowResult.Message = "FloorNo must be numeric.";
+                        //        resultData.Results.Add(rowResult);
+                        //        resultData.FailedCount++;
+                        //        continue;
+                        //    }
+                        //}
+
+                        if (!string.IsNullOrWhiteSpace(item.ApartmentNo))
+                        {
+                            healthEntity.ApartmentNo = item.ApartmentNo.Trim();
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(item.AddressFull))
+                        {
+                            healthEntity.Address = item.AddressFull.Trim();
+                        }
+                        //else
+                        //{
+                        //    var addressParts = new List<string>();
+                        //    if (!string.IsNullOrWhiteSpace(item.Street)) addressParts.Add(item.Street.Trim());
+                        //    if (!string.IsNullOrWhiteSpace(item.BlockNo)) addressParts.Add($"Block {item.BlockNo.Trim()}");
+                        //    if (!string.IsNullOrWhiteSpace(item.FloorNo)) addressParts.Add($"Floor {item.FloorNo.Trim()}");
+                        //    if (!string.IsNullOrWhiteSpace(item.ApartmentNo)) addressParts.Add($"Apt {item.ApartmentNo.Trim()}");
+                        //    if (!string.IsNullOrWhiteSpace(item.Landmark)) addressParts.Add(item.Landmark.Trim());
+                        //    if (addressParts.Any())
+                        //    {
+                        //        healthEntity.Address = string.Join(", ", addressParts);
+                        //    }
+                        //}
+
+                        _healthEntityRepository.Update(healthEntity);
+
+                        rowResult.IsUpdated = true;
+                        rowResult.Message = "Address updated successfully.";
+                        resultData.Results.Add(rowResult);
+                        resultData.SuccessCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        rowResult.IsUpdated = false;
+                        rowResult.Message = $"Error: {ex.Message}";
+                        resultData.Results.Add(rowResult);
+                        resultData.FailedCount++;
+                    }
+                }
+
+                _unitOfWork.Commit();
                 resultData.TotalProcessed = addressUpdates.Count;
                 response.Data = resultData;
                 response.Success = resultData.FailedCount == 0;
