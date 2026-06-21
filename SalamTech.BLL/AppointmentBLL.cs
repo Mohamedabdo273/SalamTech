@@ -459,7 +459,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                         var AppointmentDTO = _mapper.Map<GetBookingInformationDetails>(appointment);
                         bll.CreateCreticalLog(AppointmentDTO, null, EnumChange.CancelAppointment, appointment.Id, UserID, "", "", 0);

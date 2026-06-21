@@ -3445,11 +3445,7 @@ namespace SalamTech.BLL.Services
         /// </summary>
         public async Task<ZohoDoctorDto> GetDoctorFromZohoByIdAsync(string zohoId)
         {
-            if (string.IsNullOrWhiteSpace(zohoId))
-            {
-                _logger.LogWarning("GetDoctorFromZohoByIdAsync called with empty zohoId");
-                return null;
-            }
+          
 
             try
             {
@@ -3468,6 +3464,13 @@ namespace SalamTech.BLL.Services
                 {
                     _logger.LogError("Failed to fetch doctor from Zoho. Status: {StatusCode}, Response: {Response}",
                         response.StatusCode, responseContent);
+                    return null;
+                }
+
+                if (string.IsNullOrWhiteSpace(responseContent))
+                {
+                    _logger.LogWarning("Zoho returned empty body for doctor {ZohoId} (Status: {StatusCode}). Record may not exist in {Module}.",
+                        zohoId, response.StatusCode, DoctorsEndpoint);
                     return null;
                 }
 
@@ -3575,6 +3578,12 @@ namespace SalamTech.BLL.Services
                         continue;
                     }
 
+                    if (string.IsNullOrWhiteSpace(responseContent))
+                    {
+                        _logger.LogWarning("Zoho returned empty body for phone search. Candidate: {Candidate}", candidate);
+                        continue;
+                    }
+
                     var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoDoctorDto>>(responseContent, options);
                     if (result?.Data != null && result.Data.Any())
                     {
@@ -3603,23 +3612,22 @@ namespace SalamTech.BLL.Services
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(zohoId) && string.IsNullOrWhiteSpace(mobile))
-                {
-                    _logger.LogWarning("UpsertDoctorFromZohoAsync called without zohoId or mobile");
-                    return false;
-                }
-
-                // Step 1: Fetch complete data from Zoho
                 ZohoDoctorDto zohoDoctor = null;
+
                 if (!string.IsNullOrWhiteSpace(zohoId))
                 {
                     zohoDoctor = await GetDoctorFromZohoByIdAsync(zohoId);
                 }
 
+                if (zohoDoctor == null && !string.IsNullOrWhiteSpace(mobile))
+                {
+                    zohoDoctor = await GetDoctorFromZohoByMobileAsync(mobile);
+                }
+
                 if (zohoDoctor == null)
                 {
-                    _logger.LogWarning("Could not fetch doctor from Zoho by mobile. Mobile: {Mobile}",
-                        mobile);
+                    _logger.LogWarning("Could not fetch doctor from Zoho. ZohoId: {ZohoId}, Mobile: {Mobile}",
+                        zohoId, mobile);
                     return false;
                 }
 
@@ -3627,8 +3635,11 @@ namespace SalamTech.BLL.Services
                 Doctor doctor = null;
                 SalamTech.Core.Entities.User user = null;
 
-                var finalZohoId = zohoDoctor.Id ?? zohoId;
-                var phone = NormalizePhone(FirstNonEmpty(zohoDoctor.PhoneNumber, zohoDoctor.Mobile, zohoDoctor.Phone, mobile));
+                var finalZohoId = zohoDoctor.Id ?? mobile;
+                var rawPhone = FirstNonEmpty(zohoDoctor.PhoneNumber);
+                _logger.LogInformation("Raw phone from Zoho: {RawPhone}", rawPhone);
+                var phone = NormalizePhone(rawPhone);
+                _logger.LogInformation("Normalized phone: {Phone} (Length: {Length})", phone, phone?.Length ?? 0);
                 var email = string.IsNullOrWhiteSpace(zohoDoctor.Email) ? null : zohoDoctor.Email.Trim();
 
                 // Try to find by ZohoId first
@@ -3692,12 +3703,26 @@ namespace SalamTech.BLL.Services
                     int mappedGender = MapGenderId(FirstNonEmpty(zohoDoctor.GenderNameAlt, zohoDoctor.GenderName));
                     if (mappedGender <= 0) mappedGender = 1;
 
+                    // Construct FullName: First_Name*Middle_Name*Last_Name
+                    var firstName = zohoDoctor.FirstName ?? "";
+                    var middleName = zohoDoctor.MiddleName ?? "";
+                    var lastName = zohoDoctor.LastName ?? "";
+                    var constructedFullName = $"{firstName}*{middleName}*{lastName}".Trim('*');
+
+                    // Construct FullNameAr: First_Name_Arabic*Middle_Name_Arabic*Last_Name_Arabic
+                    var firstNameAr = zohoDoctor.FirstNameArabic ?? "";
+                    var middleNameAr = zohoDoctor.MiddleNameArabic ?? "";
+                    var lastNameAr = zohoDoctor.LastNameArabic ?? "";
+                    var constructedFullNameAr = $"{firstNameAr}*{middleNameAr}*{lastNameAr}".Trim('*');
+
                     doctor = new Doctor
                     {
                         UserId = user.Id,
                         Code = Guid.NewGuid().ToString(),
-                        FullName = FirstNonEmpty(zohoDoctor.FullName, zohoDoctor.FullNameAlt, name)?.Replace(' ', '*'),
-                        FullNameAr = FirstNonEmpty(zohoDoctor.FullNameAr, zohoDoctor.FullNameArAlt)?.Replace(' ', '*'),
+                        FullName = string.IsNullOrWhiteSpace(constructedFullName) ? FirstNonEmpty(zohoDoctor.FullName, zohoDoctor.FullNameAlt, name)?.Replace(' ', '*') : constructedFullName,
+                        FullNameAr = string.IsNullOrWhiteSpace(constructedFullNameAr) ? FirstNonEmpty(zohoDoctor.FullNameAr, zohoDoctor.FullNameArAlt)?.Replace(' ', '*') : constructedFullNameAr,
+                        NickName = FirstNonEmpty(zohoDoctor.NickNameEnglish, zohoDoctor.NickName),
+                        NickNameAr = FirstNonEmpty(zohoDoctor.NickNameArabic, zohoDoctor.NickNameAr),
                         GenderId = mappedGender,
                         Birthday = zohoDoctor.BirthDay ?? zohoDoctor.Birthday,
                         SpecialistId = await ResolveSpecialistIdAsync(FirstNonEmpty(zohoDoctor.SpecialityName, zohoDoctor.SpecializationName)),
@@ -3710,16 +3735,17 @@ namespace SalamTech.BLL.Services
                         ProfileStatus = 4,
                         CreatedDate = DateTime.UtcNow,
                         ZohoId = finalZohoId,
-                        IsZohoDeleted = false,
-                        Image = await GetOrCreateDefaultProfileImageAsync()
+                        IsZohoDeleted = false
                     };
 
                     await _doctorRepository.AddAsync(doctor);
+                    unitOfWork.Commit();
+
                 }
                 else
                 {
-                    // Update existing doctor
-                    _logger.LogInformation("Updating existing doctor from Zoho. DoctorId: {DoctorId}, ZohoId: {ZohoId}",
+                    // ========== UPDATE EXISTING DOCTOR ==========
+                    _logger.LogInformation("🔄 Doctor already exists, updating from Zoho. DoctorId: {DoctorId}, ZohoId: {ZohoId}",
                         doctor.Id, finalZohoId);
 
                     if (user == null)
@@ -3752,13 +3778,44 @@ namespace SalamTech.BLL.Services
                     }
 
                     // Update Doctor fields
-                    var fullNameUpd = FirstNonEmpty(zohoDoctor.FullName, zohoDoctor.FullNameAlt);
-                    if (!string.IsNullOrWhiteSpace(fullNameUpd))
-                        doctor.FullName = fullNameUpd.Replace(' ', '*');
+                    // Construct FullName: First_Name*Middle_Name*Last_Name
+                    var firstName = zohoDoctor.FirstName ?? "";
+                    var middleName = zohoDoctor.MiddleName ?? "";
+                    var lastName = zohoDoctor.LastName ?? "";
+                    var constructedFullName = $"{firstName}*{middleName}*{lastName}".Trim('*');
 
-                    var fullNameArUpd = FirstNonEmpty(zohoDoctor.FullNameAr, zohoDoctor.FullNameArAlt);
-                    if (!string.IsNullOrWhiteSpace(fullNameArUpd))
-                        doctor.FullNameAr = fullNameArUpd.Replace(' ', '*');
+                    if (!string.IsNullOrWhiteSpace(constructedFullName))
+                        doctor.FullName = constructedFullName;
+                    else
+                    {
+                        var fullNameUpd = FirstNonEmpty(zohoDoctor.FullName, zohoDoctor.FullNameAlt);
+                        if (!string.IsNullOrWhiteSpace(fullNameUpd))
+                            doctor.FullName = fullNameUpd.Replace(' ', '*');
+                    }
+
+                    // Construct FullNameAr: First_Name_Arabic*Middle_Name_Arabic*Last_Name_Arabic
+                    var firstNameAr = zohoDoctor.FirstNameArabic ?? "";
+                    var middleNameAr = zohoDoctor.MiddleNameArabic ?? "";
+                    var lastNameAr = zohoDoctor.LastNameArabic ?? "";
+                    var constructedFullNameAr = $"{firstNameAr}*{middleNameAr}*{lastNameAr}".Trim('*');
+
+                    if (!string.IsNullOrWhiteSpace(constructedFullNameAr))
+                        doctor.FullNameAr = constructedFullNameAr;
+                    else
+                    {
+                        var fullNameArUpd = FirstNonEmpty(zohoDoctor.FullNameAr, zohoDoctor.FullNameArAlt);
+                        if (!string.IsNullOrWhiteSpace(fullNameArUpd))
+                            doctor.FullNameAr = fullNameArUpd.Replace(' ', '*');
+                    }
+
+                    // Update NickNames
+                    var nickNameUpd = FirstNonEmpty(zohoDoctor.NickNameEnglish, zohoDoctor.NickName);
+                    if (!string.IsNullOrWhiteSpace(nickNameUpd))
+                        doctor.NickName = nickNameUpd;
+
+                    var nickNameArUpd = FirstNonEmpty(zohoDoctor.NickNameArabic, zohoDoctor.NickNameAr);
+                    if (!string.IsNullOrWhiteSpace(nickNameArUpd))
+                        doctor.NickNameAr = nickNameArUpd;
 
                     int mappedGender = MapGenderId(FirstNonEmpty(zohoDoctor.GenderNameAlt, zohoDoctor.GenderName));
                     if (mappedGender > 0) doctor.GenderId = mappedGender;
@@ -3786,37 +3843,83 @@ namespace SalamTech.BLL.Services
 
                 // Step 4: Download all doctor images
                 var downloadedImages = await DownloadAllDoctorImagesAsync(finalZohoId, zohoDoctor);
-                if (downloadedImages.Count > 0)
+
+                // Save profile image (Record_Image) or keep existing/default
+                if (downloadedImages.ContainsKey("Record_Image"))
                 {
-                    // استخدم صورة البروفايل (Record_Image) إذا كانت موجودة
-                    if (downloadedImages.ContainsKey("Record_Image"))
-                        doctor.Image = downloadedImages["Record_Image"];
-                    else if (!string.IsNullOrWhiteSpace(doctor.Image))
-                        // لو ما في Record_Image، حافظ على الصورة الموجودة
-                        doctor.Image = doctor.Image;
-                    else
-                        doctor.Image = await GetOrCreateDefaultProfileImageAsync();
+                    doctor.Image = downloadedImages["Record_Image"];
                 }
                 else if (string.IsNullOrWhiteSpace(doctor.Image))
                 {
                     doctor.Image = await GetOrCreateDefaultProfileImageAsync();
                 }
 
-                // Step 5: Download documents
-                await SaveDoctorDocumentsFromZohoAsync(doctor, zohoDoctor);
+                // Step 5: Create DoctorDocument entries for remaining images
+                if (downloadedImages.Count > 0)
+                {
+                    // Persist doctor first to guarantee Id/UserId available for CreateDoctorDocument
+                    unitOfWork.Commit();
 
-                // Step 6: Save changes
+                    var userIdForDocs = user?.Id ?? doctor.UserId;
+
+                    foreach (var img in downloadedImages)
+                    {
+                        if (img.Key == "Record_Image")
+                            continue; // already used as profile image
+
+                        var (legalDocTypeId, docOrder) = MapImageFieldToDocumentType(img.Key);
+                        if (!legalDocTypeId.HasValue)
+                            continue;
+
+                        try
+                        {
+                            var docDto = new DTO.CreateDoctorDocumentDto
+                            {
+                                LegalDocumentTypeId = legalDocTypeId.Value,
+                                DocumentOrder = docOrder
+                            };
+
+                            var result = await _doctorBLL.CreateDoctorDocument(
+                                docDto,
+                                userIdForDocs,
+                                img.Value,
+                                IsCSUser: true
+                            );
+
+                            if (result.Success)
+                            {
+                                _logger.LogInformation("Saved document {FieldName} for doctor {DoctorId}", img.Key, doctor.Id);
+                            }
+                            else
+                            {
+                                _logger.LogWarning("Failed to save document {FieldName} for doctor {DoctorId}: {Message}", img.Key, doctor.Id, result.Message);
+                            }
+                        }
+                        catch (Exception docEx)
+                        {
+                            _logger.LogError(docEx, "Error saving document {FieldName} for doctor {DoctorId}", img.Key, doctor.Id);
+                        }
+                    }
+                }
+
+                // Step 6: Create DoctorSubSpecialist records from Subspecialties field
+                if (zohoDoctor.Subspecialties != null && zohoDoctor.Subspecialties.Any())
+                {
+                    await CreateDoctorSubSpecialistsFromZohoAsync(doctor, zohoDoctor.Subspecialties);
+                }
+
+                // Step 7: Save final changes
                 unitOfWork.Commit();
 
-                _logger.LogInformation("Successfully upserted doctor from Zoho. DoctorId: {DoctorId}, ZohoId: {ZohoId}",
+                _logger.LogInformation("✅ Successfully created/updated doctor from Zoho. DoctorId: {DoctorId}, ZohoId: {ZohoId}",
                     doctor.Id, finalZohoId);
 
                 return true;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error upserting doctor from Zoho. ZohoId: {ZohoId}, Mobile: {Mobile}",
-                    zohoId, mobile);
+                _logger.LogError(ex, "❌ Error creating/updating doctor from Zoho. Mobile: {Mobile}",
+                     mobile);
                 return false;
             }
         }
@@ -3958,6 +4061,7 @@ namespace SalamTech.BLL.Services
                     };
 
                     await _doctorRepository.AddAsync(doctor);
+                                        unitOfWork.Commit();
 
                 }
                 else
@@ -4149,19 +4253,9 @@ namespace SalamTech.BLL.Services
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(zohoId) && string.IsNullOrWhiteSpace(mobile))
-                {
-                    _logger.LogWarning("UpdateDoctorFromZohoAsync called without zohoId or mobile");
-                    return false;
-                }
-
-                // Step 1: Fetch complete data from Zoho
-                ZohoDoctorDto zohoDoctor = null;
-                if (!string.IsNullOrWhiteSpace(zohoId))
-                {
-                    zohoDoctor = await GetDoctorFromZohoByIdAsync(zohoId);
-                }
-
+                      
+                 var zohoDoctor = await GetDoctorFromZohoByIdAsync(zohoId);
+                
                 if (zohoDoctor == null)
                 {
                     _logger.LogWarning("Could not fetch doctor from Zoho. ZohoId: {ZohoId}, Mobile: {Mobile}",

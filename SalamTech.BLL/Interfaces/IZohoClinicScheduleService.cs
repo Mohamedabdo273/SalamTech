@@ -155,8 +155,23 @@ namespace SalamTech.BLL.Interfaces
         /// </summary>
         Task<List<int>> CreateDoctorClinicSchedulesFromZohoBulkAsync(IEnumerable<ZohoClinicScheduleDto> zohoSchedules);
 
+        // ============= Appointment Slots =============
+
+        /// <summary>
+        /// Gets the Schedule Zoho ID linked to a Patient Booking record in Zoho CustomModule12.
+        /// </summary>
+        Task<string> GetScheduleIdByPatientBookingAsync(string patientBookingId);
+
+        /// <summary>
+        /// Generates appointment slots for a schedule and creates them in Zoho Appointment_Slots module.
+        /// Calculates slot duration = (DateTo - DateFrom) / MaxNoOfPatients.
+        /// Deletes existing slots for this schedule before creating new ones.
+        /// Returns the list of created slot times.
+        /// </summary>
+        Task<List<string>> GenerateAndPushAppointmentSlotsAsync(string scheduleId);
+
         // ============= Utility Operations =============
-        
+
         /// <summary>
         /// Refreshes the Zoho OAuth access token
         /// </summary>

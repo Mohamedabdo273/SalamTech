@@ -32,26 +32,40 @@ namespace SalamTech.BLL
         public async Task<IResponse<List<GetAreaDto>>> GetAreaByCityId(int cityId,string lang)
         {
             var response = new Response<List<GetAreaDto>>();
-            if (cityId > 0)
-            {
-                var areas = await _areaRepository.Where(ar => ar.CityId == cityId && ar.Inactive==false).OrderBy(a => a.Name).ToListAsync();
-                if (areas.Count > 0)
-                {
-                    response.Data = _mapper.Map<List<GetAreaDto>>(areas, opts => opts.Items["Lang"] = lang).OrderBy(a=>a.Name).OrderBy(a => a.Name).ToList();
-                   
-                    return response;
-                }
-                else
-                {
-                    response.Success = false;
-                    response.Message = ErrorMessage.NoData;
-                }
-            }
-            else
+            if (cityId <= 0)
             {
                 response.Success = false;
                 response.Message = ErrorMessage.PositiveCityId;
+                return response;
             }
+
+            // Determine the companion city (1↔2)
+            int? companionCityId = cityId == 1 ? 2 : cityId == 2 ? 1 : (int?)null;
+
+            var primaryAreas = await _areaRepository
+                .Where(ar => ar.CityId == cityId && ar.Inactive == false)
+                .OrderBy(a => a.Name)
+                .ToListAsync();
+
+            List<Area> companionAreas = new List<Area>();
+            if (companionCityId.HasValue)
+            {
+                companionAreas = await _areaRepository
+                    .Where(ar => ar.CityId == companionCityId.Value && ar.Inactive == false)
+                    .OrderBy(a => a.Name)
+                    .ToListAsync();
+            }
+
+            var allAreas = primaryAreas.Concat(companionAreas).ToList();
+
+            if (allAreas.Count > 0)
+            {
+                response.Data = _mapper.Map<List<GetAreaDto>>(allAreas, opts => opts.Items["Lang"] = lang);
+                return response;
+            }
+
+            response.Success = false;
+            response.Message = ErrorMessage.NoData;
             return response;
         }
        

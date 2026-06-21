@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.Interfaces;
 using SalamTech.BLL.Validation;
 using SalamTech.Core.Entities;
 using SalamTech.Core.Infrastructure;
@@ -55,6 +56,8 @@ namespace SalamTech.BLL
         private readonly IMapper _mapper;
         private readonly IUnitOfWork _unitOfWork;
         IDoctorBLL _doctorBLL;
+        private readonly IZohoPatientService _zohoPatientService;
+        private readonly IZohoPatientBookingService _zohoBookingService;
 
         public PatientBLL(IRepository<Patient> patientRepository, IRepository<Doctor> doctorrepository, IMapper mapper, IUnitOfWork unitOfWork,
                     IRepository<PatientMedicalInfo> patientMedicalInfoRepository, IRepository<PatientFavoirtDoctor> patientFavoirtDoctorRepository
@@ -64,7 +67,9 @@ namespace SalamTech.BLL
                     IDoctorBLL doctorBLL, IRepository<HealthEntity_Offers> healthEntity_OffersRepository, IRepository<DoctorWorkingDayTime> doctorWorkingDayTimeRepository, IRepository<HealthEntity> healthEntityRepository, IRepository<Invoice> invoiceRepository, IRepository<InvoiceItems> invoiceItemRepository, IRepository<Symptoms> symptomsRepository, IRepository<PatientSymptoms> patientSymptomsRepository,
                     IRepository<PatientSymptomDetails> patientSymptomDetailRepository, IRepository<DoctorResponses> doctorResponseRepository,
 
-                    IRepository<User> userRepository, INotificationService notificationSrv, ILogger<PatientBLL> logger,IPatientRelationshipTypeBLL patientRelationshipTypeBLL
+                    IRepository<User> userRepository, INotificationService notificationSrv, ILogger<PatientBLL> logger, IPatientRelationshipTypeBLL patientRelationshipTypeBLL,
+                    IZohoPatientService zohoPatientService = null,
+                    IZohoPatientBookingService zohoBookingService = null
                     ) : base(mapper)
         {
             _DoctorRepository = doctorrepository;
@@ -94,6 +99,8 @@ namespace SalamTech.BLL
             _doctorResponseRepository = doctorResponseRepository;
             _logger = logger;
             this.patientRelationshipTypeBLL = patientRelationshipTypeBLL;
+            _zohoPatientService = zohoPatientService;
+            _zohoBookingService = zohoBookingService;
         }
 
 
@@ -134,9 +141,15 @@ namespace SalamTech.BLL
                     patient.FullName = createProfileDto.FirstName + "*" + createProfileDto.MiddelName + "*" + createProfileDto.FamilyName;
                     patient.FullNameAr = createProfileDto.FirstNameAr + "*" + createProfileDto.MiddelNameAr + "*" + createProfileDto.FamilyNameAr;
                     patient.ProfileStatus = 1;
+                    patient.Code = "PAT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
                     var outputEntity = await _PatientRepository.AddAsync(patient);
                     _unitOfWork.Commit();
                     response.Data = _mapper.Map<PatientProfileStatusDto>(outputEntity.Entity);
+
+                    // Auto-push new patient to Zoho CRM (fire and forget)
+                    if (_zohoPatientService != null)
+                        _ = Task.Run(() => _zohoPatientService.PushPatientByIdAsync(outputEntity.Entity.Id));
+
                     var patientFullName = outputEntity.Entity.FullName.Split("*");
                     var patientFullNameAr = outputEntity.Entity.FullNameAr.Split("*");
                     //response.Data.FirstName = patientFullName[0];
@@ -903,6 +916,7 @@ namespace SalamTech.BLL
                     }
                     var patientAppointment = _mapper.Map<PatientAppointment>(patientAppointmentDto);
                     patientAppointment.PatientId = patient.Id;
+                    patientAppointment.Code = "APPT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
                     patientAppointment.IsBookingForAnotherPatient = patientAppointmentDto.IsBookingForAnotherPatient ? true : (bool?)null;
 
                     if (patientAppointmentDto.IsBookingForAnotherPatient)
@@ -1138,6 +1152,13 @@ namespace SalamTech.BLL
                         }
                         response.Data = Appointment;
                         response.Success = true;
+
+                        // Auto-push new appointment to Zoho CRM CustomModule12 (fire and forget)
+                        if (_zohoPatientService != null)
+                        {
+                            var apptId = outputEntity.Entity.Id;
+                            _ = Task.Run(() => _zohoBookingService.PushAppointmentByIdAsync(apptId));
+                        }
 
                     }
                     else
@@ -1780,6 +1801,7 @@ namespace SalamTech.BLL
                 }
                 var patientAppointment = _mapper.Map<PatientAppointment>(patientAppointmentDto);
                 patientAppointment.PatientId = patientAppointmentDto.PatientID;
+                patientAppointment.Code = "APPT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
                 if (patientAppointmentDto.IsBook)
                 {
                     var outputEntity = await _patientAppointmentRepository.AddAsync(patientAppointment);
@@ -2533,6 +2555,7 @@ namespace SalamTech.BLL
                         patient.UserId = userId;
                         patient.Image = imageUrl;
                         patient.ProfileStatus = 1;
+                        patient.Code = "PAT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
                         var outputEntity = await _PatientRepository.AddAsync(patient);
                         _unitOfWork.Commit();
                         response.Data = _mapper.Map<PatientProfileStatusDto>(outputEntity.Entity);

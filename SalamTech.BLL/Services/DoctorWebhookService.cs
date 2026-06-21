@@ -507,36 +507,36 @@ namespace SalamTech.BLL.Services
                         UpdatedDate = doctor.UpdatedDate,
 
                         // Profile Image
-                        Image = !string.IsNullOrEmpty(doctor.Image) ? doctor.Image : null,
+                        Image = !string.IsNullOrEmpty(doctor.Image) ? ImagePathHelper.ToBlobImageUrl(doctor.Image) : null,
 
                         // Document Images - National ID (2 photos)
-                        NationalIdPhoto1 = nationalIdDocs.ElementAtOrDefault(0)?.DocumentUrl,
-                        NationalIdPhoto2 = nationalIdDocs.ElementAtOrDefault(1)?.DocumentUrl,
+                        NationalIdPhoto1 = ImagePathHelper.ToBlobImageUrl(nationalIdDocs.ElementAtOrDefault(0)?.DocumentUrl),
+                        NationalIdPhoto2 = ImagePathHelper.ToBlobImageUrl(nationalIdDocs.ElementAtOrDefault(1)?.DocumentUrl),
 
                         // Document Images - Syndicate ID
-                        SyndicateIdPhoto = syndicateDocs.FirstOrDefault()?.DocumentUrl,
+                        SyndicateIdPhoto = ImagePathHelper.ToBlobImageUrl(syndicateDocs.FirstOrDefault()?.DocumentUrl),
 
                         // Document Images - Medical/Clinic License (4 photos)
                         MedicalLicensePhoto1 = licenseDocs.Count > 0 ? new List<ZohoImageUploadDto>
                         {
-                            new ZohoImageUploadDto { DownloadUrl = licenseDocs[0].DocumentUrl, FileName = "License1.jpg" }
+                            new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[0].DocumentUrl), FileName = "License1.jpg" }
                         } : null,
                         MedicalLicensePhoto2 = licenseDocs.Count > 1 ? new List<ZohoImageUploadDto>
                         {
-                            new ZohoImageUploadDto { DownloadUrl = licenseDocs[1].DocumentUrl, FileName = "License2.jpg" }
+                            new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[1].DocumentUrl), FileName = "License2.jpg" }
                         } : null,
                         MedicalLicensePhoto3 = licenseDocs.Count > 2 ? new List<ZohoImageUploadDto>
                         {
-                            new ZohoImageUploadDto { DownloadUrl = licenseDocs[2].DocumentUrl, FileName = "License3.jpg" }
+                            new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[2].DocumentUrl), FileName = "License3.jpg" }
                         } : null,
                         MedicalLicensePhoto4 = licenseDocs.Count > 3 ? new List<ZohoImageUploadDto>
                         {
-                            new ZohoImageUploadDto { DownloadUrl = licenseDocs[3].DocumentUrl, FileName = "License4.jpg" }
+                            new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[3].DocumentUrl), FileName = "License4.jpg" }
                         } : null,
 
                         // Document Images - Form and Approval
-                        Form = formDocs.FirstOrDefault()?.DocumentUrl,
-                        Approval = approvalDocs.FirstOrDefault()?.DocumentUrl,
+                        Form = ImagePathHelper.ToBlobImageUrl(formDocs.FirstOrDefault()?.DocumentUrl),
+                        Approval = ImagePathHelper.ToBlobImageUrl(approvalDocs.FirstOrDefault()?.DocumentUrl),
                     };
                 }).ToList();
 
@@ -747,36 +747,36 @@ namespace SalamTech.BLL.Services
                     UpdatedDate = doctor.UpdatedDate,
 
                     // Profile Image
-                    Image = !string.IsNullOrEmpty(doctor.Image) ? doctor.Image : null,
+                    Image = !string.IsNullOrEmpty(doctor.Image) ? ImagePathHelper.ToBlobImageUrl(doctor.Image) : null,
 
                     // Document Images - National ID (2 photos)
-                    NationalIdPhoto1 = nationalIdDocs.ElementAtOrDefault(0)?.DocumentUrl,
-                    NationalIdPhoto2 = nationalIdDocs.ElementAtOrDefault(1)?.DocumentUrl,
+                    NationalIdPhoto1 = ImagePathHelper.ToBlobImageUrl(nationalIdDocs.ElementAtOrDefault(0)?.DocumentUrl),
+                    NationalIdPhoto2 = ImagePathHelper.ToBlobImageUrl(nationalIdDocs.ElementAtOrDefault(1)?.DocumentUrl),
 
                     // Document Images - Syndicate ID
-                    SyndicateIdPhoto = syndicateDocs.FirstOrDefault()?.DocumentUrl,
+                    SyndicateIdPhoto = ImagePathHelper.ToBlobImageUrl(syndicateDocs.FirstOrDefault()?.DocumentUrl),
 
                     // Document Images - Medical/Clinic License (4 photos)
                     MedicalLicensePhoto1 = licenseDocs.Count > 0 ? new List<ZohoImageUploadDto>
                     {
-                        new ZohoImageUploadDto { DownloadUrl = licenseDocs[0].DocumentUrl, FileName = "License1.jpg" }
+                        new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[0].DocumentUrl), FileName = "License1.jpg" }
                     } : null,
                     MedicalLicensePhoto2 = licenseDocs.Count > 1 ? new List<ZohoImageUploadDto>
                     {
-                        new ZohoImageUploadDto { DownloadUrl = licenseDocs[1].DocumentUrl, FileName = "License2.jpg" }
+                        new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[1].DocumentUrl), FileName = "License2.jpg" }
                     } : null,
                     MedicalLicensePhoto3 = licenseDocs.Count > 2 ? new List<ZohoImageUploadDto>
                     {
-                        new ZohoImageUploadDto { DownloadUrl = licenseDocs[2].DocumentUrl, FileName = "License3.jpg" }
+                        new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[2].DocumentUrl), FileName = "License3.jpg" }
                     } : null,
                     MedicalLicensePhoto4 = licenseDocs.Count > 3 ? new List<ZohoImageUploadDto>
                     {
-                        new ZohoImageUploadDto { DownloadUrl = licenseDocs[3].DocumentUrl, FileName = "License4.jpg" }
+                        new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[3].DocumentUrl), FileName = "License4.jpg" }
                     } : null,
 
                     // Document Images - Form and Approval
-                    Form = formDocs.FirstOrDefault()?.DocumentUrl,
-                    Approval = approvalDocs.FirstOrDefault()?.DocumentUrl,
+                    Form = ImagePathHelper.ToBlobImageUrl(formDocs.FirstOrDefault()?.DocumentUrl),
+                    Approval = ImagePathHelper.ToBlobImageUrl(approvalDocs.FirstOrDefault()?.DocumentUrl),
                 };
 
                 // ⚡ True Upsert: Update if exists in Zoho, Create if not found

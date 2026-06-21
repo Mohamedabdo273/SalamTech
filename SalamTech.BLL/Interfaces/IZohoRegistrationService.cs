@@ -39,8 +39,15 @@ namespace SalamTech.BLL.Interfaces
         Task<bool> UpdateDoctorFromZohoAsync(string zohoId, string mobile = null);
         Task<int> ImportUsersFromZohoAsync();
         Task<int> ImportDoctorCertificatesFromZohoAsync(string zohoId);
+        Task<(int Deleted, int Failed)> DeleteAllCertificatesFromZohoAsync();
         Task<IEnumerable<string>> GetAllSpecialistNamesAsync();
         Task<bool> PushSubspecialtiesToZohoAsync();
         Task<string> RefreshAccessTokenAsync();
+        /// <summary>
+        /// Upload all images for a specific doctor to Zoho Attachments.
+        /// Fetches images from Azure Blob and uploads to Zoho via HTTPS.
+        /// Returns diagnostic info: urls tried, uploaded count, failed count.
+        /// </summary>
+        Task<(int Uploaded, int Failed, List<string> Details)> UploadDoctorImagesByCodeAsync(string doctorCode, string zohoContactId);
     }
 }

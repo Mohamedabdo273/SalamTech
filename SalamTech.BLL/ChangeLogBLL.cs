@@ -2,6 +2,7 @@
 using Localization;
 using Microsoft.EntityFrameworkCore;
 using SalamTech.BLL.BaseReponse;
+using SalamTech.BLL.Interfaces;
 using SalamTech.BLL.Enums;
 using SalamTech.BLL.Extensions;
 using SalamTech.BLL.Validation;
@@ -23,6 +24,8 @@ namespace SalamTech.BLL
 {
     public class ChangeLogBLL : BaseBLL, IChangeLogBLL
     {
+        private IZohoChangeLogService _zohoChangeLogService;
+        private int _pendingPushId;
         private IRepository<ChangeLog> _changeLogRepository;
         private IRepository<ChangeLog_Details> _changeLogDetRepository;
         private readonly IMapper _mapper;
@@ -75,7 +78,7 @@ namespace SalamTech.BLL
           IRepository<Doctor_Videos> doctor_VideosRepository,
 
 
-                 IMapper mapper, IUnitOfWork unitOfWork) : base(mapper)
+                 IMapper mapper, IUnitOfWork unitOfWork, IZohoChangeLogService zohoChangeLogService) : base(mapper)
         {
             _changeLogRepository = changeLogRepository;
             _changeLogDetRepository = changeLogDetRepository;
@@ -105,6 +108,17 @@ namespace SalamTech.BLL
             _healthEntityVideosRepository = healthEntityVideosRepository;
             _mapper = mapper;
             _unitOfWork = unitOfWork;
+            _zohoChangeLogService = zohoChangeLogService;
+        }
+
+        private void FireAndForgetPushToZoho(int changeLogId)
+        {
+            if (_zohoChangeLogService == null || changeLogId <= 0) return;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try { await _zohoChangeLogService.PushChangeLogByIdAsync(changeLogId); }
+                catch { }
+            });
         }
 
         //status = 0 New
@@ -291,6 +305,7 @@ namespace SalamTech.BLL
                     CreateLogDoctorVideo(video, UserID);
                 }
             }
+            FireAndForgetPushToZoho(_pendingPushId);
         }
         private void CreateLogClinicVideo(HealthEntityVideoDto video, int userID, string videoURL)
         {
@@ -325,6 +340,7 @@ namespace SalamTech.BLL
             var outputEntity = _changeLogRepository.AddAsync(createChange);
 
             _unitOfWork.Commit();
+            _pendingPushId = createChange.id;
             foreach (var item in changesLog)
             {
                 item.ChangeID = createChange.id;
@@ -362,6 +378,7 @@ namespace SalamTech.BLL
             var outputEntity = _changeLogRepository.AddAsync(createChange);
 
             _unitOfWork.Commit();
+            _pendingPushId = createChange.id;
             foreach (var item in changesLog)
             {
                 item.ChangeID = createChange.id;
@@ -446,6 +463,7 @@ namespace SalamTech.BLL
             var outputEntity = _changeLogRepository.AddAsync(createChange);
 
             _unitOfWork.Commit();
+            _pendingPushId = createChange.id;
             foreach (var item in changesLog)
             {
                 item.ChangeID = createChange.id;
@@ -544,6 +562,7 @@ namespace SalamTech.BLL
             var outputEntity = _changeLogRepository.AddAsync(createChange);
 
             _unitOfWork.Commit();
+            _pendingPushId = createChange.id;
             foreach (var item in changesLog)
             {
                 item.ChangeID = createChange.id;
@@ -577,6 +596,7 @@ namespace SalamTech.BLL
             var outputEntity = _changeLogRepository.AddAsync(createChange);
 
             _unitOfWork.Commit();
+            _pendingPushId = createChange.id;
             foreach (var item in changesLog)
             {
                 item.ChangeID = createChange.id;
@@ -677,6 +697,7 @@ namespace SalamTech.BLL
             var outputEntity = _changeLogRepository.AddAsync(createChange);
 
             _unitOfWork.Commit();
+            _pendingPushId = createChange.id;
             foreach (var item in changesLog)
             {
                 item.ChangeID = createChange.id;
@@ -761,6 +782,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
 
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -805,6 +827,7 @@ namespace SalamTech.BLL
             var outputEntity = _changeLogRepository.AddAsync(createChange);
 
             _unitOfWork.Commit();
+            _pendingPushId = createChange.id;
             foreach (var item in changesLog)
             {
                 item.ChangeID = createChange.id;
@@ -855,6 +878,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
 
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -905,6 +929,7 @@ namespace SalamTech.BLL
             var outputEntity = _changeLogRepository.AddAsync(createChange);
 
             _unitOfWork.Commit();
+            _pendingPushId = createChange.id;
             foreach (var item in changesLog)
             {
                 item.ChangeID = createChange.id;
@@ -1040,6 +1065,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
 
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -1086,6 +1112,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //_changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -1139,6 +1166,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //_changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -1403,6 +1431,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
 
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -1570,6 +1599,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 // _changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -1684,6 +1714,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //_changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -1767,6 +1798,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //_changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -1994,6 +2026,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //_changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -2258,6 +2291,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 // _changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -2427,6 +2461,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //  _changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -2595,6 +2630,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //_changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -2719,6 +2755,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //_changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -2771,6 +2808,7 @@ namespace SalamTech.BLL
                 var outputEntity = _changeLogRepository.AddAsync(createChange);
                 //_changeLogRepository.AddAsync(createSubChange);
                 _unitOfWork.Commit();
+                _pendingPushId = createChange.id;
                 foreach (var item in changesLog)
                 {
                     item.ChangeID = createChange.id;
@@ -3239,13 +3277,9 @@ namespace SalamTech.BLL
             _unitOfWork.Commit();
             var data = _mapper.Map<GetChangeTypeDto>(outputEntity.Entity);
             response.Data = data;
-            //}
-            //else
-            //{
-            //    string errorMessages = string.Join(",", result.Errors.Select(s => s.ErrorMessage).ToArray());
-            //    response.Success = false;
-            //    response.Message = errorMessages;
-            //}
+
+            FireAndForgetPushToZoho(outputEntity.Entity.id);
+
             return response;
         }
 
@@ -3272,6 +3306,9 @@ namespace SalamTech.BLL
             {
                 Delete(updateChangeTypeDto.id, updateChangeTypeDto.userID ?? 0, updateChangeTypeDto.NewStatus ?? 0);
             }
+
+            FireAndForgetPushToZoho(updateChangeTypeDto.id);
+
             return response;
         }
 

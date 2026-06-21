@@ -41,7 +41,6 @@ namespace SalamTech.BLL.Enums
         [Description("User")]
         User = 11,
                
-
         [Description("Clinic Video")]
         ClinicVideo = 12,
         [Description("Doctor Video")]

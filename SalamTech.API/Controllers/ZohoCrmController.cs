@@ -1,14 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Interfaces;
+using SalamTech.Core.Entities;
 using SalamTech.DTO.ZohoCRM;
+using SalamTech.Repositroy.Base;
 
 namespace SalamTech.API.Controllers
 {
@@ -26,6 +31,8 @@ namespace SalamTech.API.Controllers
         private readonly IZohoOffersService _zohoOffersService;
         private readonly IZohoClinicScheduleService _zohoClinicScheduleService;
         private readonly IDoctorWebhookService _doctorWebhookService;
+        private readonly IZohoPatientBookingService _zohoPatientBookingService;
+        private readonly IConfiguration _configuration;
 
         public ZohoCrmController(
             IZohoCrmService zohoCrmService,
@@ -33,7 +40,9 @@ namespace SalamTech.API.Controllers
             IZohoProductService zohoProductService,
             IZohoOffersService zohoOffersService,
             IZohoClinicScheduleService zohoClinicScheduleService,
-            IDoctorWebhookService doctorWebhookService)
+            IDoctorWebhookService doctorWebhookService,
+            IZohoPatientBookingService zohoPatientBookingService,
+            IConfiguration configuration)
         {
             _zohoCrmService = zohoCrmService ?? throw new ArgumentNullException(nameof(zohoCrmService));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -41,6 +50,8 @@ namespace SalamTech.API.Controllers
             _zohoOffersService = zohoOffersService ?? throw new ArgumentNullException(nameof(zohoOffersService));
             _zohoClinicScheduleService = zohoClinicScheduleService ?? throw new ArgumentNullException(nameof(zohoClinicScheduleService));
             this._doctorWebhookService = doctorWebhookService;
+            _zohoPatientBookingService = zohoPatientBookingService ?? throw new ArgumentNullException(nameof(zohoPatientBookingService));
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         }
 
 
@@ -48,24 +59,46 @@ namespace SalamTech.API.Controllers
         public async Task<IActionResult> Callback([FromQuery] string code)
         {
             if (string.IsNullOrEmpty(code))
-            {
                 return BadRequest("Code not found in query string");
-            }
 
-            // هتبدّل الكود ده بـ AccessToken + RefreshToken
+            var clientId     = _configuration["Zoho:ClientId"];
+            var clientSecret = _configuration["Zoho:ClientSecret"];
+            var redirectUri  = _configuration["Zoho:RedirectUri"] ?? "https://salamtakapi.salamtakgroup.com/callback";
+
             using var client = new HttpClient();
             var values = new Dictionary<string, string>
-             {
-                 {"code", code},
-              {"client_id", "1000.J5J6EZY13W1FSLJ0A4KEZCVOHDIYTA"},
-              {"client_secret", "b7be8dd6a337a67b62940000fa6d919709ab48dbbe"},
-              {"redirect_uri", "https://salamtechapi-staging.azurewebsites.net/callback"},
-                {"grant_type", "authorization_code"}
-              };
+            {
+                { "code",          code },
+                { "client_id",     clientId },
+                { "client_secret", clientSecret },
+                { "redirect_uri",  redirectUri },
+                { "grant_type",    "authorization_code" }
+            };
 
-            var content = new FormUrlEncodedContent(values);
-            var response = await client.PostAsync("https://accounts.zoho.com/oauth/v2/token", content);
+            var response = await client.PostAsync("https://accounts.zoho.com/oauth/v2/token", new FormUrlEncodedContent(values));
             var responseString = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+                return StatusCode((int)response.StatusCode, responseString);
+
+            // حفظ الـ refresh token تلقائياً في appsettings.json
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(responseString);
+                if (doc.RootElement.TryGetProperty("refresh_token", out var rt))
+                {
+                    var appSettingsPath = System.IO.Path.Combine(System.AppContext.BaseDirectory, "appsettings.json");
+                    var json = System.IO.File.ReadAllText(appSettingsPath);
+                    var node = System.Text.Json.Nodes.JsonNode.Parse(json);
+                    node["Zoho"]["RefreshToken"] = rt.GetString();
+                    System.IO.File.WriteAllText(appSettingsPath, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                    _logger.LogInformation("Zoho refresh token updated successfully");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not auto-save refresh token to appsettings.json");
+            }
 
             return Ok(responseString);
         }
@@ -886,11 +919,12 @@ namespace SalamTech.API.Controllers
                 });
             }
 
+            ZohoClinicScheduleDto zohoSchedule = null;
             try
             {
                 _logger.LogInformation("Fetching clinic schedule from Zoho. ZohoId: {ZohoId}", zohoId);
 
-                var zohoSchedule = await _zohoClinicScheduleService.GetScheduleByIdAsync(zohoId);
+                zohoSchedule = await _zohoClinicScheduleService.GetScheduleByIdAsync(zohoId);
 
                 if (zohoSchedule == null)
                 {
@@ -905,26 +939,6 @@ namespace SalamTech.API.Controllers
                 }
 
                 var createdId = await _zohoClinicScheduleService.CreateDoctorClinicScheduleFromZohoAsync(zohoSchedule);
-
-                if (!createdId.HasValue)
-                {
-                    _logger.LogWarning("Failed to create clinic schedule from Zoho. ZohoId: {ZohoId}", zohoId);
-                    return BadRequest(new Response<object>
-                    {
-                        Success = false,
-                        Message = "Failed to create schedule. Check clinic/doctor mapping and schedule details.",
-                        Data = new
-                        {
-                            ZohoId = zohoId,
-                            ClinicName = zohoSchedule.GetClinicName(),
-                            DoctorName = zohoSchedule.GetDoctorName(),
-                            Day = zohoSchedule.Day,
-                            TimeFrom = zohoSchedule.GetTimeFrom(),
-                            TimeTo = zohoSchedule.GetTimeTo()
-                        },
-                        MessageCode = StatusCodes.Status400BadRequest
-                    });
-                }
 
                 _logger.LogInformation("Clinic schedule created. DoctorWorkingDayTimeId: {Id}, ZohoId: {ZohoId}", createdId.Value, zohoId);
 
@@ -941,11 +955,33 @@ namespace SalamTech.API.Controllers
                         Day = zohoSchedule.Day,
                         TimeFrom = zohoSchedule.GetTimeFrom(),
                         TimeTo = zohoSchedule.GetTimeTo(),
+                        SessionPeriod = zohoSchedule.GetSessionPeriod(),
                         Fees = zohoSchedule.Fees,
                         FollowUpFees = zohoSchedule.FollowUpFees,
                         MaxPatients = zohoSchedule.MaxNumberOfPatients
                     },
                     MessageCode = StatusCodes.Status200OK
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning("Mapping failure creating clinic schedule. ZohoId: {ZohoId} — {Message}", zohoId, ex.Message);
+                return BadRequest(new Response<object>
+                {
+                    Success = false,
+                    Message = ex.Message,
+                    Data = new
+                    {
+                        ZohoId = zohoId,
+                        ClinicZohoId = zohoSchedule?.GetClinicZohoId(),
+                        ClinicName = zohoSchedule?.GetClinicName(),
+                        DoctorZohoId = zohoSchedule?.GetDoctorZohoId(),
+                        DoctorName = zohoSchedule?.GetDoctorName(),
+                        Day = zohoSchedule?.Day,
+                        TimeFrom = zohoSchedule?.GetTimeFrom(),
+                        TimeTo = zohoSchedule?.GetTimeTo()
+                    },
+                    MessageCode = StatusCodes.Status400BadRequest
                 });
             }
             catch (Exception ex)
@@ -1189,5 +1225,270 @@ namespace SalamTech.API.Controllers
     public class UploadClinicSchedulesBulkRequest
     {
         public List<int> DoctorWorkingDayTimeIds { get; set; } = new List<int>();
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Patient Booking sync controller  (CustomModule12)
+// ─────────────────────────────────────────────────────────────────────────────
+namespace SalamTech.API.Controllers
+{
+    [ApiController]
+    [Route("api/v1")]
+    [Produces("application/json")]
+    public class ZohoPatientBookingController : ControllerBase
+    {
+        private readonly IZohoPatientBookingService _bookingService;
+        private readonly ILogger<ZohoPatientBookingController> _logger;
+        private readonly IZohoClinicScheduleService _scheduleService;
+        private readonly IRepository<PatientAppointment> _appointmentRepository;
+        private readonly IRepository<DoctorWorkingDayTime> _scheduleRepository;
+
+        public ZohoPatientBookingController(
+            IZohoPatientBookingService bookingService,
+            ILogger<ZohoPatientBookingController> logger,
+            IZohoClinicScheduleService scheduleService,
+            IRepository<PatientAppointment> appointmentRepository,
+            IRepository<DoctorWorkingDayTime> scheduleRepository)
+        {
+            _bookingService = bookingService;
+            _logger = logger;
+            _scheduleService = scheduleService;
+            _appointmentRepository = appointmentRepository;
+            _scheduleRepository = scheduleRepository;
+        }
+
+        /// <summary>
+        /// Generates appointment slots for a schedule and pushes them to Zoho Appointment_Slots module.
+        /// Called from Zoho Kiosk via Webhook.
+        /// </summary>
+        [HttpPost("generate-appointment-slots")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GenerateAppointmentSlots([FromBody] GenerateSlotsRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request?.PatientBookingId))
+                return BadRequest(new { success = false, message = "patientBookingId is required" });
+
+            try
+            {
+                _logger.LogInformation("Generating slots for patient booking {PatientBookingId}", request.PatientBookingId);
+                var scheduleId = await _scheduleService.GetScheduleIdByPatientBookingAsync(request.PatientBookingId);
+                if (string.IsNullOrEmpty(scheduleId))
+                    return BadRequest(new { success = false, message = "No schedule linked to this patient booking" });
+
+                var slots = await _scheduleService.GenerateAndPushAppointmentSlotsAsync(scheduleId);
+                return Ok(new { success = true, scheduleId, count = slots.Count, slots });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error generating slots for patient booking {PatientBookingId}", request.PatientBookingId);
+                return StatusCode(500, new { success = false, message = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Returns appointment slot times for a schedule WITHOUT saving to Zoho.
+        /// Called from Zoho Client Script to populate the Appointment_Slot picklist.
+        /// </summary>
+        [HttpPost("get-slots-by-schedule")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetSlotsBySchedule([FromBody] GetSlotsByScheduleRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request?.ScheduleId))
+                return BadRequest(new { success = false, message = "scheduleId is required" });
+
+            try
+            {
+                var schedule = await _scheduleService.GetScheduleByIdAsync(request.ScheduleId);
+                if (schedule == null)
+                    return NotFound(new { success = false, message = "Schedule not found" });
+
+                if (!schedule.DateFrom.HasValue || !schedule.DateTo.HasValue)
+                    return BadRequest(new { success = false, message = "Schedule missing DateFrom or DateTo" });
+
+                var maxPatients = schedule.MaxNumberOfPatients ?? 1;
+                if (maxPatients <= 0) maxPatients = 1;
+
+                var dateFrom = schedule.DateFrom.Value;
+                var dateTo   = schedule.DateTo.Value;
+                var totalMinutes = (dateTo - dateFrom).TotalMinutes;
+                var slotDuration = totalMinutes / maxPatients;
+
+                var slots = new List<string>();
+                for (int i = 0; i < maxPatients; i++)
+                {
+                    var slotTime = dateFrom.AddMinutes(i * slotDuration);
+                    slots.Add(slotTime.ToString("hh:mm tt"));
+                }
+
+                // Filter out already-booked slots for this schedule
+                var localSchedule = await _scheduleRepository
+                    .Where(s => s.ZohoScheduleId == request.ScheduleId)
+                    .FirstOrDefaultAsync();
+
+                if (localSchedule != null)
+                {
+                    var bookedSlots = await _appointmentRepository
+                        .Where(a => a.DoctorWorkingDayTimeId == localSchedule.Id
+                                 && !a.IsCancel
+                                 && a.AppointmentSlot != null)
+                        .Select(a => a.AppointmentSlot)
+                        .ToListAsync();
+
+                    slots = slots.Where(s => !bookedSlots.Contains(s)).ToList();
+                }
+
+                return Ok(slots);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting slots for schedule {ScheduleId}", request.ScheduleId);
+                return StatusCode(500, new { success = false, message = ex.Message });
+            }
+        }
+
+        /// <summary>Push Upcoming appointments to Zoho CustomModule12.</summary>
+        [HttpPost("sync-upcoming-appointments")]
+        public async Task<IActionResult> SyncUpcoming([FromQuery] int skip = 0, [FromQuery] int take = 200)
+        {
+            if (take <= 0) return BadRequest(new { Error = "take must be > 0" });
+            var (synced, failed) = await _bookingService.SyncUpcomingAppointmentsAsync(skip, take);
+            return Ok(new { Status = "Upcoming", Skip = skip, Take = take, Synced = synced, Failed = failed });
+        }
+
+        /// <summary>Push Completed appointments to Zoho CustomModule12.</summary>
+        [HttpPost("sync-completed-appointments")]
+        public async Task<IActionResult> SyncCompleted([FromQuery] int skip = 0, [FromQuery] int take = 200)
+        {
+            if (take <= 0) return BadRequest(new { Error = "take must be > 0" });
+            var (synced, failed) = await _bookingService.SyncCompletedAppointmentsAsync(skip, take);
+            return Ok(new { Status = "Complete", Skip = skip, Take = take, Synced = synced, Failed = failed });
+        }
+
+        /// <summary>Push Cancelled appointments to Zoho CustomModule12.</summary>
+        [HttpPost("sync-cancelled-appointments")]
+        public async Task<IActionResult> SyncCancelled([FromQuery] int skip = 0, [FromQuery] int take = 200)
+        {
+            if (take <= 0) return BadRequest(new { Error = "take must be > 0" });
+            var (synced, failed) = await _bookingService.SyncCancelledAppointmentsAsync(skip, take);
+            return Ok(new { Status = "Cancel", Skip = skip, Take = take, Synced = synced, Failed = failed });
+        }
+
+        /// <summary>
+        /// Fetch a single Patient Booking from Zoho CustomModule12 by Zoho record ID and upsert into the local DB.
+        /// Match priority: Code → ZohoId. Creates if not found, updates if found.
+        /// </summary>
+        [HttpPost("upsert-appointment-by-zoho-id")]
+        public async Task<IActionResult> UpsertAppointmentByZohoId([FromForm]string zohoId)
+        {
+            if (string.IsNullOrWhiteSpace(zohoId))
+                return BadRequest(new { Error = "zohoId is required" });
+
+            var action = await _bookingService.UpsertAppointmentFromZohoByIdAsync(zohoId.Trim());
+
+            if (action == "SKIPPED")
+                return NotFound(new { Error = $"No booking found in Zoho CRM with id: {zohoId}" });
+
+            if (action == "FAILED")
+                return StatusCode(500, new { Error = "Failed to upsert appointment — check logs" });
+
+            return Ok(new { Action = action, ZohoId = zohoId });
+        }
+
+        /// <summary>
+        /// Pull Patient Booking records from Zoho CustomModule12 and create/update local PatientAppointment rows.
+        /// Resolves Patient (Accounts), Doctor (CustomModule22), Clinic (CustomModule6), Schedule (CustomModule7).
+        /// </summary>
+        [HttpPost("import-appointments")]
+        public async Task<IActionResult> ImportAppointments([FromQuery] int skip = 0, [FromQuery] int take = 200)
+        {
+            if (take <= 0) return BadRequest(new { Error = "take must be > 0" });
+            var (created, updated, failed) = await _bookingService.ImportAppointmentsFromZohoAsync(skip, take);
+            return Ok(new { Skip = skip, Take = take, Created = created, Updated = updated, Failed = failed });
+        }
+
+        /// <summary>
+        /// Push all appointment types to Zoho CustomModule12.
+        /// skip/take apply independently to each type (Upcoming, Complete, Cancel).
+        /// </summary>
+        [HttpPost("sync-all-appointments")]
+        public async Task<IActionResult> SyncAll([FromQuery] int skip = 0, [FromQuery] int take = 200)
+        {
+            if (take <= 0) return BadRequest(new { Error = "take must be > 0" });
+            var (upcomingSynced, upcomingFailed)   = await _bookingService.SyncUpcomingAppointmentsAsync(skip, take);
+            var (completedSynced, completedFailed) = await _bookingService.SyncCompletedAppointmentsAsync(skip, take);
+            var (cancelledSynced, cancelledFailed) = await _bookingService.SyncCancelledAppointmentsAsync(skip, take);
+            return Ok(new
+            {
+                Skip  = skip,
+                Take  = take,
+                Upcoming  = new { Synced = upcomingSynced,  Failed = upcomingFailed },
+                Completed = new { Synced = completedSynced, Failed = completedFailed },
+                Cancelled = new { Synced = cancelledSynced, Failed = cancelledFailed },
+                TotalSynced = upcomingSynced + completedSynced + cancelledSynced,
+                TotalFailed = upcomingFailed + completedFailed + cancelledFailed,
+            });
+        }
+
+        /// <summary>
+        /// Fetches a Patient Booking from Zoho by ZohoId, resolves all lookups (Patient, Clinic, Doctor, Schedule),
+        /// parses AppointmentDate from Schedule DateFrom + Appointment_Slot1 time, and creates a new PatientAppointment in the local DB.
+        /// </summary>
+        [HttpPost("create-appointment-from-zoho")]
+        public async Task<IActionResult> CreateAppointmentFromZoho([FromForm] string zohoId)
+        {
+            if (string.IsNullOrWhiteSpace(zohoId))
+                return BadRequest(new { Error = "zohoId is required" });
+
+            var action = await _bookingService.CreateAppointmentFromZohoAsync(zohoId.Trim());
+
+            if (action == "SKIPPED")
+                return NotFound(new { Error = $"No booking found in Zoho CRM with id: {zohoId}" });
+
+            if (action == "FAILED")
+                return StatusCode(500, new { Error = "Failed to create appointment — check logs" });
+
+            return Ok(new { Action = action, ZohoId = zohoId });
+        }
+    }
+
+    [ApiController]
+    [Route("api/v1/zoho-qanda")]
+    [Authorize]
+    public class ZohoQandAController : ControllerBase
+    {
+        private readonly IZohoQandAService _qandAService;
+        private readonly ILogger<ZohoQandAController> _logger;
+
+        public ZohoQandAController(IZohoQandAService qandAService, ILogger<ZohoQandAController> logger)
+        {
+            _qandAService = qandAService;
+            _logger = logger;
+        }
+
+        /// <summary>Push a single QandA record (question + doctor answer) to Zoho CustomModule15.</summary>
+        [HttpPost("push-qanda")]
+        public async Task<IActionResult> PushQandA([FromForm] int qandAId)
+        {
+            if (qandAId <= 0)
+                return BadRequest(new { Error = "qandAId is required" });
+
+            var result = await _qandAService.PushQandAByIdAsync(qandAId);
+
+            if (!result.Success)
+                return StatusCode(500, new { Error = result.Message });
+
+            return Ok(new { Success = true, Message = result.Message, QandAId = qandAId });
+        }
+    }
+
+    public class GenerateSlotsRequest
+    {
+        public string PatientBookingId { get; set; }
+    }
+
+    public class GetSlotsByScheduleRequest
+    {
+        public string ScheduleId { get; set; }
     }
 }

@@ -157,12 +157,16 @@ namespace SalamTech.API
             
             // Register Zoho CRM service with proper configuration
             services.Configure<SalamTech.DTO.ZohoCRM.ZohoSettings>(Configuration.GetSection("Zoho"));
+            services.AddSingleton<IZohoTokenService, ZohoTokenService>();
             services.AddScoped<IZohoCrmService, ZohoCrmService>();
+            services.AddScoped<IZohoChangeLogService, ZohoChangeLogService>();
+            services.AddScoped<IZohoQandAService, ZohoQandAService>();
             services.AddScoped<IZohoRegistrationService, ZohoRegistrationService>();
             services.AddScoped<IZohoPatientService, ZohoPatientService>();
             services.AddScoped<IZohoProductService, ZohoProductService>();
             services.AddScoped<IZohoOffersService, ZohoOffersService>();
             services.AddScoped<IZohoClinicScheduleService, ZohoClinicScheduleService>();
+            services.AddScoped<IZohoPatientBookingService, ZohoPatientBookingService>();
             services.AddScoped<IDoctorWebhookService, DoctorWebhookService>();
             services.AddScoped<IPolyClinicService, PolyClinicService>();
             services.AddScoped<IZohoPolyClinicRegistrationService, ZohoPolyClinicRegistrationService>();

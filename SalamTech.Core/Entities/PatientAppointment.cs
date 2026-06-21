@@ -64,5 +64,10 @@ namespace SalamTech.Core.Entities
         public virtual MedicalExaminationType medicalExaminationType { get; set; }
         public virtual HealthEntity_Offers healthEntity_Offers { get; set; }
         public virtual ICollection<PatientEmr> PatientEmrs { get; set; }
+
+        // Zoho CRM integration
+        public string ZohoId { get; set; }
+        public string Code { get; set; }
+        public string AppointmentSlot { get; set; }
     }
 }

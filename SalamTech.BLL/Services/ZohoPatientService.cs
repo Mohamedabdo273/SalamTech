@@ -174,6 +174,21 @@ namespace SalamTech.BLL.Services
                             successCount++;
                             _logger.LogInformation(
                                 "Synced patient UserId={UserId} → ZohoId={ZohoId}", patient.UserId, zohoId);
+
+                            // Save ZohoId back to local DB
+                            if (patient.ZohoId != zohoId)
+                            {
+                                var local = await _patientRepository
+                                    .Where(p => p.Id == patient.Id)
+                                    .FirstOrDefaultAsync();
+                                if (local != null)
+                                {
+                                    local.ZohoId = zohoId;
+                                    if (string.IsNullOrWhiteSpace(local.Code))
+                                        local.Code = "PAT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
+                                    _unitOfWork.Commit();
+                                }
+                            }
                         }
                         else
                         {
@@ -199,8 +214,218 @@ namespace SalamTech.BLL.Services
             }
         }
 
+        /// <inheritdoc />
+        public async Task<bool> PushPatientByIdAsync(int patientId)
+        {
+            try
+            {
+                var patient = await _patientRepository.GetAllAsNoTracking()
+                    .Include(p => p.User)
+                    .Include(p => p.Gender)
+                    .Include(p => p.City)
+                    .Include(p => p.Area)
+                    .Include(p => p.Country)
+                    .Include(p => p.PatientMedicalInfos)
+                        .ThenInclude(m => m.BloodType)
+                    .FirstOrDefaultAsync(p => p.Id == patientId);
+
+                if (patient == null)
+                {
+                    _logger.LogWarning("PushPatientByIdAsync — patient {Id} not found", patientId);
+                    return false;
+                }
+
+                var medicalInfo = patient.PatientMedicalInfos?.FirstOrDefault();
+
+                var foodAllergies = _patientFoodAllergyRepository
+                    .Where(f => f.Patient == patient.Id)
+                    .Include(f => f.FoodAllergies)
+                    .Select(f => f.FoodAllergies)
+                    .ToList();
+
+                var medicineAllergies = _patientMedicineAllergyRepository
+                    .Where(m => m.PatientId == patient.Id)
+                    .Include(m => m.MedicineAllergies)
+                    .Select(m => m.MedicineAllergies)
+                    .ToList();
+
+                var dto = MapToZohoPatientDto(patient, medicalInfo, foodAllergies, medicineAllergies);
+
+                using var client = await GetAuthenticatedHttpClientAsync();
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+                var zohoId = await PushOnePatientAsync(client, dto);
+                if (!string.IsNullOrWhiteSpace(zohoId))
+                {
+                    var local = await _patientRepository.GetAll().FirstOrDefaultAsync(p => p.Id == patientId);
+                    if (local != null && local.ZohoId != zohoId)
+                    {
+                        local.ZohoId = zohoId;
+                        _unitOfWork.Commit();
+                    }
+                    _logger.LogInformation("PushPatientByIdAsync — pushed PatientId={Id} ZohoId={ZId}", patientId, zohoId);
+                    return true;
+                }
+
+                return false;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "PushPatientByIdAsync failed for PatientId={Id}", patientId);
+                return false;
+            }
+        }
+
         // ═══════════════════════════════════════════════════════════
-        // PULL  —  Zoho CRM → local DB  (upsert)
+        // PULL BULK  —  Zoho CRM → local DB  (import all)
+        // ═══════════════════════════════════════════════════════════
+
+        /// <inheritdoc />
+        public async Task<(int Created, int Updated, int Failed)> ImportPatientsFromZohoAsync(int skip, int take)
+        {
+            int created = 0, updated = 0, failed = 0;
+            const string fields =
+                "id,Account_Name,Last_Name,Middel_Name,field,field1,field2," +
+                "Phone_1,Phone,Birthday,Gender1,BloodType,National_Id,Account_Number,Code," +
+                "Occupation,Choose_Country,City,Area,Street,Building_Number,Floor,Appartment_Number," +
+                "Chronic_Diseases,Current_Medication,Past_Medication,Prescriptions," +
+                "Injuries,Surgeries,Height,Weight,SugarLevel,Pressure," +
+                "Other_Allergies,Food_Allergies,Medical_Allergies,Description";
+
+            try
+            {
+                using var client = await GetAuthenticatedHttpClientAsync();
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = false };
+
+                string pageToken = null;
+                int fetched = 0;
+                bool moreRecords = true;
+
+                while (moreRecords && fetched < skip + take)
+                {
+                    var url = BuildApiUrl($"{PatientsEndpoint}?per_page=200&fields={fields}" +
+                                         (pageToken != null ? $"&page_token={Uri.EscapeDataString(pageToken)}" : ""));
+
+                    var response = await client.GetAsync(url);
+                    var body = await response.Content.ReadAsStringAsync();
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        _logger.LogError("ImportPatients Zoho fetch failed {Status}: {Body}", (int)response.StatusCode, body);
+                        break;
+                    }
+
+                    var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoPatientDto>>(body, options);
+                    if (result?.Data == null || !result.Data.Any()) break;
+
+                    foreach (var crm in result.Data)
+                    {
+                        fetched++;
+                        if (fetched <= skip) continue;
+                        if (fetched > skip + take) break;
+
+                        try
+                        {
+                            var (action, _) = await UpsertOnePatientFromCrmAsync(crm);
+                            if (action == "CREATED") created++;
+                            else if (action == "UPDATED") updated++;
+                        }
+                        catch (Exception ex)
+                        {
+                            failed++;
+                            _logger.LogError(ex, "ImportPatients failed for ZohoId={ZohoId}", crm.Id);
+                        }
+                    }
+
+                    pageToken = result.Info?.NextPageToken;
+                    moreRecords = result.Info?.MoreRecords ?? false;
+                }
+
+                _logger.LogInformation("ImportPatients done — created={C}, updated={U}, failed={F}", created, updated, failed);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Fatal error in ImportPatientsFromZohoAsync");
+                failed++;
+            }
+
+            return (created, updated, failed);
+        }
+
+        /// <summary>
+        /// Upserts a single Zoho patient record into the local DB.
+        /// Match priority: Code → Phone_1. Returns ("CREATED"|"UPDATED"|"SKIPPED", patientId).
+        /// </summary>
+        private async Task<(string Action, int? PatientId)> UpsertOnePatientFromCrmAsync(ZohoPatientDto crm)
+        {
+            if (string.IsNullOrWhiteSpace(crm.Phone) && string.IsNullOrWhiteSpace(crm.Code))
+                return ("SKIPPED", null);
+
+            Patient existingPatient = null;
+
+            // 1. Match by Code
+            if (!string.IsNullOrWhiteSpace(crm.Code))
+                existingPatient = await _patientRepository
+                    .Where(p => p.Code == crm.Code)
+                    .FirstOrDefaultAsync();
+
+            // 2. Match by ZohoId
+            if (existingPatient == null && !string.IsNullOrWhiteSpace(crm.Id))
+                existingPatient = await _patientRepository
+                    .Where(p => p.ZohoId == crm.Id)
+                    .FirstOrDefaultAsync();
+
+            // 3. Match by Phone
+            if (existingPatient == null && !string.IsNullOrWhiteSpace(crm.Phone))
+            {
+                var user = await _userRepository
+                    .Where(u => u.Phone == crm.Phone.Trim() && !u.Inactive)
+                    .FirstOrDefaultAsync();
+                if (user != null)
+                    existingPatient = await _patientRepository
+                        .Where(p => p.UserId == user.Id)
+                        .FirstOrDefaultAsync();
+            }
+
+            if (existingPatient == null)
+            {
+                // CREATE
+                await CreatePatientFromCrmAsync(crm);
+                // Fetch the just-created patient to save ZohoId
+                var newPatient = string.IsNullOrWhiteSpace(crm.Phone) ? null :
+                    await _patientRepository
+                        .Where(p => p.User.Phone == crm.Phone.Trim())
+                        .FirstOrDefaultAsync();
+                if (newPatient != null && !string.IsNullOrWhiteSpace(crm.Id))
+                {
+                    newPatient.ZohoId = crm.Id;
+                    _unitOfWork.Commit();
+                }
+                return ("CREATED", newPatient?.Id);
+            }
+            else
+            {
+                // UPDATE
+                var user = await _userRepository
+                    .Where(u => u.Id == existingPatient.UserId)
+                    .FirstOrDefaultAsync();
+                if (user != null)
+                    await UpdatePatientFromCrmAsync(user, crm);
+
+                // Persist ZohoId + Code
+                if (existingPatient.ZohoId != crm.Id || existingPatient.Code != crm.Code)
+                {
+                    if (!string.IsNullOrWhiteSpace(crm.Id))   existingPatient.ZohoId = crm.Id;
+                    if (!string.IsNullOrWhiteSpace(crm.Code)) existingPatient.Code   = crm.Code;
+                    _unitOfWork.Commit();
+                }
+                return ("UPDATED", existingPatient.Id);
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // PULL SINGLE  —  Zoho CRM → local DB  (upsert)
         // ═══════════════════════════════════════════════════════════
 
         /// <inheritdoc />
@@ -242,6 +467,32 @@ namespace SalamTech.BLL.Services
                 _unitOfWork.Dispose();
                 _logger.LogError(ex, "Error in UpsertPatientFromZohoByPhoneAsync for phone {Phone}", phone);
                 return false;
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task<(string Action, int? PatientId)> UpsertPatientFromZohoByIdAsync(string zohoId)
+        {
+            if (string.IsNullOrWhiteSpace(zohoId))
+                return ("SKIPPED", null);
+
+            try
+            {
+                using var client = await GetAuthenticatedHttpClientAsync();
+                var crm = await FetchPatientByZohoIdAsync(client, zohoId);
+                if (crm == null)
+                {
+                    _logger.LogInformation("UpsertPatientFromZohoById — no CRM record for ZohoId={ZohoId}", zohoId);
+                    return ("SKIPPED", null);
+                }
+
+                return await UpsertOnePatientFromCrmAsync(crm);
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                _logger.LogError(ex, "Error in UpsertPatientFromZohoByIdAsync ZohoId={ZohoId}", zohoId);
+                return ("FAILED", null);
             }
         }
 
@@ -310,9 +561,9 @@ namespace SalamTech.BLL.Services
             var user = new User
             {
                 Phone       = crm.Phone?.Trim(),
-                Name        = fullName,
-                UserTypeId  = 2,                          // Patient
-                IsVerified  = false,
+                Name        = fullName.Replace('*',' '),
+                UserTypeId  = 3,                          // Patient
+                IsVerified  = true,
                 Inactive    = false,
                 CreatedDate = DateTime.UtcNow.AddHours(3),
                 Password    = _passwordHasher.HashPassword("123456")
@@ -329,18 +580,21 @@ namespace SalamTech.BLL.Services
             var patient = new Patient
             {
                 UserId        = user.Id,
-                FullName      = fullName,
-                FullNameAr    = fullNameAr,
+                FullName      = fullName.Replace('*', ' '),
+                FullNameAr    = fullNameAr.Replace('*', ' '),
                 Birthdate     = ParseDate(crm.Birthday),
-                GenderId      = 1,
+                GenderId      = ResolveGenderId(crm.Gender),
                 NationalityId = countryId ?? 1,
                 CountryId     = countryId,
                 CityId        = cityId,
                 AreaId        = areaId,
-                ProfileStatus = 1,
+                ProfileStatus = 3,
                 CreatedDate   = DateTime.UtcNow.AddHours(3),
                 OccupationId  = crm.Occupation,
                 Address       = crm.Street,
+                BlockNo       = crm.BuildingNumber?.ToString(),
+                ApartmentNo   = crm.ApartmentNumber?.ToString(),
+                Code          = "PAT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant(),
             };
             await _patientRepository.AddAsync(patient);
             _unitOfWork.Commit();                         // flush to get patient.Id
@@ -369,16 +623,19 @@ namespace SalamTech.BLL.Services
                     UserId        = user.Id,
                     FullName      = BuildFullName(crm),
                     FullNameAr    = BuildFullNameAr(crm),
-                    Birthdate     = ParseDate(crm.Birthday),
-                    GenderId      = 1,
+                    Birthdate = ParseDate(crm.Birthday),
+                    GenderId = ResolveGenderId(crm.Gender),
                     NationalityId = countryId ?? 1,
-                    CountryId     = countryId,
-                    CityId        = cityId,
-                    AreaId        = areaId,
-                    ProfileStatus = 1,
-                    CreatedDate   = DateTime.UtcNow.AddHours(3),
-                    OccupationId  = crm.Occupation,
-                    Address       = crm.Street,
+                    CountryId = countryId,
+                    CityId = cityId,
+                    AreaId = areaId,
+                    ProfileStatus = 3,
+                    CreatedDate = DateTime.UtcNow.AddHours(3),
+                    OccupationId = crm.Occupation,
+                    Address = crm.Street,
+                    BlockNo = crm.BuildingNumber?.ToString(),
+                    ApartmentNo = crm.ApartmentNumber?.ToString(),
+                    Code = "PAT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant(),
                 };
                 await _patientRepository.AddAsync(patient);
                 _unitOfWork.Commit();
@@ -393,10 +650,16 @@ namespace SalamTech.BLL.Services
                 }
                 if (!string.IsNullOrWhiteSpace(crm.Birthday))
                     patient.Birthdate = ParseDate(crm.Birthday);
+                if (!string.IsNullOrWhiteSpace(crm.Gender))
+                    patient.GenderId = ResolveGenderId(crm.Gender);
                 if (!string.IsNullOrWhiteSpace(crm.Occupation))
                     patient.OccupationId = crm.Occupation;
                 if (!string.IsNullOrWhiteSpace(crm.Street))
                     patient.Address = crm.Street;
+                if (crm.BuildingNumber.HasValue)
+                    patient.BlockNo     = crm.BuildingNumber.Value.ToString();
+                if (crm.ApartmentNumber.HasValue)
+                    patient.ApartmentNo = crm.ApartmentNumber.Value.ToString();
 
                 var cityId    = ResolveCityId(crm.City);
                 var areaId    = ResolveAreaId(crm.Area);
@@ -588,10 +851,16 @@ namespace SalamTech.BLL.Services
             List<FoodAllergy> foodAllergies,
             List<MedicineAllergy> medicineAllergies)
         {
-            var nameParts   = (patient.FullName   ?? patient.User?.Name ?? string.Empty)
-                                .Split('*', StringSplitOptions.None);
-            var namePartsAr = (patient.FullNameAr ?? string.Empty)
-                                .Split('*', StringSplitOptions.None);
+            var fullName = patient.FullName ?? patient.User?.Name ?? string.Empty;
+            var fullNameAr = patient.FullNameAr ?? string.Empty;
+
+            var nameParts = fullName.Contains('*')
+                ? fullName.Split('*', StringSplitOptions.RemoveEmptyEntries)
+                : fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            var namePartsAr = fullNameAr.Contains('*')
+                ? fullNameAr.Split('*', StringSplitOptions.RemoveEmptyEntries)
+                : fullNameAr.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
             return new ZohoPatientDto
             {
@@ -618,6 +887,7 @@ namespace SalamTech.BLL.Services
                 Area    = BuildBilingualValue(patient.Area?.Name,    patient.Area?.NameAr),
                 Street  = patient.Address,
                 ApartmentNumber = long.TryParse(patient.ApartmentNo, out var apn) ? apn : (long?)null,
+                BuildingNumber  = long.TryParse(patient.BlockNo,     out var bno) ? bno : (long?)null,
 
                 // Medical info
                 BloodType        = medicalInfo?.BloodType?.Name,
@@ -643,6 +913,8 @@ namespace SalamTech.BLL.Services
                     .Select(ma => BuildBilingualValue(ma.Name, ma.NameAr))
                     .Where(v => v != null)
                     .ToList(),
+
+                Code = patient.Code,
             };
         }
 
@@ -700,15 +972,22 @@ namespace SalamTech.BLL.Services
         // ═══════════════════════════════════════════════════════════
 
         private static string BuildFullName(ZohoPatientDto crm)
-            => $"{crm.FirstName ?? string.Empty}*{crm.MiddleName ?? string.Empty}*{crm.LastName ?? string.Empty}".Trim('*');
+            => $"{crm.FirstName ?? string.Empty} {crm.MiddleName ?? string.Empty} {crm.LastName ?? string.Empty}".Trim('*');
 
         private static string BuildFullNameAr(ZohoPatientDto crm)
-            => $"{crm.FirstNameAr ?? string.Empty}*{crm.MiddleNameAr ?? string.Empty}*{crm.LastNameAr ?? string.Empty}".Trim('*');
+            => $"{crm.FirstNameAr ?? string.Empty} {crm.MiddleNameAr ?? string.Empty} {crm.LastNameAr ?? string.Empty}".Trim('*');
 
         private static DateTime ParseDate(string dateStr)
         {
             if (string.IsNullOrWhiteSpace(dateStr)) return DateTime.MinValue;
             return DateTime.TryParse(dateStr, out var d) ? d : DateTime.MinValue;
+        }
+
+        // "Male" → 1, "Female" → 2, null/unknown → 1
+        private static int ResolveGenderId(string gender)
+        {
+            if (string.IsNullOrWhiteSpace(gender)) return 1;
+            return gender.Trim().Equals("Female", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
         }
 
         // ═══════════════════════════════════════════════════════════
@@ -720,11 +999,20 @@ namespace SalamTech.BLL.Services
             if (string.IsNullOrWhiteSpace(dto?.Phone)) return null;
 
             var record  = BuildPatientRecord(dto);
+
+            // Prefer Code as duplicate-check key (stable); fall back to Phone_1
+            var dupCheck = !string.IsNullOrWhiteSpace(dto.Code)
+                ? new[] { "Code" }
+                : new[] { "Phone_1" };
+
             var payload = JsonSerializer.Serialize(new
             {
                 data = new[] { record },
-                duplicate_check_fields = new[] { "Phone_1" }
+                duplicate_check_fields = dupCheck
             });
+
+            _logger.LogDebug("Pushing patient Code={Code} Area={Area} BuildingNumber={BuildingNumber}",
+                dto.Code, dto.Area, dto.BuildingNumber);
 
             var url     = BuildApiUrl(PatientsEndpoint + UpsertAction);
             var content = new StringContent(payload, Encoding.UTF8, "application/json");
@@ -738,6 +1026,8 @@ namespace SalamTech.BLL.Services
                     "Zoho upsert failed — Status:{Status}, Body:{Body}", response.StatusCode, body);
                 return null;
             }
+
+            _logger.LogDebug("Zoho upsert response: {Body}", body);
 
             var result = JsonSerializer.Deserialize<ZohoUpsertResponse>(body);
             return result?.Data?.FirstOrDefault()?.Details?.Id;
@@ -763,12 +1053,14 @@ namespace SalamTech.BLL.Services
                 ["BloodType"]     = dto.BloodType,
                 ["National_Id"]   = dto.NationalId,
                 ["Account_Number"]= dto.PatientNumber,
+                ["Code"]          = dto.Code,
                 ["Occupation"]    = dto.Occupation,
                 // Location — bilingual
                 ["Choose_Country"]     = dto.Country,
                 ["City"]               = dto.City,
                 ["Area"]               = dto.Area,
                 ["Street"]             = dto.Street,
+                ["Building_Number"]    = dto.BuildingNumber,
                 ["Floor"]              = dto.Floor,
                 ["Appartment_Number"]  = dto.ApartmentNumber,
                 // Medical
@@ -1013,6 +1305,18 @@ namespace SalamTech.BLL.Services
         {
             [JsonPropertyName("data")]
             public List<T> Data { get; set; }
+
+            [JsonPropertyName("info")]
+            public ZohoPageInfo Info { get; set; }
+        }
+
+        private class ZohoPageInfo
+        {
+            [JsonPropertyName("more_records")]
+            public bool MoreRecords { get; set; }
+
+            [JsonPropertyName("next_page_token")]
+            public string NextPageToken { get; set; }
         }
 
         private class ZohoUpsertResponse

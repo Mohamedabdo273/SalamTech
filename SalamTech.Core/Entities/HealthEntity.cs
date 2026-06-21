@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 
 namespace SalamTech.Core.Entities
 {
@@ -26,6 +27,7 @@ namespace SalamTech.Core.Entities
         public int HealthEntityTypeId { get; set; }
         public string? Name { get; set; }
         public string? NameAr { get; set; }
+        [MaxLength(500)]
         public string? Logo { get; set; }
         public string? Email { get; set; }
         public int? CountryId { get; set; }

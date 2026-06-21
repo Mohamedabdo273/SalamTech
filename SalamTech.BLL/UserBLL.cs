@@ -14,6 +14,7 @@ using SalamTech.BLL.Validation;
 using System.Linq;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
+using SalamTech.BLL.Interfaces;
 using System.Net.Http;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -71,6 +72,7 @@ namespace SalamTech.BLL
         private IRepository<HealthEntityVideos> _healthEntityVideosRepository;
         private IRepository<Doctor_Videos> _doctor_VideosRepository;
         private IRepository<LabOwner> _labOwnerRepository;
+        private readonly IZohoPatientService _zohoPatientService;
         /// <summary>
         /// End Change Log
         /// </summary>
@@ -115,7 +117,8 @@ namespace SalamTech.BLL
             IPasswordHasher passwordHasher,
             IRepository<Notifications> notificationsRepository,
             IRepository<LabOwner>labOwnerRepository,
-            IDoctorBLL doctorBLL) : base(mapper)
+            IDoctorBLL doctorBLL,
+            IZohoPatientService zohoPatientService = null) : base(mapper)
         {
             ///Change Log
             _userRepository = userRepository;
@@ -159,6 +162,7 @@ namespace SalamTech.BLL
             _doctor_VideosRepository = doctor_VideosRepository;
             _userTypesRepository = userTypesRepository;
             _labOwnerRepository = labOwnerRepository;
+            _zohoPatientService = zohoPatientService;
         }
 
         public async Task<IResponse<GetUserDto>> Login(UserLoginDto userLoginDto, string lang)
@@ -767,7 +771,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                 bll.CreateLog(outputEntity, null, EnumChange.User, userId, userId, "", "", 0);
 
@@ -1014,10 +1018,14 @@ namespace SalamTech.BLL
                             patient.ProfileStatus = 1;
                             patient.FullName = userDto.Name;
                             patient.FullNameAr = userDto.Name;
+                            patient.Code = "PAT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
 
                             var outputEntity = await _patRepository.AddAsync(patient);
                             _unitOfWork.Commit();
 
+                            // Auto-push new patient to Zoho CRM (fire and forget)
+                            if (_zohoPatientService != null)
+                                _ = Task.Run(() => _zohoPatientService.PushPatientByIdAsync(outputEntity.Entity.Id));
                         }
 
 

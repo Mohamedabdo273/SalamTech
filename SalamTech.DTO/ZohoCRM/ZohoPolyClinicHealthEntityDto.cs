@@ -25,6 +25,9 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("AreaName")]
         public object AreaName { get; set; }
 
+        [JsonPropertyName("AreaName1")]
+        public object AreaName1 { get; set; }
+
         [JsonPropertyName("Building_Number1")]
         public object BuildingNumber1 { get; set; }
 

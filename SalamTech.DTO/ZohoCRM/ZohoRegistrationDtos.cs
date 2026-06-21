@@ -190,6 +190,7 @@ namespace SalamTech.DTO.ZohoCRM
         public string SecondaryEmail { get; set; }
 
         [JsonPropertyName("Tag")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
         public string Tag { get; set; }
 
         [JsonPropertyName("Year")]
@@ -304,6 +305,7 @@ namespace SalamTech.DTO.ZohoCRM
         public object Street1 { get; set; }
 
         [JsonPropertyName("Tag")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
         public string Tag { get; set; }
 
         [JsonPropertyName("field6")]

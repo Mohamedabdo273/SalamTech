@@ -54,6 +54,9 @@ namespace SalamTech.BLL.Services
         private readonly IRepository<DoctorCertificate> _doctorCertificateRepository;
         private readonly IRepository<HealthEntity> _healthEntityRepository;
         private readonly IRepository<HealthEntityDoctor> _healthEntityDoctorRepository;
+        private readonly IRepository<HealthEntityPhone> _healthEntityPhoneRepository;
+        private readonly IRepository<HealthEntityFeatures> _healthEntityFeaturesRepository;
+        private readonly IRepository<HealthEntityService> _healthEntityServiceRepository;
         private readonly IRepository<HealthEntity_InsuranceCompanies> _healthEntityInsuranceCompaniesRepository;
         private readonly IRepository<Service> _serviceRepository;
         private readonly IRepository<features> _featuresRepository;
@@ -68,6 +71,53 @@ namespace SalamTech.BLL.Services
         private readonly IUserBLL _userBLL;
 
         protected virtual string DoctorsEndpoint => "CustomModule22";
+        private static string DoctorRegistrationFetchFields => string.Join(",", new[]
+        {
+            "id",
+            "First_Name",
+            "BirthDay",
+            "Clinic_License_Photo",
+            "Code",
+            "Connected_To__s",
+            "Pick_List_1",
+            "Created_By",
+            "Doctor_Info",
+            "Doctor_Info_Arabic",
+            "Doctor_Stage1",
+            "Owner",
+            "Email",
+            "Email_1",
+            "Email_Opt_Out",
+            "Facebook_Account",
+            "Name",
+            "Full_Name",
+            "Gender_Name",
+            "LastName",
+            "License_Number",
+            "Medical_License_Photo",
+            "Middel_Name",
+            "Modified_By",
+            "National_ID",
+            "National_Id_Photo1",
+            "National_Id_Photo2",
+            "NickName",
+            "Password",
+            "Phone_Number",
+            "Record_Image",
+            "Secondary_Email",
+            "Seniority_Level",
+            "Specialty_Name",
+            "Subspecialties",
+            "Syndicate_ID",
+            "Syndicate_Id_Photo",
+            "Tag",
+            "Website",
+            "field1",
+            "field2",
+            "field3",
+            "field4",
+            "field"
+        });
         private const string DoctorCertificatesEndpoint = "CustomModule5";
         private const string ClinicRegistrationEndpoint = "CustomModule6";
         private const string ScheduleRegistrationEndpoint = "CustomModule7";
@@ -95,6 +145,9 @@ namespace SalamTech.BLL.Services
                 IRepository<DoctorCertificate> doctorCertificateRepository,
                 IRepository<HealthEntity> healthEntityRepository,
                 IRepository<HealthEntityDoctor> healthEntityDoctorRepository,
+                IRepository<HealthEntityPhone> healthEntityPhoneRepository,
+                IRepository<HealthEntityFeatures> healthEntityFeaturesRepository,
+                IRepository<HealthEntityService> healthEntityServiceRepository,
                 IRepository<HealthEntity_InsuranceCompanies> healthEntityInsuranceCompaniesRepository,
                 IRepository<Service> serviceRepository,
                 IRepository<features> featuresRepository,
@@ -127,6 +180,9 @@ namespace SalamTech.BLL.Services
                 _doctorCertificateRepository = doctorCertificateRepository;
                 _healthEntityRepository = healthEntityRepository;
                 _healthEntityDoctorRepository = healthEntityDoctorRepository;
+                _healthEntityPhoneRepository = healthEntityPhoneRepository;
+                _healthEntityFeaturesRepository = healthEntityFeaturesRepository;
+                _healthEntityServiceRepository = healthEntityServiceRepository;
                 _healthEntityInsuranceCompaniesRepository = healthEntityInsuranceCompaniesRepository;
                 _serviceRepository = serviceRepository;
                 _featuresRepository = featuresRepository;
@@ -153,12 +209,9 @@ namespace SalamTech.BLL.Services
                 int? formTypeId = 5;
                 int? approvelTypeId = 6;
 
-                // Medical/Clinic License (up to 4 images)
-                await TryUpsertDocAsync(doctor, c.Id, c.MedicalLicensePhoto1, licenseTypeId, 1);
-                await TryUpsertDocAsync(doctor, c.Id, c.ClinicLicensePhoto, licenseTypeId, 2);
-                await TryUpsertDocAsync(doctor, c.Id, c.MedicalLicensePhoto2, licenseTypeId, 3);
-                await TryUpsertDocAsync(doctor, c.Id, c.MedicalLicensePhoto3, licenseTypeId, 4);
-                await TryUpsertDocAsync(doctor, c.Id, c.MedicalLicensePhoto4, licenseTypeId, 5);
+                // Medical/Clinic License image-upload fields (CustomModule22)
+                await TryUpsertImageUploadFieldAsync(doctor, c.Id, c.MedicalLicensePhoto, "Medical_License_Photo", licenseTypeId, 1, 3, 4, 5);
+                await TryUpsertImageUploadFieldAsync(doctor, c.Id, c.ClinicLicensePhoto, "Clinic_License_Photo", licenseTypeId, 2);
 
                 // National ID (up to 2 images)
                 await TryUpsertDocAsync(doctor, c.Id, c.NationalIdPhoto1, nationalTypeId, 1);
@@ -269,13 +322,65 @@ namespace SalamTech.BLL.Services
                 catch { return null; }
             }
 
-            // === NEW: Upsert ??? ????? ??? ?????? ?? ?????
+            private async Task TryUpsertImageUploadFieldAsync(
+                Doctor doctor,
+                string contactId,
+                IEnumerable<ZohoImageUploadDto> images,
+                string fieldApiName,
+                int? legalTypeId,
+                params int[] documentOrders)
+            {
+                if (legalTypeId == null || doctor == null || string.IsNullOrWhiteSpace(contactId) || images == null || documentOrders == null || documentOrders.Length == 0)
+                    return;
+
+                if (doctor.Id <= 0)
+                {
+                    _logger.LogWarning("Cannot save {FieldApiName} documents before doctor is persisted", fieldApiName);
+                    return;
+                }
+
+                var imageList = images.Where(i => i != null).ToList();
+                if (!imageList.Any())
+                {
+                    _logger.LogDebug("No images found in Zoho field {FieldApiName} for record {RecordId}", fieldApiName, contactId);
+                    return;
+                }
+
+                for (int i = 0; i < imageList.Count && i < documentOrders.Length; i++)
+                {
+                    var singleImage = new List<ZohoImageUploadDto> { imageList[i] };
+                    var path = await DownloadImageUploadFieldAsync(DoctorsEndpoint, contactId, fieldApiName, singleImage);
+                    if (string.IsNullOrWhiteSpace(path))
+                    {
+                        path = await TryDownloadImageUploadAsync(singleImage, contactId);
+                    }
+
+                    if (string.IsNullOrWhiteSpace(path))
+                    {
+                        _logger.LogWarning(
+                            "Failed to download {FieldApiName} image {ImageIndex} for doctor {DoctorId}. Image: {Image}",
+                            fieldApiName, i + 1, doctor.Id, imageList[i]);
+                        continue;
+                    }
+
+                    await UpsertDoctorDocumentByPathAsync(doctor, legalTypeId.Value, documentOrders[i], path);
+                }
+            }
+
             private async Task TryUpsertDocAsync(Doctor doctor, string contactId, object zohoFieldValue, int? legalTypeId, int order)
             {
                 if (legalTypeId == null || doctor == null || string.IsNullOrWhiteSpace(contactId) || zohoFieldValue == null) return;
 
                 var newPath = await TryDownloadFromFieldAsync(contactId, zohoFieldValue);
                 if (string.IsNullOrWhiteSpace(newPath)) return;
+
+                await UpsertDoctorDocumentByPathAsync(doctor, legalTypeId.Value, order, newPath);
+            }
+
+            private async Task UpsertDoctorDocumentByPathAsync(Doctor doctor, int legalTypeId, int order, string newPath)
+            {
+                if (doctor == null || doctor.Id <= 0 || string.IsNullOrWhiteSpace(newPath))
+                    return;
 
                 var exists = await _doctorDocumentRepository
                     .Where(d => d.DoctorId == doctor.Id && d.LegalDocumentTypeId == legalTypeId && d.DocumentOrder == order)
@@ -286,12 +391,15 @@ namespace SalamTech.BLL.Services
                     var doc = new DoctorDocument
                     {
                         DoctorId = doctor.Id,
-                        LegalDocumentTypeId = legalTypeId.Value,
+                        LegalDocumentTypeId = legalTypeId,
                         DocumentOrder = order,
                         DocumentUrl = newPath,
                         CrreatedDate = DateTime.UtcNow
                     };
                     await _doctorDocumentRepository.AddAsync(doc);
+                    _logger.LogInformation(
+                        "Created DoctorDocument for doctor {DoctorId}, type {LegalTypeId}, order {Order}",
+                        doctor.Id, legalTypeId, order);
                 }
                 else
                 {
@@ -307,13 +415,19 @@ namespace SalamTech.BLL.Services
                     catch { /* ignore */ }
 
                     exists.DocumentUrl = newPath;
-                    exists.CrreatedDate = DateTime.UtcNow; // ?? ???? ModifiedDate ??????? ???
+                    exists.CrreatedDate = DateTime.UtcNow;
                 }
             }
 
             private async Task<string> TryDownloadFromFieldAsync(string recordId, object fieldValue)
             {
                 if (fieldValue == null) return null;
+
+                if (fieldValue is ZohoImageUploadDto uploadDto)
+                {
+                    return await TryDownloadImageUploadAsync(new List<ZohoImageUploadDto> { uploadDto }, recordId);
+                }
+
                 var (fieldsAttachmentId, fileId, downloadUrl) = ExtractZohoImageIds(fieldValue);
                 string savedPath = null;
                 if (!string.IsNullOrWhiteSpace(downloadUrl))
@@ -326,7 +440,10 @@ namespace SalamTech.BLL.Services
             }
 
             // Document-specific downloaders (store under Images/Doctor/Document)
-            private async Task<string> DownloadAndSaveDocumentFromUrlAsync(string documentUrl)
+            private async Task<string> DownloadAndSaveDocumentFromUrlAsync(
+                string documentUrl,
+                string storageFolder = "Images/Doctor/Document",
+                string blobFolder = "Doctor/Document")
             {
                 try
                 {
@@ -368,7 +485,11 @@ namespace SalamTech.BLL.Services
                     var mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
                     _logger.LogInformation("Media type from response: {MediaType}", mediaType ?? "null");
 
-                    if (string.IsNullOrWhiteSpace(mediaType) || !mediaType.StartsWith("image/") || mediaType.Contains("svg"))
+                    var isBinaryContent = string.IsNullOrWhiteSpace(mediaType) ||
+                                          mediaType == "application/octet-stream" ||
+                                          mediaType == "binary/octet-stream";
+
+                    if (!isBinaryContent && (!mediaType.StartsWith("image/") || mediaType.Contains("svg")))
                     {
                         _logger.LogError("Invalid media type for document. MediaType: {MediaType}", mediaType ?? "null");
                         return null;
@@ -395,14 +516,14 @@ namespace SalamTech.BLL.Services
                     image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(700, 700) }));
                     _logger.LogInformation("Image resized to max 700x700");
 
-                    var folderName = Path.Combine("Images", "Doctor", "Document");
+                    var folderName = storageFolder.Replace('/', Path.DirectorySeparatorChar);
                     var pathToSave = Path.Combine(ResolveImageStorageBasePath(), folderName);
                     Directory.CreateDirectory(pathToSave);
                     _logger.LogInformation("Save directory ensured: {PathToSave}", pathToSave);
 
                     var fileName = Guid.NewGuid().ToString() + ext;
                     var fullPath = Path.Combine(pathToSave, fileName);
-                    var dbPath = "/Images/Doctor/Document/" + fileName;
+                    var dbPath = "/" + storageFolder.Trim('/').Replace('\\', '/') + "/" + fileName;
 
                     await using (var fs = new FileStream(fullPath, FileMode.Create))
                     {
@@ -413,7 +534,7 @@ namespace SalamTech.BLL.Services
                     }
 
                     _logger.LogInformation("? Successfully saved document from URL. DBPath: {DbPath}, PhysicalPath: {PhysicalPath}", dbPath, fullPath);
-                    var blobUrl = await TryUploadSavedImageToBlobAsync(fullPath, "Doctor/Document", ext);
+                    var blobUrl = await TryUploadSavedImageToBlobAsync(fullPath, blobFolder, ext);
                     if (!string.IsNullOrWhiteSpace(blobUrl))
                     {
                         return blobUrl;
@@ -427,10 +548,16 @@ namespace SalamTech.BLL.Services
                 }
             }
 
-            private async Task<string> DownloadAndSaveFieldAttachmentDocAsync(string recordId, string fieldsAttachmentId)
+            private async Task<string> DownloadAndSaveFieldAttachmentDocAsync(
+                string recordId,
+                string fieldsAttachmentId,
+                string module = null,
+                string storageFolder = "Images/Doctor/Document",
+                string blobFolder = "Doctor/Document")
             {
                 using var client = await GetAuthenticatedHttpClientAsync();
-                var url = BuildApiUrl($"{DoctorsEndpoint}/{recordId}/actions/download_fields_attachment?fields_attachment_id={Uri.EscapeDataString(fieldsAttachmentId)}");
+                var resolvedModule = string.IsNullOrWhiteSpace(module) ? DoctorsEndpoint : module;
+                var url = BuildApiUrl($"{resolvedModule}/{recordId}/actions/download_fields_attachment?fields_attachment_id={Uri.EscapeDataString(fieldsAttachmentId)}");
                 _logger.LogInformation("?? Downloading field attachment from URL: {Url}, RecordId: {RecordId}, AttachmentId: {AttachmentId}",
                     url, recordId, fieldsAttachmentId);
 
@@ -483,13 +610,13 @@ namespace SalamTech.BLL.Services
 
                 image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(700, 700) }));
 
-                var folderName = Path.Combine("Images", "Doctor", "Document");
+                var folderName = storageFolder.Replace('/', Path.DirectorySeparatorChar);
                 var pathToSave = Path.Combine(ResolveImageStorageBasePath(), folderName);
                 Directory.CreateDirectory(pathToSave);
 
                 var fileName = Guid.NewGuid().ToString() + ext;
                 var fullPath = Path.Combine(pathToSave, fileName);
-                var dbPath = "/Images/Doctor/Document/" + fileName;
+                var dbPath = "/" + storageFolder.Trim('/').Replace('\\', '/') + "/" + fileName;
 
                 await using (var fs = new FileStream(fullPath, FileMode.Create))
                 {
@@ -499,7 +626,7 @@ namespace SalamTech.BLL.Services
 
                 _logger.LogInformation("?? Successfully saved field attachment. AttachmentId: {AttachmentId}, Path: {DbPath}",
                     fieldsAttachmentId, dbPath);
-                var blobUrl = await TryUploadSavedImageToBlobAsync(fullPath, "Doctor/Document", ext);
+                var blobUrl = await TryUploadSavedImageToBlobAsync(fullPath, blobFolder, ext);
                 if (!string.IsNullOrWhiteSpace(blobUrl))
                 {
                     return blobUrl;
@@ -941,9 +1068,10 @@ namespace SalamTech.BLL.Services
                         var namePartsAr = (doctor.FullNameAr ?? string.Empty).Split('*');
                         var fullNameWithSpaces = (doctor.FullName ?? string.Empty).Replace('*', ' ');
                         var fullNameArWithSpaces = (doctor.FullNameAr ?? string.Empty).Replace('*', ' ');
-                        var primaryCertificate = doctor.DoctorCertificates?
+                        var sortedCertificates = doctor.DoctorCertificates?
                             .OrderByDescending(c => c.CreatedDate)
-                            .FirstOrDefault();
+                            .ToList() ?? new List<DoctorCertificate>();
+                        var primaryCertificate = sortedCertificates.ElementAtOrDefault(0);
                         var certificatesSummary = doctor.DoctorCertificates == null
                             ? string.Empty
                             : string.Join(", ", doctor.DoctorCertificates
@@ -1015,7 +1143,9 @@ namespace SalamTech.BLL.Services
                             CertificateDescription = primaryCertificate?.Description,
                             CertificateDescriptionArabic = primaryCertificate?.DescriptionAr,
                             CertificateYear = primaryCertificate?.Year,
-                            CertificatePhoto = primaryCertificate?.CertificateUrl,
+                            CertificatePhoto  = ImagePathHelper.ToBlobImageUrl(sortedCertificates.ElementAtOrDefault(0)?.CertificateUrl),
+                            CertificatePhoto2 = ImagePathHelper.ToBlobImageUrl(sortedCertificates.ElementAtOrDefault(1)?.CertificateUrl),
+                            CertificatePhoto3 = ImagePathHelper.ToBlobImageUrl(sortedCertificates.ElementAtOrDefault(2)?.CertificateUrl),
                             Certificates = certificatesSummary,
                             SeniorityLevel = bilingualSeniority,
                             SeniorityLevelId = doctor.SeniorityLevelId,
@@ -1051,43 +1181,43 @@ namespace SalamTech.BLL.Services
                             UpdatedDate = doctor.UpdatedDate,
 
                             // Profile Image
-                            Image = !string.IsNullOrEmpty(doctor.Image) ? doctor.Image : null,
+                            Image = !string.IsNullOrEmpty(doctor.Image) ? ImagePathHelper.ToBlobImageUrl(doctor.Image) : null,
 
                             // Document Images - National ID (2 photos)
-                            NationalIdPhoto1 = nationalIdDocs.ElementAtOrDefault(0)?.DocumentUrl,
-                            NationalIdPhoto2 = nationalIdDocs.ElementAtOrDefault(1)?.DocumentUrl,
+                            NationalIdPhoto1 = ImagePathHelper.ToBlobImageUrl(nationalIdDocs.ElementAtOrDefault(0)?.DocumentUrl),
+                            NationalIdPhoto2 = ImagePathHelper.ToBlobImageUrl(nationalIdDocs.ElementAtOrDefault(1)?.DocumentUrl),
 
                             // Document Images - Syndicate ID
-                            SyndicateIdPhoto = syndicateDocs.FirstOrDefault()?.DocumentUrl,
+                            SyndicateIdPhoto = ImagePathHelper.ToBlobImageUrl(syndicateDocs.FirstOrDefault()?.DocumentUrl),
 
                             // Document Images - Medical/Clinic License (4 photos)
                             MedicalLicensePhoto1 = licenseDocs.Count > 0 ? new List<ZohoImageUploadDto>
                         {
-                            new ZohoImageUploadDto { DownloadUrl = licenseDocs[0].DocumentUrl, FileName = "License1.jpg" }
+                            new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[0].DocumentUrl), FileName = "License1.jpg" }
                         } : null,
                             MedicalLicensePhoto2 = licenseDocs.Count > 1 ? new List<ZohoImageUploadDto>
                         {
-                            new ZohoImageUploadDto { DownloadUrl = licenseDocs[1].DocumentUrl, FileName = "License2.jpg" }
+                            new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[1].DocumentUrl), FileName = "License2.jpg" }
                         } : null,
                             MedicalLicensePhoto3 = licenseDocs.Count > 2 ? new List<ZohoImageUploadDto>
                         {
-                            new ZohoImageUploadDto { DownloadUrl = licenseDocs[2].DocumentUrl, FileName = "License3.jpg" }
+                            new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[2].DocumentUrl), FileName = "License3.jpg" }
                         } : null,
                             MedicalLicensePhoto4 = licenseDocs.Count > 3 ? new List<ZohoImageUploadDto>
                         {
-                            new ZohoImageUploadDto { DownloadUrl = licenseDocs[3].DocumentUrl, FileName = "License4.jpg" }
+                            new ZohoImageUploadDto { DownloadUrl = ImagePathHelper.ToBlobImageUrl(licenseDocs[3].DocumentUrl), FileName = "License4.jpg" }
                         } : null,
                             ClinicLicensePhoto = licenseDocs.Any()
                                 ? licenseDocs.Select((doc, index) => new ZohoImageUploadDto
                                 {
-                                    DownloadUrl = doc.DocumentUrl,
+                                    DownloadUrl = ImagePathHelper.ToBlobImageUrl(doc.DocumentUrl),
                                     FileName = $"ClinicLicense{index + 1}.jpg"
                                 }).ToList()
                                 : null,
 
                             // Document Images - Form and Approval
-                            Form = formDocs.FirstOrDefault()?.DocumentUrl,
-                            Approval = approvalDocs.FirstOrDefault()?.DocumentUrl,
+                            Form = ImagePathHelper.ToBlobImageUrl(formDocs.FirstOrDefault()?.DocumentUrl),
+                            Approval = ImagePathHelper.ToBlobImageUrl(approvalDocs.FirstOrDefault()?.DocumentUrl),
                         };
                     }).ToList();
 
@@ -1548,16 +1678,18 @@ namespace SalamTech.BLL.Services
                         {
                             await UploadDoctorImagesAsync(zohoContactId, doctor);
 
-                            // Only upload certificates for NEW doctors (not existing ones)
-                            // to prevent duplicate certificate records for the same doctor
                             if (string.IsNullOrWhiteSpace(existingZohoId))
                             {
+                                // New doctor — create cert records AND upload photos
                                 await UpsertDoctorCertificatesToCustomModuleAsync(client, localDoctorWithCertificates, zohoContactId);
                             }
                             else
                             {
-                                _logger.LogInformation("Skipping certificate upload for existing doctor {DoctorCode} (Zoho ID: {ZohoId}) to prevent duplicates",
+                                // Existing doctor — skip cert record creation to prevent duplicates,
+                                // but still upload photos to existing Zoho cert records
+                                _logger.LogInformation("Existing doctor {DoctorCode} (Zoho ID: {ZohoId}) — skipping cert creation, uploading cert photos only",
                                     doctor.DoctorCode, existingZohoId);
+                                await UploadCertificatePhotosAsync(client, localDoctorWithCertificates, zohoContactId);
                             }
                         }
                     }
@@ -1672,12 +1804,27 @@ namespace SalamTech.BLL.Services
                             ? existingRecordId
                             : ExtractZohoContactIdFromResponse(responseContent);
 
+                        // Persist the Zoho cert record ID locally so future syncs can find it without searching
+                        if (!string.IsNullOrWhiteSpace(zohoCertificateRecordId) && certificate.ZohoCertificateId != zohoCertificateRecordId)
+                        {
+                            var localCert = await _doctorCertificateRepository
+                                .Where(c => c.Id == certificate.Id)
+                                .FirstOrDefaultAsync();
+                            if (localCert != null)
+                            {
+                                localCert.ZohoCertificateId = zohoCertificateRecordId;
+                                unitOfWork.Commit();
+                                _logger.LogInformation("Stored ZohoCertificateId={ZohoId} for local cert {CertId}", zohoCertificateRecordId, certificate.Id);
+                            }
+                        }
+
                         if (!string.IsNullOrWhiteSpace(zohoCertificateRecordId) && !string.IsNullOrWhiteSpace(certificate.CertificateUrl))
                         {
-                            await UploadImageAttachmentAsync(
+                            var blobUrl = ImagePathHelper.ToBlobImageUrl(certificate.CertificateUrl);
+                            await UploadZohoPhotoFieldAsync(
                                 DoctorCertificatesEndpoint,
                                 zohoCertificateRecordId,
-                                certificate.CertificateUrl,
+                                blobUrl,
                                 "Certificate_Photo");
                         }
                     }
@@ -1692,12 +1839,165 @@ namespace SalamTech.BLL.Services
                 }
             }
 
+            /// <summary>
+            /// For an existing doctor already in Zoho, upload certificate photos to their existing Zoho cert records.
+            /// Uses ZohoCertificateId if stored locally; otherwise searches by doctor + title + year.
+            /// </summary>
+            private async Task UploadCertificatePhotosAsync(HttpClient client, Doctor doctor, string zohoContactId)
+            {
+                if (doctor == null || string.IsNullOrWhiteSpace(zohoContactId))
+                    return;
+
+                var certificates = doctor.DoctorCertificates?
+                    .Where(c => c != null && !string.IsNullOrWhiteSpace(c.CertificateUrl))
+                    .ToList();
+
+                if (certificates == null || certificates.Count == 0)
+                    return;
+
+                foreach (var certificate in certificates)
+                {
+                    try
+                    {
+                        // Resolve the Zoho cert record ID
+                        string zohoCertId = certificate.ZohoCertificateId;
+
+                        if (string.IsNullOrWhiteSpace(zohoCertId))
+                        {
+                            var certName = !string.IsNullOrWhiteSpace(certificate.Title)
+                                ? certificate.Title
+                                : certificate.TitleAr;
+                            zohoCertId = await SearchCertificateInZohoAsync(client, zohoContactId, certName, certificate.Year);
+                        }
+
+                        if (string.IsNullOrWhiteSpace(zohoCertId))
+                        {
+                            _logger.LogWarning("Cannot find Zoho cert record for doctor {DoctorCode}, cert {CertId} — skipping photo upload",
+                                doctor.Code, certificate.Id);
+                            continue;
+                        }
+
+                        var blobUrl = ImagePathHelper.ToBlobImageUrl(certificate.CertificateUrl);
+                        await UploadZohoPhotoFieldAsync(DoctorCertificatesEndpoint, zohoCertId, blobUrl, "Certificate_Photo");
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to upload cert photo for doctor {DoctorCode}, cert {CertId}",
+                            doctor.Code, certificate.Id);
+                    }
+                }
+            }
+
+            /// <summary>
+            /// Uploads an image to a Zoho CRM Image Upload field.
+            /// Strategy:
+            ///   1. POST /crm/v3/files  — upload bytes, get file_id
+            ///   2. PUT /crm/v3/{module}/{recordId} with {"data":[{fieldApiName:[{"file_id":"..."}]}]}
+            ///      — this is the correct Zoho v3 way to set an Image Upload field.
+            ///   3. Fallback: upload to Attachments tab if steps 1-2 fail.
+            /// </summary>
+            private async Task<bool> UploadZohoPhotoFieldAsync(string moduleApiName, string recordId, string imageUrl, string fieldApiName)
+            {
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(imageUrl) || string.IsNullOrWhiteSpace(recordId))
+                        return false;
+
+                    var (imageBytes, fileName, contentType) = await DownloadImageBytesAsync(imageUrl);
+                    if (imageBytes == null || imageBytes.Length == 0)
+                    {
+                        _logger.LogWarning("Cannot upload {FieldName}: empty bytes for URL={Url}", fieldApiName, imageUrl);
+                        return false;
+                    }
+
+                    string timestamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
+                    string uniqueId = Guid.NewGuid().ToString().Substring(0, 8);
+                    string extension = string.IsNullOrWhiteSpace(Path.GetExtension(fileName)) ? ".jpg" : Path.GetExtension(fileName);
+                    string uploadFileName = $"{fieldApiName}_{timestamp}_{uniqueId}{extension}";
+
+                    using var client = await GetAuthenticatedHttpClientAsync();
+
+                    // ── Step 1: Upload file to Zoho Files API → get file_id ──
+                    var filesUrl = BuildApiUrl("files");
+                    string fileId = null;
+
+                    using (var uploadForm = new MultipartFormDataContent())
+                    {
+                        var fileContent = new ByteArrayContent(imageBytes);
+                        fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+                        uploadForm.Add(fileContent, "file", uploadFileName);
+
+                        _logger.LogInformation("Step 1: Uploading {FieldName} to Zoho Files API for {Module}/{RecordId}", fieldApiName, moduleApiName, recordId);
+                        var uploadResp = await client.PostAsync(filesUrl, uploadForm);
+                        var uploadBody = await uploadResp.Content.ReadAsStringAsync();
+
+                        if (uploadResp.IsSuccessStatusCode)
+                        {
+                            // Response: {"data":[{"code":"SUCCESS","details":{"id":"file_id_here"},...}]}
+                            using var doc = JsonDocument.Parse(uploadBody);
+                            if (doc.RootElement.TryGetProperty("data", out var dataArr) && dataArr.GetArrayLength() > 0)
+                            {
+                                var first = dataArr[0];
+                                if (first.TryGetProperty("details", out var details) && details.TryGetProperty("id", out var idProp))
+                                    fileId = idProp.GetString();
+                            }
+                            _logger.LogInformation("Step 1 succeeded. file_id={FileId}", fileId ?? "<not found in response>");
+                        }
+                        else
+                        {
+                            _logger.LogWarning("Step 1 failed (Status={Status}): {Body}", uploadResp.StatusCode,
+                                uploadBody.Length > 300 ? uploadBody.Substring(0, 300) + "..." : uploadBody);
+                        }
+                    }
+
+                    // ── Step 2: Update the record's Image Upload field with the file_id ──
+                    if (!string.IsNullOrWhiteSpace(fileId))
+                    {
+                        var updateUrl = BuildApiUrl($"{moduleApiName}/{recordId}");
+                        var updatePayload = JsonSerializer.Serialize(new
+                        {
+                            data = new[] { new Dictionary<string, object>
+                            {
+                                [fieldApiName] = new[] { new Dictionary<string, string> { ["file_id"] = fileId } }
+                            }}
+                        });
+
+                        using var client2 = await GetAuthenticatedHttpClientAsync();
+                        var updateContent = new StringContent(updatePayload, Encoding.UTF8, "application/json");
+                        _logger.LogInformation("Step 2: Setting {FieldName}=[file_id={FileId}] on {Module}/{RecordId}", fieldApiName, fileId, moduleApiName, recordId);
+
+                        var updateResp = await client2.PutAsync(updateUrl, updateContent);
+                        var updateBody = await updateResp.Content.ReadAsStringAsync();
+
+                        if (updateResp.IsSuccessStatusCode)
+                        {
+                            _logger.LogInformation("Successfully set {FieldName} on {Module}/{RecordId}. Response: {Response}",
+                                fieldApiName, moduleApiName, recordId,
+                                updateBody.Length > 200 ? updateBody.Substring(0, 200) + "..." : updateBody);
+                            return true;
+                        }
+
+                        _logger.LogWarning("Step 2 failed (Status={Status}): {Body}. Falling back to Attachments.",
+                            updateResp.StatusCode, updateBody.Length > 300 ? updateBody.Substring(0, 300) + "..." : updateBody);
+                    }
+
+                    // ── Fallback: upload to Attachments tab ──
+                    _logger.LogInformation("Fallback: uploading {FieldName} to Attachments tab for {Module}/{RecordId}", fieldApiName, moduleApiName, recordId);
+                    return await UploadImageAttachmentAsync(moduleApiName, recordId, imageUrl, fieldApiName);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error uploading {FieldName} for {Module}/{RecordId}", fieldApiName, moduleApiName, recordId);
+                    return false;
+                }
+            }
+
             private async Task<string> SearchCertificateInZohoAsync(HttpClient client, string zohoContactId, string certificateName, int? year)
             {
                 try
                 {
                     var criteriaBuilder = new System.Text.StringBuilder();
-                    criteriaBuilder.Append($"(Doctor_Name:equals:{zohoContactId})");
+                    criteriaBuilder.Append($"(Doctors_Name:equals:{zohoContactId})");
                     criteriaBuilder.Append($"and(Name:equals:{certificateName.Trim()})");
                     if (year.HasValue)
                         criteriaBuilder.Append($"and(Year:equals:{year.Value})");
@@ -1988,69 +2288,62 @@ namespace SalamTech.BLL.Services
                     return null;
                 }
 
-                var existing = await _healthEntityRepository.GetAll().FirstOrDefaultAsync(h => h.ZohoRecordId == zohoId);
-                if (existing != null)
-                {
-                    _logger.LogInformation("HealthEntity already exists for ZohoId {ZohoId}. HealthEntityId={HealthEntityId}", zohoId, existing.Id);
-                    return existing.Id;
-                }
+                var (nationalId, zohoDoctorId, doctorCode) = await ResolveNationalIdFromClinicLookupAsync(clinic.DoctorNme);
 
-                var nationalId = await ResolveNationalIdFromClinicLookupAsync(clinic.DoctorNme);
-                if (string.IsNullOrWhiteSpace(nationalId))
-                {
-                    _logger.LogWarning("Could not resolve doctor NationalId from clinic registration {ZohoId}", zohoId);
-                    return null;
-                }
+                Doctor doctorCandidate = null;
 
-                var doctorCandidate = await _doctorRepository.GetAll().FirstOrDefaultAsync(d => d.NationalId == nationalId);
-                if (doctorCandidate == null || doctorCandidate.Inactive)
+                // 1. ZohoId — fastest, no ambiguity
+                if (!string.IsNullOrWhiteSpace(zohoDoctorId))
+                    doctorCandidate = await _doctorRepository.GetAll().FirstOrDefaultAsync(d => d.ZohoId == zohoDoctorId);
+
+                // 2. Code
+                if (doctorCandidate == null && !string.IsNullOrWhiteSpace(doctorCode))
+                    doctorCandidate = await _doctorRepository.GetAll().FirstOrDefaultAsync(d => d.Code == doctorCode);
+
+              
+                if (doctorCandidate == null)
                 {
-                    _logger.LogWarning("No active doctor found for NationalId {NationalId} while importing clinic {ZohoId}", nationalId, zohoId);
+                    _logger.LogWarning("No active doctor found for ZohoId={ZId}, Code={Code}, NationalId={NatId} while importing clinic {ZohoId}",
+                        zohoDoctorId, doctorCode, nationalId, zohoId);
                     return null;
                 }
 
                 var cityId = await ResolveCityIdFromLookupAsync(clinic.City);
                 var areaId = await ResolveAreaIdFromLookupAsync(clinic.Area, cityId);
-
                 var featureIds = await ResolveFeatureIdsAsync(clinic.Feature);
                 var serviceIds = await ResolveServiceIdsAsync(clinic.Service);
                 var insuranceIds = await ResolveInsuranceCompanyIdsAsync(clinic.InsuranceCompanies);
-
                 var fixedFee = ParseNullableDecimal(FirstNonEmpty(clinic.FixedFee, clinic.FixedFeeAr)?.ToString());
                 var floorText = FirstNonEmpty(ConvertZohoValueToString(clinic.Floor), ConvertZohoValueToString(clinic.FloorAr));
+                var phones = BuildClinicPhoneList(clinic);
+                var logoPath = await TryDownloadClinicRegistrationLogoAsync(zohoId, clinic.RecordImage);
+
+                var existing = await _healthEntityRepository.GetAll().FirstOrDefaultAsync(h => h.ZohoRecordId == zohoId);
+                if (existing != null)
+                {
+                    ApplyClinicRegistrationScalars(existing, clinic, zohoId, cityId, areaId, fixedFee, floorText, logoPath);
+                    _healthEntityRepository.Update(existing);
+                    unitOfWork.Commit();
+
+                    await SyncHealthEntityRelatedDataAsync(existing.Id, doctorCandidate.Id, phones, featureIds, serviceIds, insuranceIds);
+
+                    _logger.LogInformation(
+                        "Updated HealthEntity {HealthEntityId} from clinic registration ZohoId {ZohoId} for DoctorId {DoctorId}",
+                        existing.Id, zohoId, doctorCandidate.Id);
+
+                    return existing.Id;
+                }
 
                 var healthEntity = new HealthEntity
                 {
                     HealthEntityTypeId = 1,
-                    Name = FirstNonEmpty(clinic.Name),
-                    NameAr = FirstNonEmpty(clinic.ClinicNameAr),
-                    Email = FirstNonEmpty(clinic.Email, clinic.SecondaryEmail),
-                    CountryId = 1,
-                    CityId = cityId,
-                    AreaId = areaId,
-                    Address = FirstNonEmpty(ConvertZohoValueToString(clinic.FullAddress), ConvertZohoValueToString(clinic.FullAddressAr)),
-                    BlockNo = FirstNonEmpty(clinic.Building, clinic.BuildingAr, ConvertZohoValueToString(clinic.Building1)),
-                    Street = FirstNonEmpty(clinic.Street, clinic.StreetAr, ConvertZohoValueToString(clinic.Street1)),
-                    ApartmentNo = FirstNonEmpty(ConvertZohoValueToString(clinic.AppartmentNumber), ConvertZohoValueToString(clinic.Appartment), ConvertZohoValueToString(clinic.AppartmentNumberAr)),
-                    FloorNo = ExtractFirstInteger(floorText),
-                    FixedFee = fixedFee,
                     Inactive = false,
                     IsApproved = true,
                     CreatedDate = DateTime.UtcNow,
-                    ZohoRecordId = zohoId
+                    CountryId = 1
                 };
 
-                var phones = new[]
-                {
-                    clinic.Phone1,
-                    clinic.Phone2,
-                    clinic.LandLine,
-                    clinic.LandLine2
-                }
-                .Where(p => !string.IsNullOrWhiteSpace(p))
-                .Select(p => p.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
+                ApplyClinicRegistrationScalars(healthEntity, clinic, zohoId, cityId, areaId, fixedFee, floorText, logoPath);
 
                 foreach (var phone in phones)
                 {
@@ -2090,10 +2383,249 @@ namespace SalamTech.BLL.Services
                     unitOfWork.Commit();
                 }
 
-                _logger.LogInformation("Created HealthEntity {HealthEntityId} from clinic registration ZohoId {ZohoId} for DoctorId {DoctorId}",
+                _logger.LogInformation(
+                    "Created HealthEntity {HealthEntityId} from clinic registration ZohoId {ZohoId} for DoctorId {DoctorId}",
                     healthEntity.Id, zohoId, doctorCandidate.Id);
 
                 return healthEntity.Id;
+            }
+
+            private static List<string> BuildClinicPhoneList(ZohoClinicRegistrationDto clinic)
+            {
+                return new[]
+                {
+                    clinic.Phone1,
+                    clinic.Phone2,
+                    clinic.LandLine,
+                    clinic.LandLine2
+                }
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            }
+
+            private void ApplyClinicRegistrationScalars(
+                HealthEntity healthEntity,
+                ZohoClinicRegistrationDto clinic,
+                string zohoId,
+                int? cityId,
+                int? areaId,
+                decimal? fixedFee,
+                string floorText,
+                string logoPath)
+            {
+                healthEntity.HealthEntityTypeId = 1;
+                healthEntity.Name = FirstNonEmpty(clinic.Name);
+                healthEntity.NameAr = FirstNonEmpty(clinic.ClinicNameAr);
+                healthEntity.Email = FirstNonEmpty(clinic.Email, clinic.SecondaryEmail);
+                healthEntity.CountryId = 1;
+                healthEntity.CityId = cityId;
+                healthEntity.AreaId = areaId;
+                healthEntity.Address = FirstNonEmpty(ConvertZohoValueToString(clinic.FullAddressAr));
+                healthEntity.BlockNo = FirstNonEmpty(clinic.Building, clinic.BuildingAr, ConvertZohoValueToString(clinic.Building1));
+                healthEntity.Street = FirstNonEmpty(clinic.StreetAr);
+                healthEntity.ApartmentNo = FirstNonEmpty(
+                    ConvertZohoValueToString(clinic.AppartmentNumber),
+                    ConvertZohoValueToString(clinic.Appartment),
+                    ConvertZohoValueToString(clinic.AppartmentNumberAr));
+                healthEntity.FloorNo = ExtractFirstInteger(floorText);
+                healthEntity.FixedFee = fixedFee;
+                healthEntity.Inactive = false;
+                healthEntity.IsApproved = true;
+                healthEntity.ZohoRecordId = zohoId;
+
+                if (!string.IsNullOrWhiteSpace(logoPath))
+                {
+                    healthEntity.Logo = logoPath;
+                }
+            }
+
+            private async Task SyncHealthEntityRelatedDataAsync(
+                int healthEntityId,
+                int doctorId,
+                List<string> phones,
+                List<int> featureIds,
+                List<int> serviceIds,
+                List<string> insuranceIds)
+            {
+                await EnsureDoctorHealthEntityLinkAsync(doctorId, healthEntityId);
+
+                _healthEntityPhoneRepository.Delete(x => x.HealthEntityId == healthEntityId);
+                _healthEntityFeaturesRepository.Delete(x => x.HealthEntityID == healthEntityId);
+                _healthEntityServiceRepository.Delete(x => x.HealthEntityId == healthEntityId);
+                _healthEntityInsuranceCompaniesRepository.Delete(x => x.HealthEntityID == healthEntityId);
+
+                foreach (var phone in phones)
+                {
+                    await _healthEntityPhoneRepository.AddAsync(new HealthEntityPhone
+                    {
+                        HealthEntityId = healthEntityId,
+                        Phone = phone
+                    });
+                }
+
+                foreach (var featureId in featureIds)
+                {
+                    await _healthEntityFeaturesRepository.AddAsync(new HealthEntityFeatures
+                    {
+                        HealthEntityID = healthEntityId,
+                        featureID = featureId
+                    });
+                }
+
+                foreach (var serviceId in serviceIds)
+                {
+                    await _healthEntityServiceRepository.AddAsync(new HealthEntityService
+                    {
+                        HealthEntityId = healthEntityId,
+                        ClinicServiceId = serviceId
+                    });
+                }
+
+                foreach (var insuranceId in insuranceIds)
+                {
+                    await _healthEntityInsuranceCompaniesRepository.AddAsync(new HealthEntity_InsuranceCompanies
+                    {
+                        HealthEntityID = healthEntityId,
+                        InsCompanyID = insuranceId
+                    });
+                }
+
+                unitOfWork.Commit();
+            }
+
+            private async Task EnsureDoctorHealthEntityLinkAsync(int doctorId, int healthEntityId)
+            {
+                var link = await _healthEntityDoctorRepository.GetAsync(x =>
+                    x.DoctorId == doctorId && x.HealthEntityId == healthEntityId);
+
+                if (link == null)
+                {
+                    await _healthEntityDoctorRepository.AddAsync(new HealthEntityDoctor
+                    {
+                        DoctorId = doctorId,
+                        HealthEntityId = healthEntityId,
+                        Inactive = false
+                    });
+                    return;
+                }
+
+                if (link.Inactive)
+                {
+                    link.Inactive = false;
+                    _healthEntityDoctorRepository.Update(link);
+                }
+            }
+
+            private async Task<string> TryDownloadClinicRegistrationLogoAsync(string zohoId, object recordImage)
+            {
+                if (string.IsNullOrWhiteSpace(zohoId) || recordImage == null)
+                    return null;
+
+                const string storageFolder = "Images/HealthEntity/Logos";
+                const string blobFolder = "HealthEntity/Logos";
+
+                if (recordImage is ZohoImageUploadDto uploadDto)
+                {
+                    return await TryDownloadImageUploadAsync(
+                        new List<ZohoImageUploadDto> { uploadDto },
+                        zohoId,
+                        ClinicRegistrationEndpoint,
+                        storageFolder,
+                        blobFolder);
+                }
+
+                if (recordImage is IEnumerable<ZohoImageUploadDto> uploadList && recordImage is not string)
+                {
+                    var images = uploadList.Where(i => i != null).ToList();
+                    if (images.Any())
+                    {
+                        return await TryDownloadImageUploadAsync(
+                            images, zohoId, ClinicRegistrationEndpoint, storageFolder, blobFolder);
+                    }
+                }
+
+                if (recordImage is JsonElement jsonElement)
+                {
+                    try
+                    {
+                        if (jsonElement.ValueKind == JsonValueKind.Array)
+                        {
+                            var images = JsonSerializer.Deserialize<List<ZohoImageUploadDto>>(jsonElement.GetRawText());
+                            if (images?.Any() == true)
+                            {
+                                return await TryDownloadImageUploadAsync(
+                                    images, zohoId, ClinicRegistrationEndpoint, storageFolder, blobFolder);
+                            }
+                        }
+                        else if (jsonElement.ValueKind == JsonValueKind.Object)
+                        {
+                            var image = JsonSerializer.Deserialize<ZohoImageUploadDto>(jsonElement.GetRawText());
+                            if (image != null)
+                            {
+                                return await TryDownloadImageUploadAsync(
+                                    new List<ZohoImageUploadDto> { image },
+                                    zohoId,
+                                    ClinicRegistrationEndpoint,
+                                    storageFolder,
+                                    blobFolder);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to deserialize clinic Record_Image for ZohoId {ZohoId}", zohoId);
+                    }
+                }
+
+                var (fieldsAttachmentId, fileId, downloadUrl) = ExtractZohoImageIds(recordImage);
+
+                if (!string.IsNullOrWhiteSpace(fieldsAttachmentId))
+                {
+                    var fromAttachment = await DownloadAndSaveFieldAttachmentDocAsync(
+                        zohoId,
+                        fieldsAttachmentId,
+                        ClinicRegistrationEndpoint,
+                        storageFolder,
+                        blobFolder);
+                    if (!string.IsNullOrWhiteSpace(fromAttachment))
+                        return fromAttachment;
+                }
+
+                var fromPhotoEndpoint = await DownloadAndSaveModuleRecordPhotoAsync(
+                    zohoId,
+                    ClinicRegistrationEndpoint,
+                    storageFolder,
+                    blobFolder);
+                if (!string.IsNullOrWhiteSpace(fromPhotoEndpoint))
+                    return fromPhotoEndpoint;
+
+                if (!string.IsNullOrWhiteSpace(downloadUrl))
+                {
+                    var fromUrl = await DownloadAndSaveDocumentFromUrlAsync(downloadUrl, storageFolder, blobFolder);
+                    if (!string.IsNullOrWhiteSpace(fromUrl))
+                        return fromUrl;
+                }
+
+                if (!string.IsNullOrWhiteSpace(fileId))
+                {
+                    var fromFileId = await DownloadAndSaveFileByFileIdDocAsync(fileId);
+                    if (!string.IsNullOrWhiteSpace(fromFileId))
+                        return fromFileId;
+                }
+
+                var rawString = recordImage.ToString();
+                if (LooksLikeHttpUrl(rawString))
+                {
+                    return await DownloadAndSaveDocumentFromUrlAsync(rawString, storageFolder, blobFolder);
+                }
+
+                _logger.LogWarning(
+                    "Could not download clinic logo for ZohoId {ZohoId}. RecordImageType={RecordImageType}",
+                    zohoId,
+                    recordImage.GetType().Name);
+                return null;
             }
 
          
@@ -2271,6 +2803,91 @@ namespace SalamTech.BLL.Services
                     _logger.LogError(ex, "Error deleting doctors from Zoho CRM");
                     throw;
                 }
+            }
+
+            public async Task<(int Deleted, int Failed)> DeleteAllCertificatesFromZohoAsync()
+            {
+                int deleted = 0, failed = 0;
+                var client = await GetAuthenticatedHttpClientAsync();
+                bool morePages = true;
+                string pageToken = null;
+
+                while (morePages)
+                {
+                    // Fetch page of record IDs
+                    var listUrl = BuildApiUrl(
+                        $"{DoctorCertificatesEndpoint}?fields=id&per_page=100" +
+                        (pageToken != null ? $"&page_token={Uri.EscapeDataString(pageToken)}" : ""));
+
+                    var listResponse = await client.GetAsync(listUrl);
+                    var listContent = await listResponse.Content.ReadAsStringAsync();
+
+                    if (!listResponse.IsSuccessStatusCode || string.IsNullOrWhiteSpace(listContent))
+                        break;
+
+                    using var doc = System.Text.Json.JsonDocument.Parse(listContent);
+                    var root = doc.RootElement;
+
+                    if (!root.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != System.Text.Json.JsonValueKind.Array)
+                        break;
+
+                    var ids = new List<string>();
+                    foreach (var record in dataEl.EnumerateArray())
+                    {
+                        if (record.TryGetProperty("id", out var idEl))
+                            ids.Add(idEl.GetString());
+                    }
+
+                    if (ids.Count == 0) break;
+
+                    // Delete in batches of 100 (Zoho max)
+                    for (int i = 0; i < ids.Count; i += 100)
+                    {
+                        var batch = ids.Skip(i).Take(100);
+                        var idsParam = string.Join(",", batch);
+                        var deleteUrl = BuildApiUrl($"{DoctorCertificatesEndpoint}?ids={Uri.EscapeDataString(idsParam)}");
+
+                        var deleteResponse = await client.DeleteAsync(deleteUrl);
+                        var deleteContent = await deleteResponse.Content.ReadAsStringAsync();
+
+                        if (deleteResponse.IsSuccessStatusCode)
+                        {
+                            // Count individual results
+                            try
+                            {
+                                using var delDoc = System.Text.Json.JsonDocument.Parse(deleteContent);
+                                if (delDoc.RootElement.TryGetProperty("data", out var delData))
+                                    foreach (var r in delData.EnumerateArray())
+                                        if (r.TryGetProperty("code", out var code) && code.GetString() == "SUCCESS")
+                                            deleted++;
+                                        else
+                                            failed++;
+                            }
+                            catch { deleted += batch.Count(); }
+                        }
+                        else
+                        {
+                            _logger.LogWarning("Delete batch failed. Status: {Status}, Body: {Body}",
+                                deleteResponse.StatusCode, deleteContent);
+                            failed += batch.Count();
+                        }
+                    }
+
+                    // Check pagination
+                    morePages = false;
+                    if (root.TryGetProperty("info", out var info))
+                    {
+                        if (info.TryGetProperty("more_records", out var more) && more.GetBoolean())
+                        {
+                            morePages = true;
+                            pageToken = info.TryGetProperty("next_page_token", out var npt) ? npt.GetString() : null;
+                            if (string.IsNullOrWhiteSpace(pageToken)) morePages = false;
+                        }
+                    }
+                }
+
+                _logger.LogInformation("DeleteAllCertificatesFromZohoAsync complete. Deleted={Deleted}, Failed={Failed}", deleted, failed);
+                return (deleted, failed);
             }
 
             // ===================== Lookup helpers =====================
@@ -3306,10 +3923,11 @@ namespace SalamTech.BLL.Services
                 return "CERT-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
             }
 
-            private async Task<string> ResolveNationalIdFromClinicLookupAsync(object doctorLookup)
+            private async Task<(string NationalId, string ZohoDoctorId, string Code)> ResolveNationalIdFromClinicLookupAsync(object doctorLookup)
             {
                 string nationalId = null;
                 string zohoDoctorId = null;
+                string code = null;
 
                 if (doctorLookup is JsonElement element)
                 {
@@ -3323,6 +3941,10 @@ namespace SalamTech.BLL.Services
                         TryReadJsonStringProperty(element, "id"),
                         TryReadJsonStringProperty(element, "Doctor_Name.id"),
                         TryReadJsonStringProperty(element, "Doctor_Nme.id"));
+
+                    code = FirstNonEmpty(
+                        TryReadJsonStringProperty(element, "Code"),
+                        TryReadJsonStringProperty(element, "Doctor.Code"));
                 }
                 else
                 {
@@ -3333,13 +3955,17 @@ namespace SalamTech.BLL.Services
                     }
                 }
 
-                if (!string.IsNullOrWhiteSpace(nationalId))
-                    return nationalId.Trim();
+                // If we already have enough from the inline lookup, skip the extra API call
+                if (!string.IsNullOrWhiteSpace(zohoDoctorId) &&
+                    (string.IsNullOrWhiteSpace(nationalId) || string.IsNullOrWhiteSpace(code)))
+                {
+                    // Fetch the full doctor record to fill in missing Code / NationalId
+                    var (fetchedCode, fetchedNatId) = await GetDoctorCodeAndNationalIdFromZohoAsync(zohoDoctorId.Trim());
+                    if (string.IsNullOrWhiteSpace(code)) code = fetchedCode;
+                    if (string.IsNullOrWhiteSpace(nationalId)) nationalId = fetchedNatId;
+                }
 
-                if (string.IsNullOrWhiteSpace(zohoDoctorId))
-                    return null;
-
-                return await GetDoctorNationalIdFromZohoAsync(zohoDoctorId.Trim());
+                return (nationalId?.Trim(), zohoDoctorId?.Trim(), code?.Trim());
             }
 
             private async Task<int?> ResolveCityIdFromLookupAsync(object cityLookup)
@@ -3583,34 +4209,42 @@ namespace SalamTech.BLL.Services
 
             private async Task<string> GetDoctorNationalIdFromZohoAsync(string zohoDoctorId)
             {
+                var (_, natId) = await GetDoctorCodeAndNationalIdFromZohoAsync(zohoDoctorId);
+                return natId;
+            }
+
+            private async Task<(string Code, string NationalId)> GetDoctorCodeAndNationalIdFromZohoAsync(string zohoDoctorId)
+            {
                 if (string.IsNullOrWhiteSpace(zohoDoctorId))
-                    return null;
+                    return (null, null);
 
                 try
                 {
                     using var client = await GetAuthenticatedHttpClientAsync();
-                    var fields = "National_ID2,National_ID";
+                    var fields = "Code,National_ID2,National_ID";
                     var url = BuildApiUrl($"{DoctorsEndpoint}/{zohoDoctorId}?fields={fields}");
 
                     var response = await client.GetAsync(url);
                     if (!response.IsSuccessStatusCode)
-                        return null;
+                        return (null, null);
 
                     var responseContent = await response.Content.ReadAsStringAsync();
                     using var doc = JsonDocument.Parse(responseContent);
 
                     if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array || data.GetArrayLength() == 0)
-                        return null;
+                        return (null, null);
 
                     var first = data[0];
-                    return FirstNonEmpty(
+                    var code = TryReadJsonStringProperty(first, "Code");
+                    var natId = FirstNonEmpty(
                         TryReadJsonStringProperty(first, "National_ID2"),
                         TryReadJsonStringProperty(first, "National_ID"));
+                    return (code, natId);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Failed to resolve doctor NationalId from Zoho for doctor id {ZohoDoctorId}", zohoDoctorId);
-                    return null;
+                    _logger.LogWarning(ex, "Failed to resolve doctor Code/NationalId from Zoho for doctor id {ZohoDoctorId}", zohoDoctorId);
+                    return (null, null);
                 }
             }
 
@@ -3668,16 +4302,73 @@ namespace SalamTech.BLL.Services
 
             private async Task<string> TryDownloadCertificatePhotoAsync(string certificateRecordId, object certificatePhotoField)
             {
-                if (certificatePhotoField == null)
+                if (certificatePhotoField == null || string.IsNullOrWhiteSpace(certificateRecordId))
                     return null;
 
-                var (_, fileId, downloadUrl) = ExtractZohoImageIds(certificatePhotoField);
+                if (certificatePhotoField is ZohoImageUploadDto uploadDto)
+                {
+                    return await TryDownloadImageUploadAsync(
+                        new List<ZohoImageUploadDto> { uploadDto },
+                        certificateRecordId,
+                        DoctorCertificatesEndpoint);
+                }
+
+                if (certificatePhotoField is IEnumerable<ZohoImageUploadDto> uploadEnumerable && certificatePhotoField is not string)
+                {
+                    var uploadList = uploadEnumerable.Where(i => i != null).ToList();
+                    if (uploadList.Any())
+                    {
+                        return await TryDownloadImageUploadAsync(uploadList, certificateRecordId, DoctorCertificatesEndpoint);
+                    }
+                }
+
+                if (certificatePhotoField is JsonElement jsonElement)
+                {
+                    try
+                    {
+                        if (jsonElement.ValueKind == JsonValueKind.Array)
+                        {
+                            var uploadList = JsonSerializer.Deserialize<List<ZohoImageUploadDto>>(jsonElement.GetRawText());
+                            if (uploadList?.Any() == true)
+                            {
+                                return await TryDownloadImageUploadAsync(uploadList, certificateRecordId, DoctorCertificatesEndpoint);
+                            }
+                        }
+                        else if (jsonElement.ValueKind == JsonValueKind.Object)
+                        {
+                            var singleUpload = JsonSerializer.Deserialize<ZohoImageUploadDto>(jsonElement.GetRawText());
+                            if (singleUpload != null)
+                            {
+                                return await TryDownloadImageUploadAsync(
+                                    new List<ZohoImageUploadDto> { singleUpload },
+                                    certificateRecordId,
+                                    DoctorCertificatesEndpoint);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to deserialize certificate photo JsonElement for record {CertificateRecordId}", certificateRecordId);
+                    }
+                }
+
+                var (fieldsAttachmentId, fileId, downloadUrl) = ExtractZohoImageIds(certificatePhotoField);
 
                 if (!string.IsNullOrWhiteSpace(downloadUrl))
                 {
                     var fromUrl = await DownloadAndSaveDocumentFromUrlAsync(downloadUrl);
                     if (!string.IsNullOrWhiteSpace(fromUrl))
                         return fromUrl;
+                }
+
+                if (!string.IsNullOrWhiteSpace(fieldsAttachmentId))
+                {
+                    var fromAttachment = await DownloadAndSaveFieldAttachmentDocAsync(
+                        certificateRecordId,
+                        fieldsAttachmentId,
+                        DoctorCertificatesEndpoint);
+                    if (!string.IsNullOrWhiteSpace(fromAttachment))
+                        return fromAttachment;
                 }
 
                 if (!string.IsNullOrWhiteSpace(fileId))
@@ -3687,12 +4378,14 @@ namespace SalamTech.BLL.Services
                         return fromFileId;
                 }
 
-                // Fallback for legacy values where field might be a direct URL string.
                 var rawString = certificatePhotoField?.ToString();
                 if (LooksLikeHttpUrl(rawString))
                     return await DownloadAndSaveDocumentFromUrlAsync(rawString);
 
-                _logger.LogDebug("Could not download certificate photo for Zoho certificate {CertificateRecordId}", certificateRecordId);
+                _logger.LogWarning(
+                    "Could not download certificate photo for Zoho certificate {CertificateRecordId}. Field type: {FieldType}",
+                    certificateRecordId,
+                    certificatePhotoField.GetType().Name);
                 return null;
             }
 
@@ -3875,38 +4568,95 @@ namespace SalamTech.BLL.Services
                 return ImagePathHelper.ToBlobImageUrl(dbPath);
             }
 
-            private async Task<string> DownloadContactPhotoAsync(string contactId)
+            private Task<string> DownloadContactPhotoAsync(string contactId)
             {
-                using var client = await GetAuthenticatedHttpClientAsync();
-                var url = BuildApiUrl($"{DoctorsEndpoint}/{contactId}/photo");
-                var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-                if (!response.IsSuccessStatusCode)
+                return DownloadAndSaveModuleRecordPhotoAsync(
+                    contactId,
+                    DoctorsEndpoint,
+                    "Images/Doctor/Profile",
+                    "Doctor/Profile");
+            }
+
+            private async Task<string> DownloadAndSaveModuleRecordPhotoAsync(
+                string recordId,
+                string module,
+                string storageFolder,
+                string blobFolder)
+            {
+                if (string.IsNullOrWhiteSpace(recordId) || string.IsNullOrWhiteSpace(module))
                     return null;
 
-                var mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
-                if (string.IsNullOrWhiteSpace(mediaType) || !mediaType.StartsWith("image/") || mediaType.Contains("svg"))
-                    return null;
-
-                await using var stream = await response.Content.ReadAsStreamAsync();
-                Image image;
-                try { image = Image.Load(stream); } catch { return null; }
-
-                image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(700, 700) }));
-
-                var folderName = Path.Combine("Images", "Doctor", "Profile");
-                var pathToSave = Path.Combine(ResolveImageStorageBasePath(), folderName);
-                Directory.CreateDirectory(pathToSave);
-
-                var fileName = Guid.NewGuid().ToString() + ".jpg";
-                var fullPath = Path.Combine(pathToSave, fileName);
-                var dbPath = "/Images/Doctor/Profile/" + fileName;
-
-                await using (var fs = new FileStream(fullPath, FileMode.Create))
+                try
                 {
-                    image.SaveAsJpeg(fs);
-                }
+                    using var client = await GetAuthenticatedHttpClientAsync();
+                    var resolvedModule = module.Trim('/');
+                    var url = BuildApiUrl($"{resolvedModule}/{recordId}/photo");
+                    _logger.LogInformation("Downloading module record photo from: {Url}", url);
 
-                return ImagePathHelper.ToBlobImageUrl(dbPath.Replace("\\", "/"));
+                    var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        _logger.LogWarning(
+                            "Module photo endpoint returned {Status} for module {Module}, record {RecordId}",
+                            response.StatusCode, resolvedModule, recordId);
+                        return null;
+                    }
+
+                    var mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
+                    var isBinaryContent = string.IsNullOrWhiteSpace(mediaType) ||
+                                          mediaType == "application/octet-stream" ||
+                                          mediaType == "binary/octet-stream";
+
+                    if (!isBinaryContent && (!mediaType.StartsWith("image/") || mediaType.Contains("svg")))
+                    {
+                        _logger.LogWarning(
+                            "Invalid media type from module photo endpoint. Module={Module}, RecordId={RecordId}, MediaType={MediaType}",
+                            resolvedModule, recordId, mediaType ?? "null");
+                        return null;
+                    }
+
+                    var ext = GuessImageExtension(mediaType);
+                    await using var stream = await response.Content.ReadAsStreamAsync();
+                    Image image;
+                    try
+                    {
+                        image = Image.Load(stream);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to load module photo stream. Module={Module}, RecordId={RecordId}", resolvedModule, recordId);
+                        return null;
+                    }
+
+                    image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(700, 700) }));
+
+                    var folderName = storageFolder.Replace('/', Path.DirectorySeparatorChar);
+                    var pathToSave = Path.Combine(ResolveImageStorageBasePath(), folderName);
+                    Directory.CreateDirectory(pathToSave);
+
+                    var fileName = Guid.NewGuid().ToString() + ext;
+                    var fullPath = Path.Combine(pathToSave, fileName);
+                    var dbPath = "/" + storageFolder.Trim('/').Replace('\\', '/') + "/" + fileName;
+
+                    await using (var fs = new FileStream(fullPath, FileMode.Create))
+                    {
+                        if (string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase))
+                            image.SaveAsPng(fs);
+                        else
+                            image.SaveAsJpeg(fs);
+                    }
+
+                    var blobUrl = await TryUploadSavedImageToBlobAsync(fullPath, blobFolder, ext);
+                    if (!string.IsNullOrWhiteSpace(blobUrl))
+                        return blobUrl;
+
+                    return ImagePathHelper.ToBlobImageUrl(dbPath.Replace("\\", "/"));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error downloading module photo. Module={Module}, RecordId={RecordId}", module, recordId);
+                    return null;
+                }
             }
 
             // ===== Image IDs extraction for File Upload field =====
@@ -3937,6 +4687,20 @@ namespace SalamTech.BLL.Services
                     if (imageField == null)
                         return (null, null, null);
 
+                    if (imageField is ZohoImageUploadDto uploadDto)
+                    {
+                        return (uploadDto.ResolvedAttachmentId, null, uploadDto.ResolvedDownloadUrl);
+                    }
+
+                    if (imageField is IEnumerable<ZohoImageUploadDto> uploadList && imageField is not string)
+                    {
+                        var firstUpload = uploadList.FirstOrDefault(i => i != null);
+                        if (firstUpload != null)
+                        {
+                            return (firstUpload.ResolvedAttachmentId, null, firstUpload.ResolvedDownloadUrl);
+                        }
+                    }
+
                     if (imageField is JsonElement el)
                     {
                         return ExtractFromJsonElement(el);
@@ -3950,8 +4714,16 @@ namespace SalamTech.BLL.Services
                             using var doc = JsonDocument.Parse(s);
                             return ExtractFromJsonElement(doc.RootElement);
                         }
-                        // If it's a plain URL string, return it as downloadUrl
+
+                        if (LooksLikeHttpUrl(s))
+                            return (null, null, s);
+
                         return (null, null, null);
+                    }
+
+                    using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(imageField)))
+                    {
+                        return ExtractFromJsonElement(doc.RootElement);
                     }
                 }
                 catch (Exception)
@@ -4279,7 +5051,12 @@ namespace SalamTech.BLL.Services
             /// Image Upload fields return: [{ id, file_name, download_url }, ...]
             /// Tries download_url from first item, or falls back to ID-based download
             /// </summary>
-            private async Task<string> TryDownloadImageUploadAsync(List<ZohoImageUploadDto> images)
+            private async Task<string> TryDownloadImageUploadAsync(
+                List<ZohoImageUploadDto> images,
+                string recordId = null,
+                string module = null,
+                string storageFolder = "Images/Doctor/Document",
+                string blobFolder = "Doctor/Document")
             {
                 if (images == null || images.Count == 0)
                 {
@@ -4290,64 +5067,47 @@ namespace SalamTech.BLL.Services
                 try
                 {
                     var image = images.First();
-                    _logger.LogInformation("?? Processing Image Upload item. Details: {ImageDto}", image.ToString());
+                    _logger.LogInformation("Processing Image Upload item. Details: {ImageDto}", image.ToString());
 
-                    // Detailed property inspection
-                    _logger.LogInformation("  - Id: {Id}", image.Id ?? "[NULL]");
-                    _logger.LogInformation("  - FileName: {FileName}", image.FileName ?? "[NULL]");
-                    _logger.LogInformation("  - DownloadUrl: {DownloadUrl}", image.DownloadUrl ?? "[NULL]");
-
-                    // Try 1: download_url (preferred for Image Upload fields)
-                    if (!string.IsNullOrWhiteSpace(image.DownloadUrl))
+                    var downloadUrl = image.ResolvedDownloadUrl;
+                    if (!string.IsNullOrWhiteSpace(downloadUrl) && LooksLikeHttpUrl(downloadUrl))
                     {
-                        _logger.LogInformation("?? DownloadUrl is not empty: {Url}", image.DownloadUrl);
-                        var isValidUrl = LooksLikeHttpUrl(image.DownloadUrl);
-                        _logger.LogInformation("  ? LooksLikeHttpUrl result: {IsValid}", isValidUrl);
-
-                        if (isValidUrl)
-                        {
-                            _logger.LogInformation("?? Attempting to download via download_url: {Url}", image.DownloadUrl);
-                            var path = await DownloadAndSaveDocumentFromUrlAsync(image.DownloadUrl);
-                            if (!string.IsNullOrWhiteSpace(path))
-                            {
-                                _logger.LogInformation("? Successfully downloaded and saved. Path: {Path}", path);
-                                return path;
-                            }
-                            _logger.LogWarning("?? DownloadAndSaveDocumentFromUrlAsync returned null/empty");
-                        }
-                        else
-                        {
-                            _logger.LogWarning("?? URL failed LooksLikeHttpUrl validation: {Url}", image.DownloadUrl);
-                        }
-                    }
-                    else
-                    {
-                        _logger.LogWarning("?? DownloadUrl is null or whitespace");
-                    }
-
-                    // Try 2: image.Id (fallback)
-                    if (!string.IsNullOrWhiteSpace(image.Id))
-                    {
-                        _logger.LogInformation("?? Fallback: Attempting to download via ID: {Id}", image.Id);
-                        var path = await DownloadAndSaveFileByFileIdAsync(image.Id);
+                        var path = await DownloadAndSaveDocumentFromUrlAsync(downloadUrl, storageFolder, blobFolder);
                         if (!string.IsNullOrWhiteSpace(path))
                         {
-                            _logger.LogInformation("? Successfully downloaded via ID. Path: {Path}", path);
+                            _logger.LogInformation("Downloaded image upload via download_Url: {Path}", path);
                             return path;
                         }
-                        _logger.LogWarning("?? DownloadAndSaveFileByFileIdAsync returned null/empty");
-                    }
-                    else
-                    {
-                        _logger.LogWarning("?? Id is null or whitespace");
                     }
 
-                    _logger.LogError("? FAILED: All download attempts failed. Item details: {ImageDto}", image.ToString());
+                    var attachmentId = image.ResolvedAttachmentId;
+                    if (!string.IsNullOrWhiteSpace(attachmentId) && !string.IsNullOrWhiteSpace(recordId))
+                    {
+                        var attachmentPath = await DownloadAndSaveFieldAttachmentDocAsync(
+                            recordId, attachmentId, module, storageFolder, blobFolder);
+                        if (!string.IsNullOrWhiteSpace(attachmentPath))
+                        {
+                            _logger.LogInformation("Downloaded image upload via fields_attachment_id: {Path}", attachmentPath);
+                            return attachmentPath;
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(attachmentId))
+                    {
+                        var filePath = await DownloadAndSaveFileByFileIdDocAsync(attachmentId);
+                        if (!string.IsNullOrWhiteSpace(filePath))
+                        {
+                            _logger.LogInformation("Downloaded image upload via file id: {Path}", filePath);
+                            return filePath;
+                        }
+                    }
+
+                    _logger.LogWarning("All download attempts failed for image upload item: {ImageDto}", image.ToString());
                     return null;
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "? Exception in TryDownloadImageUploadAsync");
+                    _logger.LogError(ex, "Exception in TryDownloadImageUploadAsync");
                     return null;
                 }
             }
@@ -4373,58 +5133,7 @@ namespace SalamTech.BLL.Services
                         return null;
                     }
 
-                    var firstImage = imageUploadList.First();
-                    _logger.LogInformation("?? First Image: Id={Id}, FileName={FileName}, DownloadUrl={DownloadUrl}",
-                        firstImage.Id ?? "null",
-                        firstImage.FileName ?? "null",
-                        firstImage.DownloadUrl ?? "null");
-
-                    string savedPath = null;
-
-                    // Method 1: Try download_url (??????? ??????? - ?????? ??????? ?? Zoho)
-                    if (!string.IsNullOrWhiteSpace(firstImage.DownloadUrl))
-                    {
-                        _logger.LogInformation("?? Trying download_url method: {Url}", firstImage.DownloadUrl);
-                        savedPath = await DownloadAndSaveDocumentFromUrlAsync(firstImage.DownloadUrl);
-                        if (!string.IsNullOrWhiteSpace(savedPath))
-                        {
-                            _logger.LogInformation("? Successfully downloaded via download_url: {Path}", savedPath);
-                            return savedPath;
-                        }
-                        else
-                        {
-                            _logger.LogWarning("?? download_url method failed for {Field}", fieldApiName);
-                        }
-                    }
-                    else
-                    {
-                        _logger.LogWarning("?? DownloadUrl is null or empty for {Field}", fieldApiName);
-                    }
-
-                    // Method 2: Try fields_attachment_id (correct method for Image Upload fields!)
-                    if (!string.IsNullOrWhiteSpace(firstImage.Id))
-                    {
-                        _logger.LogInformation("?? Trying fields_attachment_id method with ID: {Id}", firstImage.Id);
-                        // Image Upload field IDs should be used with download_fields_attachment endpoint
-                        savedPath = await DownloadAndSaveFieldAttachmentDocAsync(recordId, firstImage.Id);
-                        if (!string.IsNullOrWhiteSpace(savedPath))
-                        {
-                            _logger.LogInformation("? Successfully downloaded via fields_attachment_id: {Path}", savedPath);
-                            return savedPath;
-                        }
-                        else
-                        {
-                            _logger.LogWarning("?? fields_attachment_id method failed for {Field}", fieldApiName);
-                        }
-                    }
-                    else
-                    {
-                        _logger.LogWarning("?? Image Id is null or empty for {Field}", fieldApiName);
-                    }
-
-                    _logger.LogError("? All download methods failed for field: {Field}. Image data: {ImageData}",
-                        fieldApiName, System.Text.Json.JsonSerializer.Serialize(firstImage));
-                    return null;
+                    return await TryDownloadImageUploadAsync(imageUploadList, recordId);
                 }
                 catch (Exception ex)
                 {
@@ -4495,7 +5204,30 @@ namespace SalamTech.BLL.Services
                             result["Form"] = path;
                     }
 
-                    // 7?? Medical License Photo 1
+                    // 7?? Medical / Clinic License Photos (CustomModule22 image-upload fields)
+                    if (zohoDoctor.MedicalLicensePhoto?.Any() == true)
+                    {
+                        var path = await DownloadImageUploadFieldAsync(
+                            moduleName: DoctorsEndpoint,
+                            recordId: zohoDoctor.Id,
+                            fieldApiName: "Medical_License_Photo",
+                            imageUploadList: zohoDoctor.MedicalLicensePhoto);
+                        if (!string.IsNullOrWhiteSpace(path))
+                            result["Medical_License_Photo"] = path;
+                    }
+
+                    if (zohoDoctor.ClinicLicensePhoto?.Any() == true)
+                    {
+                        var path = await DownloadImageUploadFieldAsync(
+                            moduleName: DoctorsEndpoint,
+                            recordId: zohoDoctor.Id,
+                            fieldApiName: "Clinic_License_Photo",
+                            imageUploadList: zohoDoctor.ClinicLicensePhoto);
+                        if (!string.IsNullOrWhiteSpace(path))
+                            result["Clinic_License_Photo"] = path;
+                    }
+
+                    // Legacy Medical License Photo slots
                     if (zohoDoctor.MedicalLicensePhoto1?.Any() == true)
                     {
                         var path = await DownloadImageUploadFieldAsync(
@@ -4639,19 +5371,15 @@ namespace SalamTech.BLL.Services
             /// </summary>
             public async Task<ZohoRegistrationDoctorDto> GetDoctorFromZohoByIdAsync(string zohoId)
             {
-                if (string.IsNullOrWhiteSpace(zohoId))
-                {
-                    _logger.LogWarning("GetDoctorFromZohoByIdAsync called with empty zohoId");
-                    return null;
-                }
+            
 
                 try
                 {
                     using var client = await GetAuthenticatedHttpClientAsync();
                     client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-                    var fields = "id,Approvel,BirthDay,CertificateDescription,Specialty_Name,CertificateDescription_Arabile,CertificateTitle,CertificateTitle_Arabic,CertificateYear,Date_of_Birth,Department,Description,Record_Image,Doctor_Info,Doctor_Info_Arabic,Doctor_Stage,Doctor_Stage1,Email_1,First_Name,First_Name_Arabic,Form,FullName,FullNameAr,Gender,GenderName,Last_Name,Last_Name_Arabic,License_Number,Medical_License_or_Clinic_License_Photo1,Medical_License_or_Clinic_License_Photo2,Medical_License_or_Clinic_License_Photo3,Medical_License_or_Clinic_License_Photo4,Medical_License_Photo,Clinic_License_Photo,Middel_Name,Middel_Name_Arabic,PhoneNumber,Modified_By,National_ID,National_Id_Photo1,National_Id_Photo2,National_ID2,NickName_English,NickName_Arabic,Password,Account_Name,Phone,Seniority_Level,SpecialityName,Subspecialties,Syndicate_ID,Syndicate_Id_Photo";
-                    var url = BuildApiUrl($"{DoctorsEndpoint}/{zohoId}?fields={fields}");
+                    var encodedFields = Uri.EscapeDataString(DoctorRegistrationFetchFields);
+                    var url = BuildApiUrl($"{DoctorsEndpoint}/{zohoId}?fields={encodedFields}");
 
                     _logger.LogInformation("Fetching doctor from Zoho with ID: {ZohoId}. URL: {Url}", zohoId, url);
 
@@ -4660,9 +5388,24 @@ namespace SalamTech.BLL.Services
 
                     if (!response.IsSuccessStatusCode)
                     {
-                        _logger.LogError("Failed to fetch doctor from Zoho. Status: {StatusCode}, Response: {Response}",
-                            response.StatusCode, responseContent);
-                        return null;
+                        if (responseContent.Contains("LIMIT_EXCEEDED", StringComparison.OrdinalIgnoreCase)
+                            || responseContent.Contains("PATTERN_NOT_MATCHED", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _logger.LogWarning(
+                                "Zoho rejected fields parameter for doctor {ZohoId}. Retrying without fields. Response: {Response}",
+                                zohoId, responseContent);
+
+                            var fallbackUrl = BuildApiUrl($"{DoctorsEndpoint}/{zohoId}");
+                            response = await client.GetAsync(fallbackUrl);
+                            responseContent = await response.Content.ReadAsStringAsync();
+                        }
+
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            _logger.LogError("Failed to fetch doctor from Zoho. Status: {StatusCode}, Response: {Response}",
+                                response.StatusCode, responseContent);
+                            return null;
+                        }
                     }
 
                     _logger.LogDebug("Zoho API response for Doctor {ZohoId}: {ResponsePreview}",
@@ -4677,12 +5420,11 @@ namespace SalamTech.BLL.Services
                         _logger.LogInformation("Successfully retrieved doctor from Zoho: {ZohoId}", zohoId);
 
                         // Log Medical License fields presence
-                        _logger.LogDebug("Image Upload fields in response for {ZohoId}: Medical1={Med1}, Medical2={Med2}, Medical3={Med3}, Medical4={Med4}, NationalId1={Nat1}, NationalId2={Nat2}, SyndicateId={Syn}, Form={Form}, Approval={App}",
+                        _logger.LogDebug(
+                            "Image Upload fields in response for {ZohoId}: MedicalLicense={MedicalCount}, ClinicLicense={ClinicCount}, NationalId1={Nat1}, NationalId2={Nat2}, SyndicateId={Syn}, Form={Form}, Approval={App}",
                             doctor.Id,
-                            doctor.MedicalLicensePhoto1?.Count ?? 0,
-                            doctor.MedicalLicensePhoto2?.Count ?? 0,
-                            doctor.MedicalLicensePhoto3?.Count ?? 0,
-                            doctor.MedicalLicensePhoto4?.Count ?? 0,
+                            doctor.MedicalLicensePhoto?.Count ?? 0,
+                            doctor.ClinicLicensePhoto?.Count ?? 0,
                             doctor.NationalIdPhoto1 != null ? "present" : "null",
                             doctor.NationalIdPhoto2 != null ? "present" : "null",
                             doctor.SyndicateIdPhoto != null ? "present" : "null",
@@ -4719,52 +5461,7 @@ namespace SalamTech.BLL.Services
                     var client = await GetAuthenticatedHttpClientAsync();
                     client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-                    // Keep fields aligned with module API names provided for this integration.
-                    var fields = string.Join(",", new[]
-                    {
-                        "id",
-                        "First_Name",
-                        "BirthDay",
-                        "Clinic_License_Photo",
-                        "Connected_To__s",
-                        "Pick_List_1",
-                        "Created_By",
-                        "Doctor_Info",
-                        "Doctor_Info_Arabic",
-                        "Owner",
-                        "Email",
-                        "Email_1",
-                        "Email_Opt_Out",
-                        "Facebook_Account",
-                        "Name",
-                        "Full_Name",
-                        "Gender_Name",
-                        "LastName",
-                        "License_Number",
-                        "Medical_License_Photo",
-                        "Middel_Name",
-                        "Modified_By",
-                        "National_ID",
-                        "National_Id_Photo1",
-                        "National_Id_Photo2",
-                        "NickName",
-                        "Phone_Number",
-                        "Record_Image",
-                        "Secondary_Email",
-                        "Seniority_Level",
-                        "Specialty_Name",
-                        "Subspecialties",
-                        "Syndicate_ID",
-                        "Syndicate_Id_Photo",
-                        "Tag",
-                        "Website",
-                        "field1",
-                        "field2",
-                        "field3",
-                        "field4",
-                        "field"
-                    });
-                    var encodedFields = Uri.EscapeDataString(fields);
+                    var encodedFields = Uri.EscapeDataString(DoctorRegistrationFetchFields);
 
                     var normalized = NormalizePhone(mobile);
                     var candidates = new List<string>();
@@ -4901,26 +5598,11 @@ namespace SalamTech.BLL.Services
                         doctor = await _doctorRepository.GetAsync(d => d.ZohoId == finalZohoId);
                     }
 
-                    // Fallback to mobile/phone
-                    if (doctor == null && !string.IsNullOrWhiteSpace(phone))
+                    // Fallback to Code
+                    if (doctor == null && !string.IsNullOrWhiteSpace(zohoDoctor.Code))
                     {
-                        user = await _userRepository.GetAsync(u => u.Phone == phone && !u.Inactive);
-                        if (user != null)
-                        {
-                            doctor = await _doctorRepository.GetAsync(d => d.UserId == user.Id);
-                        }
+                        doctor = await _doctorRepository.GetAsync(d => d.Code == zohoDoctor.Code);
                     }
-
-                    // Fallback to email
-                    if (doctor == null && !string.IsNullOrWhiteSpace(email))
-                    {
-                        user = await _userRepository.GetAsync(u => u.Email == email && !u.Inactive);
-                        if (user != null)
-                        {
-                            doctor = await _doctorRepository.GetAsync(d => d.UserId == user.Id);
-                        }
-                    }
-
                     var isUpdatePath = false;
 
                     // Step 3: Create or Update
@@ -4964,6 +5646,8 @@ namespace SalamTech.BLL.Services
                             Code = Guid.NewGuid().ToString(),
                             FullName = FirstNonEmpty(zohoDoctor.FullName, zohoDoctor.FullNameAlt, name)?.Replace(' ', '*'),
                             FullNameAr = FirstNonEmpty(zohoDoctor.FullNameAr, zohoDoctor.FullNameArAlt)?.Replace(' ', '*'),
+                            NickName = FirstNonEmpty(zohoDoctor.NickNameEnglish, zohoDoctor.NickName),
+                            NickNameAr = FirstNonEmpty(zohoDoctor.NickNameArabic, zohoDoctor.NickNameAr),
                             GenderId = mappedGender,
                             Birthday = zohoDoctor.BirthDay ?? zohoDoctor.Birthday,
                             SpecialistId = await ResolveSpecialistIdAsync(FirstNonEmpty(zohoDoctor.SpecialityName, zohoDoctor.SpecializationName)),
@@ -4978,14 +5662,17 @@ namespace SalamTech.BLL.Services
                             ZohoId = finalZohoId,
                             IsZohoDeleted = false,
                             Image = await GetOrCreateDefaultProfileImageAsync(),
-                            DoctorInfo=zohoDoctor.DoctorInfo,
-                            DoctorInfoAr=zohoDoctor.DoctorInfoArabic
+                            DoctorInfo = zohoDoctor.DoctorInfo,
+                            DoctorInfoAr = zohoDoctor.DoctorInfoArabic
                         };
 
                         await _doctorRepository.AddAsync(doctor);
+                        unitOfWork.Commit();
                     }
                     else
                     {
+                        isUpdatePath = true;
+
                         // Update existing doctor
                         _logger.LogInformation("Updating existing doctor from Zoho. DoctorId: {DoctorId}, ZohoId: {ZohoId}",
                             doctor.Id, finalZohoId);
@@ -5028,6 +5715,14 @@ namespace SalamTech.BLL.Services
                         if (!string.IsNullOrWhiteSpace(fullNameArUpd))
                             doctor.FullNameAr = fullNameArUpd.Replace(' ', '*');
 
+                        var nickNameUpd = FirstNonEmpty(zohoDoctor.NickNameEnglish, zohoDoctor.NickName);
+                        if (!string.IsNullOrWhiteSpace(nickNameUpd))
+                            doctor.NickName = nickNameUpd;
+
+                        var nickNameArUpd = FirstNonEmpty(zohoDoctor.NickNameArabic, zohoDoctor.NickNameAr);
+                        if (!string.IsNullOrWhiteSpace(nickNameArUpd))
+                            doctor.NickNameAr = nickNameArUpd;
+
                         int mappedGender = MapGenderId(FirstNonEmpty(zohoDoctor.GenderNameAlt, zohoDoctor.GenderName));
                         if (mappedGender > 0) doctor.GenderId = mappedGender;
 
@@ -5048,14 +5743,18 @@ namespace SalamTech.BLL.Services
 
                         if (!string.IsNullOrWhiteSpace(finalZohoId))
                             doctor.ZohoId = finalZohoId;
-                    doctor.DoctorInfoAr = doctor.DoctorInfo;
-                    doctor.DoctorInfoAr = doctor.DoctorInfoAr;
+
+                        if (!string.IsNullOrWhiteSpace(zohoDoctor.DoctorInfo))
+                            doctor.DoctorInfo = zohoDoctor.DoctorInfo;
+
+                        if (!string.IsNullOrWhiteSpace(zohoDoctor.DoctorInfoArabic))
+                            doctor.DoctorInfoAr = zohoDoctor.DoctorInfoArabic;
 
                         var upsertMappedStatusId = TryMapDoctorStageToStatusId(FirstNonEmpty(zohoDoctor.DoctorStage1, zohoDoctor.DoctorStage));
                         if (upsertMappedStatusId.HasValue)
                             doctor.StatusId = upsertMappedStatusId.Value;
 
-                    doctor.UpdatedDate = DateTime.UtcNow;
+                        doctor.UpdatedDate = DateTime.UtcNow;
                     }
 
                     // Step 4: Download all doctor images
@@ -5077,9 +5776,24 @@ namespace SalamTech.BLL.Services
                     }
 
                     // Step 5: Download documents
+                    if (doctor.Id == 0)
+                    {
+                        unitOfWork.Commit();
+                    }
+
                     await SaveDoctorDocumentsFromZohoAsync(doctor, zohoDoctor);
 
-                    // Step 6: Save changes
+                    // Step 6: SubSpecialists
+                    if (isUpdatePath)
+                    {
+                        await CreateDoctorSubSpecialistsFromZohoAsync(doctor, zohoDoctor.Subspecialties ?? Enumerable.Empty<string>());
+                    }
+                    else if (zohoDoctor.Subspecialties != null && zohoDoctor.Subspecialties.Any())
+                    {
+                        await CreateDoctorSubSpecialistsFromZohoAsync(doctor, zohoDoctor.Subspecialties);
+                    }
+
+                    // Step 7: Save changes
                     unitOfWork.Commit();
 
                     _logger.LogInformation("Successfully upserted doctor from Zoho. DoctorId: {DoctorId}, ZohoId: {ZohoId}",
@@ -5145,16 +5859,6 @@ namespace SalamTech.BLL.Services
                     if (doctor == null && !string.IsNullOrWhiteSpace(zohoDoctor.Code))
                     {
                         doctor = await _doctorRepository.GetAsync(d => d.Code == zohoDoctor.Code);
-                    }
-
-                    // Fallback to mobile/phone
-                    if (doctor == null && !string.IsNullOrWhiteSpace(phone))
-                    {
-                        user = await _userRepository.GetAsync(u => u.Phone == phone && !u.Inactive);
-                        if (user != null)
-                        {
-                            doctor = await _doctorRepository.GetAsync(d => d.UserId == user.Id);
-                        }
                     }
 
                     // Fallback to email
@@ -5492,14 +6196,10 @@ namespace SalamTech.BLL.Services
                         doctor = await _doctorRepository.GetAsync(d => d.ZohoId == finalZohoId);
                     }
 
-                    // Fallback to mobile/phone
-                    if (doctor == null && !string.IsNullOrWhiteSpace(phone))
+                    // Fallback to Code
+                    if (doctor == null && !string.IsNullOrWhiteSpace(zohoDoctor.Code))
                     {
-                        user = await _userRepository.GetAsync(u => u.Phone == phone && !u.Inactive);
-                        if (user != null)
-                        {
-                            doctor = await _doctorRepository.GetAsync(d => d.UserId == user.Id);
-                        }
+                        doctor = await _doctorRepository.GetAsync(d => d.Code == zohoDoctor.Code);
                     }
 
                     // Fallback to email
@@ -5720,6 +6420,91 @@ namespace SalamTech.BLL.Services
                 }
             }
 
+            // ===================== Doctor Image Upload (Public) =====================
+
+            /// <summary>
+            /// Loads a doctor by Code from DB, builds blob image URLs, and uploads each to Zoho Attachments.
+            /// Returns (uploaded, failed, detail lines) for diagnostic use.
+            /// </summary>
+            public async Task<(int Uploaded, int Failed, List<string> Details)> UploadDoctorImagesByCodeAsync(string doctorCode, string zohoContactId)
+            {
+                var details = new List<string>();
+                int uploaded = 0, failed = 0;
+
+                var doctor = await _doctorRepository.GetAllAsNoTracking()
+                    .Include(d => d.DoctorDocuments)
+                        .ThenInclude(dd => dd.LegalDocumentType)
+                    .Include(d => d.DoctorCertificates)
+                    .FirstOrDefaultAsync(d => d.Code == doctorCode);
+
+                if (doctor == null)
+                {
+                    details.Add($"Doctor with Code='{doctorCode}' not found in DB.");
+                    return (0, 0, details);
+                }
+
+                var nationalIdDocs  = doctor.DoctorDocuments?.Where(d => d.LegalDocumentTypeId == 1).OrderBy(d => d.DocumentOrder).ToList() ?? new List<DoctorDocument>();
+                var syndicateDocs   = doctor.DoctorDocuments?.Where(d => d.LegalDocumentType?.Name?.Contains("Syndicate") == true).OrderBy(d => d.DocumentOrder).ToList() ?? new List<DoctorDocument>();
+                var licenseDocs     = doctor.DoctorDocuments?.Where(d => d.LegalDocumentTypeId == 3).OrderBy(d => d.DocumentOrder).ToList() ?? new List<DoctorDocument>();
+                var formDocs        = doctor.DoctorDocuments?.Where(d => d.LegalDocumentTypeId == 5).OrderBy(d => d.DocumentOrder).ToList() ?? new List<DoctorDocument>();
+                var approvalDocs    = doctor.DoctorDocuments?.Where(d => d.LegalDocumentTypeId == 6).OrderBy(d => d.DocumentOrder).ToList() ?? new List<DoctorDocument>();
+
+                var imagesToUpload = new List<(string Url, string Field)>();
+
+                void AddIfNotEmpty(string raw, string field)
+                {
+                    var url = ImagePathHelper.ToBlobImageUrl(raw);
+                    if (!string.IsNullOrWhiteSpace(url))
+                        imagesToUpload.Add((url, field));
+                    else
+                        details.Add($"SKIP {field}: raw='{raw ?? "<null>"}' → empty after ToBlobImageUrl");
+                }
+
+                AddIfNotEmpty(doctor.Image, "Record_Image");
+
+                var sortedCerts = doctor.DoctorCertificates?
+                    .OrderByDescending(c => c.CreatedDate).ToList() ?? new List<DoctorCertificate>();
+                for (int i = 0; i < sortedCerts.Count; i++)
+                {
+                    var certField = i == 0 ? "Certificate_Photo" : $"Certificate_Photo{i + 1}";
+                    AddIfNotEmpty(sortedCerts[i].CertificateUrl, certField);
+                }
+
+                AddIfNotEmpty(nationalIdDocs.ElementAtOrDefault(0)?.DocumentUrl, "National_Id_Photo1");
+                AddIfNotEmpty(nationalIdDocs.ElementAtOrDefault(1)?.DocumentUrl, "National_Id_Photo2");
+                AddIfNotEmpty(syndicateDocs.FirstOrDefault()?.DocumentUrl, "Syndicate_Id_Photo");
+
+                for (int i = 0; i < licenseDocs.Count; i++)
+                    AddIfNotEmpty(licenseDocs[i].DocumentUrl, $"Medical_License_Photo_{i + 1}");
+
+                AddIfNotEmpty(formDocs.FirstOrDefault()?.DocumentUrl, "Form");
+                AddIfNotEmpty(approvalDocs.FirstOrDefault()?.DocumentUrl, "Approvel");
+
+                details.Add($"Doctor '{doctorCode}' → ZohoId='{zohoContactId}'. Images to upload: {imagesToUpload.Count}");
+                foreach (var (url, field) in imagesToUpload)
+                    details.Add($"  QUEUE {field}: {url}");
+
+                foreach (var (url, field) in imagesToUpload)
+                {
+                    try
+                    {
+                        var ok = await UploadImageAttachmentAsync(DoctorsEndpoint, zohoContactId, url, field);
+                        if (ok) { uploaded++; details.Add($"  OK    {field}"); }
+                        else    { failed++;   details.Add($"  FAIL  {field}: upload returned false"); }
+                    }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        details.Add($"  ERROR {field}: {ex.Message}");
+                    }
+
+                    await Task.Delay(300);
+                }
+
+                details.Add($"Done: Uploaded={uploaded}, Failed={failed}");
+                return (uploaded, failed, details);
+            }
+
             // ===================== Image Upload Methods =====================
 
             /// <summary>
@@ -5763,9 +6548,19 @@ namespace SalamTech.BLL.Services
                     if (!string.IsNullOrEmpty(doctor.Image?.ToString()))
                         imagesToUpload.Add((doctor.Image.ToString(), "Record_Image"));
 
-                    // Certificate Photo
-                    if (!string.IsNullOrEmpty(doctor.CertificatePhoto?.ToString()))
-                        imagesToUpload.Add((doctor.CertificatePhoto.ToString(), "Certificate_Photo"));
+                    // Certificate Photos (up to 3 — Certificate_Photo, Certificate_Photo2, Certificate_Photo3)
+                    var certPhotoObjects = new (object Value, string Field)[]
+                    {
+                        (doctor.CertificatePhoto,  "Certificate_Photo"),
+                        (doctor.CertificatePhoto2, "Certificate_Photo2"),
+                        (doctor.CertificatePhoto3, "Certificate_Photo3"),
+                    };
+                    foreach (var (cpVal, cpField) in certPhotoObjects)
+                    {
+                        var cpUrl = cpVal?.ToString();
+                        if (!string.IsNullOrWhiteSpace(cpUrl))
+                            imagesToUpload.Add((cpUrl, cpField));
+                    }
 
                     // National ID Photos
                     if (!string.IsNullOrEmpty(doctor.NationalIdPhoto1?.ToString()))
@@ -5830,6 +6625,22 @@ namespace SalamTech.BLL.Services
                     {
                         foreach (var url in doctor.ApprovalUrls.Where(u => !string.IsNullOrWhiteSpace(u)))
                             imagesToUpload.Add((url, "Approvel"));
+                    }
+
+                    // Log all image URLs before uploading
+                    _logger.LogInformation(
+                        "UploadDoctorImagesAsync: DoctorCode={DoctorCode}, ZohoId={ZohoId}, TotalImages={Count}. Fields: [{Fields}]",
+                        doctor.DoctorCode, zohoContactId, imagesToUpload.Count,
+                        string.Join(", ", imagesToUpload.Select(x => $"{x.FieldName}={x.Url ?? "<null>"}")));
+
+                    if (imagesToUpload.Count == 0)
+                    {
+                        _logger.LogWarning("No images to upload for doctor {DoctorCode}. Profile={Profile}, NatID1={Nat1}, NatID2={Nat2}, Syndicate={Syn}",
+                            doctor.DoctorCode,
+                            doctor.Image ?? "<null>",
+                            doctor.NationalIdPhoto1?.ToString() ?? "<null>",
+                            doctor.NationalIdPhoto2?.ToString() ?? "<null>",
+                            doctor.SyndicateIdPhoto?.ToString() ?? "<null>");
                     }
 
                     // Upload each image with delay to avoid rate limiting
@@ -5927,7 +6738,10 @@ namespace SalamTech.BLL.Services
             }
 
             /// <summary>
-            /// Upload a single image to Zoho CRM Attachments for any module record
+            /// Upload a single image to Zoho CRM Attachments for any module record.
+            /// Strategy:
+            ///   1. Try Zoho "attach by URL" API (POST .../Attachments?attachmentUrl=...) — Zoho downloads directly from Azure Blob.
+            ///   2. If that fails, fall back to downloading bytes locally and multipart-uploading to Zoho.
             /// </summary>
             private async Task<bool> UploadImageAttachmentAsync(string moduleApiName, string recordId, string imageUrl, string fieldApiName)
             {
@@ -5935,68 +6749,89 @@ namespace SalamTech.BLL.Services
                 {
                     if (string.IsNullOrWhiteSpace(imageUrl))
                     {
-                        _logger.LogDebug("?? No image URL for {FieldName}", fieldApiName);
+                        _logger.LogDebug("No image URL for {FieldName}", fieldApiName);
                         return true;
                     }
 
                     if (string.IsNullOrWhiteSpace(moduleApiName) || string.IsNullOrWhiteSpace(recordId))
                     {
-                        _logger.LogWarning("?? Missing moduleApiName or recordId for uploading {FieldName}", fieldApiName);
+                        _logger.LogWarning("Missing moduleApiName or recordId for uploading {FieldName}", fieldApiName);
                         return false;
                     }
 
-                    _logger.LogInformation("?? Uploading {FieldName} to Attachments for module {Module} record {RecordId}", fieldApiName, moduleApiName, recordId);
+                    // Ensure full Azure Blob HTTPS URL
+                    var blobUrl = ImagePathHelper.ToBlobImageUrl(imageUrl);
+                    if (string.IsNullOrWhiteSpace(blobUrl) || !Uri.TryCreate(blobUrl, UriKind.Absolute, out _))
+                    {
+                        _logger.LogWarning("Invalid/non-absolute blob URL for {FieldName}: raw='{Raw}' resolved='{Resolved}'", fieldApiName, imageUrl, blobUrl);
+                        return false;
+                    }
 
-                    var (imageBytes, fileName, contentType) = await DownloadImageBytesAsync(imageUrl);
+                    _logger.LogInformation("Uploading {FieldName} to Zoho Attachments. Module={Module}, RecordId={RecordId}, BlobUrl={Url}",
+                        fieldApiName, moduleApiName, recordId, blobUrl);
+
+                    using var client = await GetAuthenticatedHttpClientAsync();
+                    var attachUrl = BuildApiUrl($"{moduleApiName}/{recordId}/Attachments");
+
+                    // ── Strategy 1: Zoho downloads directly from our public Azure Blob URL ──
+                    var attachByUrlEndpoint = $"{attachUrl}?attachmentUrl={Uri.EscapeDataString(blobUrl)}";
+                    _logger.LogInformation("Strategy 1 (attachmentUrl): POST {Endpoint}", attachByUrlEndpoint);
+
+                    var urlResponse = await client.PostAsync(attachByUrlEndpoint, null);
+                    var urlResponseBody = await urlResponse.Content.ReadAsStringAsync();
+
+                    if (urlResponse.IsSuccessStatusCode)
+                    {
+                        _logger.LogInformation("Strategy 1 succeeded for {FieldName}. Response: {Response}",
+                            fieldApiName, urlResponseBody.Length > 200 ? urlResponseBody.Substring(0, 200) + "..." : urlResponseBody);
+                        return true;
+                    }
+
+                    _logger.LogWarning("Strategy 1 failed for {FieldName} (Status={Status}, Body={Body}). Falling back to multipart upload.",
+                        fieldApiName, urlResponse.StatusCode,
+                        urlResponseBody.Length > 300 ? urlResponseBody.Substring(0, 300) + "..." : urlResponseBody);
+
+                    // ── Strategy 2: Download bytes from blob then POST multipart to Zoho ──
+                    var (imageBytes, fileName, contentType) = await DownloadImageBytesAsync(blobUrl);
                     if (imageBytes == null || imageBytes.Length == 0)
                     {
-                        _logger.LogWarning("?? Cannot upload {FieldName}: image bytes are empty. Url={ImageUrl}", fieldApiName, imageUrl);
+                        _logger.LogWarning("Strategy 2 failed: cannot download bytes from {Url} for {FieldName}", blobUrl, fieldApiName);
                         return false;
                     }
 
-                    // Create unique attachment filename with field name and timestamp
                     string timestamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
                     string uniqueId = Guid.NewGuid().ToString().Substring(0, 8);
                     string extension = Path.GetExtension(fileName);
                     string attachmentFileName = $"{fieldApiName}_{timestamp}_{uniqueId}{extension}";
 
-                    _logger.LogInformation("?? File ready - Size: {SizeKB} KB, Type: {ContentType}, Field: {FieldName}, Name: {FileName}",
-                        imageBytes.Length / 1024, contentType, fieldApiName, attachmentFileName);
+                    _logger.LogInformation("Strategy 2 (multipart): Size={SizeKB}KB, ContentType={ContentType}, FileName={FileName}",
+                        imageBytes.Length / 1024, contentType, attachmentFileName);
 
-                    using var client = await GetAuthenticatedHttpClientAsync();
+                    using var form = new MultipartFormDataContent();
+                    var fileContent = new ByteArrayContent(imageBytes);
+                    fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+                    form.Add(fileContent, "file", attachmentFileName);
 
-                    // Upload to Attachments API
-                    var uploadUrl = BuildApiUrl($"{moduleApiName}/{recordId}/Attachments");
+                    // Re-create authenticated client (previous one may have been disposed)
+                    using var client2 = await GetAuthenticatedHttpClientAsync();
+                    var multipartResponse = await client2.PostAsync(attachUrl, form);
+                    var multipartBody = await multipartResponse.Content.ReadAsStringAsync();
 
-                    using (var form = new MultipartFormDataContent())
+                    if (multipartResponse.IsSuccessStatusCode)
                     {
-                        var fileContent = new ByteArrayContent(imageBytes);
-                        fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
-                        form.Add(fileContent, "file", attachmentFileName);
-
-                        _logger.LogInformation("?? Uploading to Attachments API - File: {FileName}", attachmentFileName);
-
-                        var response = await client.PostAsync(uploadUrl, form);
-                        var responseContent = await response.Content.ReadAsStringAsync();
-
-                        if (response.IsSuccessStatusCode)
-                        {
-                            _logger.LogInformation("? Successfully uploaded {FieldName} to Attachments - Response: {Response}",
-                                fieldApiName, responseContent.Length > 200 ? responseContent.Substring(0, 200) + "..." : responseContent);
-                            return true;
-                        }
-                        else
-                        {
-                            _logger.LogWarning("?? Attachment upload failed for {FieldName} - Status: {StatusCode}, Response: {Response}",
-                                fieldApiName, response.StatusCode,
-                                responseContent.Length > 500 ? responseContent.Substring(0, 500) + "..." : responseContent);
-                            return false;
-                        }
+                        _logger.LogInformation("Strategy 2 succeeded for {FieldName}. Response: {Response}",
+                            fieldApiName, multipartBody.Length > 200 ? multipartBody.Substring(0, 200) + "..." : multipartBody);
+                        return true;
                     }
+
+                    _logger.LogWarning("Strategy 2 also failed for {FieldName}. Status={Status}, Body={Body}",
+                        fieldApiName, multipartResponse.StatusCode,
+                        multipartBody.Length > 500 ? multipartBody.Substring(0, 500) + "..." : multipartBody);
+                    return false;
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "? Error uploading {FieldName} to Attachments", fieldApiName);
+                    _logger.LogError(ex, "Error uploading {FieldName} to Attachments for {Module}/{RecordId}", fieldApiName, moduleApiName, recordId);
                     return false;
                 }
             }
@@ -6815,6 +7650,7 @@ namespace SalamTech.BLL.Services
                 _logger.LogInformation(
                     "SyncClinicsWithSchedules — total={Total}, skip={Skip}, take={Take}", total, skip, take);
 
+                
                 var clinics = await clinicQuery
                     .Include(h => h.City)
                     .Include(h => h.Area)
@@ -6826,7 +7662,7 @@ namespace SalamTech.BLL.Services
                         .ThenInclude(f => f.Feature)
                     .Include(h => h.HealthEntityDoctors)
                         .ThenInclude(d => d.Doctor)
-                    .Where(x => x.HealthEntityTypeId == 1)
+                    .Where(x => x.HealthEntityTypeId == 1 && x.HealthEntityDoctors.Any(h => h.Doctor.StatusId == 1))
                     .OrderBy(h => h.Id)
                     .Skip(skip).Take(take)
                     .ToListAsync();

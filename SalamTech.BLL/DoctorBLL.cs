@@ -27,6 +27,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using System.Transactions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SalamTech.BLL
 {
@@ -62,6 +63,8 @@ namespace SalamTech.BLL
         private IRepository<HealthEntity_InsuranceCompanies> _healthEntity_InsuranceCompaniesRepository;
         private IRepository<HealthEntityOffer_Images> _healthEntityOffer_ImagesRepository;
         private readonly INotificationService _notificationSrv;
+        private readonly SalamTech.BLL.Interfaces.IZohoQandAService _zohoQandAService;
+        private readonly IServiceScopeFactory _serviceScopeFactory;
         private IRepository<Specialist> _specialistRepository;
         private IRepository<SeniorityLevel> _seniorityLevelRepository;
         private IRepository<Area> _areaRepository;
@@ -129,8 +132,12 @@ namespace SalamTech.BLL
 
 
             , INotificationService notificationSrv
+            , SalamTech.BLL.Interfaces.IZohoQandAService zohoQandAService = null
+            , IServiceScopeFactory serviceScopeFactory = null
             ) : base(mapper)
         {
+            _zohoQandAService = zohoQandAService;
+            _serviceScopeFactory = serviceScopeFactory;
             _unitOfWork = unitOfWork;
             _mapper = mapper;
             _qandaRepository = qandARepository;
@@ -176,6 +183,21 @@ namespace SalamTech.BLL
             _healthEntityFeaturesRepository = healthEntityFeaturesRepository;
             _featuresRepository = featuresRepository;
             _doctor_VideosRepository = doctor_VideosRepository;
+        }
+
+        private void FireAndForgetPushQandAToZoho(int qandAId)
+        {
+            if (qandAId <= 0 || _serviceScopeFactory == null) return;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    using var scope = _serviceScopeFactory.CreateScope();
+                    var svc = scope.ServiceProvider.GetRequiredService<SalamTech.BLL.Interfaces.IZohoQandAService>();
+                    await svc.UpdateDoctorAnswerInZohoAsync(qandAId);
+                }
+                catch { }
+            });
         }
         public IResponse<PagedResultDto<GetDoctorDto>> GetALLDoctors(DoctorSearchDto doctorSearchDto)
         {
@@ -392,7 +414,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                             bll.CreateLog(createExtraInfo, doctorEntity, EnumChange.Doctor, doctorEntity.Id, userId, "", userEntity.Email, 0);
@@ -534,7 +556,7 @@ namespace SalamTech.BLL
                         //       _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                         //       _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                         //      _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                        //       _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                        //       _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                         //bll.CreateLog(updateDoctorProfileDto, doctorOldEntity, EnumChange.Doctor, doctorEntity.Id, userId, imageUrl, userEntity.Email, 1);
@@ -549,7 +571,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                         bll.CreateLog(updateDoctorProfileDto, doctorEntity, EnumChange.Doctor, doctorEntity.Id, userId, imageUrl, userEntity.Email, 0);
@@ -807,23 +829,26 @@ namespace SalamTech.BLL
                     foreach (var dss in outputEntity.DoctorSubSpecialists)
                         docdto.DoctorSubSpecialist.Add(dss.SubSpecialistId);
                 }
-
-                // 9) Medical Examination Types
                 var meds = _doctorMedicalExaminationTypeRepository
-                    .Where(a => a.DoctorId == doctorId)
-                    .GroupBy(a => new
-                    {
-                        id = a.MedicalExaminationTypeId,
-                        name = lang == "en" ? a.MedicalExaminationType.Name : a.MedicalExaminationType.NameAr,
-                        image = a.MedicalExaminationType.Image
-                    })
-                    .Select(a => new MedicalExamationTypeDto
-                    {
-                        Id = a.Key.id,
-                        Name = a.Key.name,
-                        Image = a.Key.image
-                    })
-                    .ToList();
+     .Where(x => x.DoctorId == doctorId
+         && x.DoctorWorkingDays.Any(wd =>
+             wd.DoctorMedicalExaminationTypeId == x.Id
+             && wd.DoctorWorkingDayTimes.Any()))
+     .GroupBy(x => new
+     {
+         id = x.MedicalExaminationTypeId,
+         name = lang == "en"
+             ? x.MedicalExaminationType.Name
+             : x.MedicalExaminationType.NameAr,
+         image = x.MedicalExaminationType.Image
+     })
+     .Select(x => new MedicalExamationTypeDto
+     {
+         Id = x.Key.id,
+         Name = x.Key.name,
+         Image = x.Key.image
+     })
+     .ToList();
 
                 docdto.MedicalExamationTypes = meds;
 
@@ -1040,7 +1065,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                             var doctorEntityOld = await _doctorRepository.GetAsync(doc => doc.UserId == userId);
                             bll.CreateLog(doctorDocumentDto, null, EnumChange.DoctorDocuments, doctor.Id, userId, documentUrl);
@@ -1629,7 +1654,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                             bll.CreateLog(createDoctorCertificateDto, null, EnumChange.DoctorCertificate, doctor.Id, userId, certificateUrl);
                             response.Success = true;
@@ -1835,7 +1860,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                             bll.CreateLog(updateDoctorCertificateDto, doctorCertificateEntity, EnumChange.DoctorCertificate, updateDoctorCertificateDto.CertificateId, userId, certificateUrl);
@@ -2133,7 +2158,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                     bll.CreateLog(outputEntity, null, EnumChange.DoctorCertificate, certificateId, doctor.UserId, "");
@@ -2366,7 +2391,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                         if (doctor.StatusId == (int)DoctorStatus.InReview || IsCSUser)
                         {
@@ -2599,7 +2624,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                             var healthEntityOld = await _healthEntityRepository.GetByIdAsync(updateHealthEntityDoctorDto.ClinicId);
                             bll.CreateLog(updateHealthEntityDoctorDto, healthEntityOld, EnumChange.Clinic, healthEntityOld.Id, UserID, clinicLogo);
@@ -3020,7 +3045,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                         bll.CreateLog(createHealthEntityGalleryDto, null, EnumChange.HealthEntityGallery, 0, userID, imageUrl);
@@ -3082,7 +3107,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                     bll.CreateLog(outputEntity, null, EnumChange.HealthEntityGallery, doc.Id, userId, outputEntity.ImageUrl);
@@ -3310,7 +3335,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
 
@@ -3412,7 +3437,7 @@ namespace SalamTech.BLL
                                   _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                   _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                  _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                  _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                                  _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                                             bll.CreateLog(createDoctorClinicWorkingSchedualDto, null, EnumChange.Scheduele, doctorId.Value, DoctorId, "");
                                         }
@@ -3503,7 +3528,7 @@ namespace SalamTech.BLL
                                 _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                 _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                                _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                                     bll.CreateLog(createDoctorClinicWorkingSchedualDto, null, EnumChange.Scheduele, doctorId.Value, DoctorId, "");
                                 }
@@ -3590,7 +3615,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                                             bll.CreateLog(createDoctorClinicWorkingSchedualDto, null, EnumChange.Scheduele, doctorId.Value, DoctorId, "");
 
@@ -3896,7 +3921,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                         var AppoutputEntity = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).Include(a => a.DoctorWorkingDay).FirstOrDefaultAsync();
                         var appointments = _patientAppointmentRepository.Where(a => a.DoctorWorkingDayTime.DoctorWorkingDayId == AppoutputEntity.DoctorWorkingDayId
@@ -4957,7 +4982,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                 var UserEntity = _userRepository.GetById(UserID);
                 var outputEntity = await _doctorWorkingDayTimeRepository.Where(a => a.Id == schedualId).Include(a => a.DoctorWorkingDay).FirstOrDefaultAsync();
@@ -6181,7 +6206,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                             //  var EntityOld = await _healthEntityRepository.GetAsync(d => d.Id == createExtraInfoInHealthEntityDto.ClinicId);
                             bll.CreateLog(createExtraInfoInHealthEntityDto, healthEntity, EnumChange.Clinic, doctor.Id, userId, "");
@@ -6260,7 +6285,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                     bll.CreateLog(updateDoctorDocumentDto, doctorDocumentEntity, EnumChange.DoctorDocuments, doctorDocumentEntity.Id, userId, documentUrl, "", 0);
@@ -6319,7 +6344,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                             var healthEntityOld = await _healthEntityRepository.GetByIdAsync(updateHealthEntityDoctorDto.ClinicId);
                             bll.CreateLog(updateHealthEntityDoctorDto1, healthEntityOld, EnumChange.Clinic, 0, UserID, clinicLogo);
@@ -6506,7 +6531,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                             var healthEntityOld = await _healthEntityRepository.GetByIdAsync(updateHealthEntityDoctorDto.ClinicId);
                             bll.CreateLog(updateHealthEntityDoctorDto1, healthEntityOld, EnumChange.Clinic, DocID, UserID, clinicLogo);
@@ -6559,7 +6584,7 @@ namespace SalamTech.BLL
                                  _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                  _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                 _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                 _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                                 _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                 if (doctorEntity.StatusId == (int)DoctorStatus.InReview || userEntity.UserTypeId == 1)
                 {
@@ -7263,7 +7288,7 @@ namespace SalamTech.BLL
                                    _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                    _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                   _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                   _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                                   _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                             bll.CreateCreticalLog(createDoctorClinicWorkingSchedualDto, null, EnumChange.Scheduele, createDoctorClinicWorkingSchedualDto.DoctorId, userId, "");
@@ -7562,7 +7587,7 @@ namespace SalamTech.BLL
                                  _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                  _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                 _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                 _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                                 _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                         bll.CreateLog(videoDto, null, EnumChange.ClinicVideo, 0, doctor.UserId, videoPath);
                         //var healthEntityVideos = _mapper.Map<HealthEntityVideos>(videoDto);
@@ -7653,7 +7678,7 @@ namespace SalamTech.BLL
                              _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                              _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                             _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                             _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                             _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                     bll.CreateLog(videoDto, null, EnumChange.DoctorVideo, 0, doctor.UserId, "");
                 }
@@ -7906,9 +7931,11 @@ namespace SalamTech.BLL
                 };
 
                 _qandaAnswersRepository.Add(QA);
-                
+
                 question.IsNoShow = false;
                 _unitOfWork.Commit();
+
+                FireAndForgetPushQandAToZoho(question.id);
 
                 var patient = await _patientRepository.GetByIdAsync(question.PatientID);
                 if (patient?.UserId == null)

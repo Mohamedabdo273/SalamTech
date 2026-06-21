@@ -1,6 +1,6 @@
-﻿using Helper;
-using Azure.Storage.Blobs;
+﻿using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using Helper;
 using Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
+using OfficeOpenXml;
+using Org.BouncyCastle.Ocsp;
 using SalamTech.BLL;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
@@ -15,8 +17,10 @@ using SalamTech.DTO;
 using SalamTech.DTO.AppVersion;
 using SalamTech.DTO.Blog;
 using SalamTech.DTO.Day;
+using SalamTech.DTO.DoctorExcel;
 using SalamTech.DTO.DurationMedicalExamination;
 using SalamTech.DTO.Fawry;
+using SalamTech.DTO.ImportHealthEntity;
 using SalamTech.DTO.LegalDocumentType;
 using SalamTech.DTO.MailRequest;
 using SalamTech.DTO.MedicalExaminationType;
@@ -26,8 +30,6 @@ using SalamTech.DTO.QandA;
 using SalamTech.DTO.SalamtakGate;
 using SalamTech.DTO.Status;
 using SalamTech.DTO.V_test;
-using SalamTech.DTO.ImportHealthEntity;
-using SalamTech.DTO.DoctorExcel;
 using SixLabors.ImageSharp;
 using System;
 using System.Collections.Generic;
@@ -38,7 +40,6 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
-using OfficeOpenXml;
 
 namespace SalamTech.API.Controllers
 {
@@ -2053,10 +2054,15 @@ namespace SalamTech.API.Controllers
 
             var expectedHeaders = new List<string>
             {
-                "National Id #",
-                "Title",
-                "Desc.",
-                "Year",
+                "Id",
+                "FullName",
+                "FullNameAr",
+                "UserId",
+                "StatusId",
+                "CertificateId",
+                "CertificateUrl",
+                "CertificateCount",
+           
             };
 
             try
@@ -2156,35 +2162,18 @@ namespace SalamTech.API.Controllers
                                 MatchMessage = string.Empty
                             };
 
-                            var nationalId = rowData.GetValueOrDefault("National Id #")?.Trim();
-                            if (string.IsNullOrWhiteSpace(nationalId))
-                            {
-                                rowResult.MatchMessage = "Missing NationalId (National Id #)";
-                                result.Errors.Add($"Row {row}: {rowResult.MatchMessage}");
-                                result.Rows.Add(rowResult);
-                                continue;
-                            }
+                        
+                            // var syndicateId = rowData.GetValueOrDefault("رقم المحمول")?.Trim();
+                            var titleStr = rowData.GetValueOrDefault("CertificateId")?.Trim();
+                            var description = rowData.GetValueOrDefault("CertificateUrl")?.Trim();
 
-                           // var syndicateId = rowData.GetValueOrDefault("رقم المحمول")?.Trim();
-                            var title = rowData.GetValueOrDefault("Title")?.Trim();
-                            var description = rowData.GetValueOrDefault("Desc.")?.Trim();
-                            var yearText = rowData.GetValueOrDefault("Year")?.Trim();
-
-                            int year = 0;
-                            if (!string.IsNullOrWhiteSpace(yearText) && !int.TryParse(yearText, out year))
-                            {
-                                rowResult.MatchMessage = "Invalid السنة value (must be a number)";
-                                result.Errors.Add($"Row {row} - NationalId: {nationalId} - {rowResult.MatchMessage}");
-                                result.Rows.Add(rowResult);
-                                continue;
-                            }
+                            // محاولة تحويل النص إلى رقم، وإذا فشل التحويل (أو كانت الخانة فارغة) سيأخذ القيمة الافتراضية 0
+                            int.TryParse(titleStr, out int titleId);
 
                             var updateResponse = await _lookUpBLL.UpdateDoctorByNationalId(new UpdateDoctorByNationalIdDto
                             {
-                                NationalId = nationalId,
-                                Title = title,
-                                Disc = description,
-                                Year = year
+                                NationalId = description,
+                                Title = titleId // الآن أصبح int ومتوافق تماماً مع الـ DTO
                             });
                             if (updateResponse.Success)
                             {
@@ -2194,7 +2183,7 @@ namespace SalamTech.API.Controllers
                             else
                             {
                                 rowResult.MatchMessage = updateResponse.Message ?? "Doctor update failed";
-                                result.Errors.Add($"Row {row} - NationalId: {nationalId} - {rowResult.MatchMessage}");
+                                result.Errors.Add($"Row {row} - NationalId: {titleStr} - {rowResult.MatchMessage}");
                             }
 
                             result.Rows.Add(rowResult);
@@ -2412,11 +2401,131 @@ namespace SalamTech.API.Controllers
         }
 
         /// <summary>
-        /// Update doctor basic Arabic fields from Excel sheet by doctor Id.
-        /// Required headers: Id, FullNameAr, NickNameAr, DoctorInfoAr
+        /// Update health entity names from Excel sheet by doctor phone.
+        /// Required headers: DoctorPhone, HealthEntityName_EN, HealthEntityName_AR.
+        /// Doctors with more than one health entity are skipped; their phones are returned in SkippedPhones.
         /// </summary>
         [Route("[action]")]
         [HttpPost]
+        public async Task<ActionResult<IResponse<UpdateHealthEntityNamesFromExcelResultDto>>> UpdateHealthEntityNamesFromExcel(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return BadRequest(new Response<UpdateHealthEntityNamesFromExcelResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status400BadRequest,
+                    Message = "Please provide a valid Excel file"
+                });
+            }
+
+            var fileExtension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (fileExtension != ".xlsx" && fileExtension != ".xls")
+            {
+                return BadRequest(new Response<UpdateHealthEntityNamesFromExcelResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status400BadRequest,
+                    Message = "Please provide an Excel file (.xlsx or .xls)"
+                });
+            }
+
+            try
+            {
+                using (var stream = new MemoryStream())
+                {
+                    await file.CopyToAsync(stream);
+                    stream.Position = 0;
+                    var response = await _lookUpBLL.UpdateHealthEntityNamesFromExcelAsync(stream);
+
+                    if (response.Success)
+                    {
+                        return Ok(response);
+                    }
+
+                    return BadRequest(response);
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<UpdateHealthEntityNamesFromExcelResultDto>
+                {
+                    Success = false,
+                    MessageCode = StatusCodes.Status500InternalServerError,
+                    Message = $"Error processing Excel file: {ex.Message}"
+                });
+            }
+        }
+
+        /// <summary>
+        /// Import areas from Excel. Required columns: AreaAr, CityAr, AreaEn, CityEn.
+        /// Matches City by CityEn (English name) and creates new Area with AreaEn=Name, AreaAr=NameAr.
+        /// </summary>
+        [HttpPost("import-areas-from-excel")]
+        public async Task<ActionResult<IResponse<ImportAreasFromExcelResultDto>>> ImportAreasFromExcel(IFormFile file, [FromQuery] int countryId = 1)
+        {
+            if (file == null || file.Length == 0)
+                return BadRequest(new Response<ImportAreasFromExcelResultDto>
+                {
+                    Success = false, MessageCode = 400, Message = "Please provide a valid Excel file"
+                });
+
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (ext != ".xlsx" && ext != ".xls")
+                return BadRequest(new Response<ImportAreasFromExcelResultDto>
+                {
+                    Success = false, MessageCode = 400, Message = "File must be .xlsx or .xls"
+                });
+
+            try
+            {
+                using var stream = new MemoryStream();
+                await file.CopyToAsync(stream);
+                stream.Position = 0;
+                var response = await _lookUpBLL.ImportAreasFromExcelAsync(stream, countryId);
+                return response.Success ? Ok(response) : BadRequest(response);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new Response<ImportAreasFromExcelResultDto>
+                {
+                    Success = false, MessageCode = 500, Message = ex.Message
+                });
+            }
+        }
+
+        [HttpPost("update-specialist-names-from-excel")]
+        public async Task<ActionResult<IResponse<UpdateSpecialistNamesFromExcelResultDto>>> UpdateSpecialistNamesFromExcel(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+                return BadRequest(new Response<UpdateSpecialistNamesFromExcelResultDto>
+                {
+                    Success = false, MessageCode = 400, Message = "Please provide a valid Excel file"
+                });
+
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (ext != ".xlsx" && ext != ".xls")
+                return BadRequest(new Response<UpdateSpecialistNamesFromExcelResultDto>
+                {
+                    Success = false, MessageCode = 400, Message = "File must be .xlsx or .xls"
+                });
+
+            try
+            {
+                using var stream = new MemoryStream();
+                await file.CopyToAsync(stream);
+                stream.Position = 0;
+                var response = await _lookUpBLL.UpdateSpecialistNamesFromExcelAsync(stream);
+                return response.Success ? Ok(response) : BadRequest(response);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new Response<UpdateSpecialistNamesFromExcelResultDto>
+                {
+                    Success = false, MessageCode = 500, Message = ex.Message
+                });
+            }
+        }
 
         private static string NormalizeExcelHeader(string header)
         {

@@ -132,6 +132,84 @@ namespace SalamTech.API.Controllers
             }
         }
 
+        /// <summary>
+        /// Fetch a single patient from Zoho CRM by Zoho record ID and upsert into the local database.
+        /// Match priority: Code → ZohoId → Phone. Creates if not found, updates if found.
+        /// </summary>
+        [HttpPost("upsert-by-zoho-id")]
+        public async Task<ActionResult<Response<object>>> UpsertPatientByZohoId([FromForm]string zohoId)
+        {
+            if (string.IsNullOrWhiteSpace(zohoId))
+                return BadRequest(new Response<object> { Success = false, Message = "zohoId is required", MessageCode = StatusCodes.Status400BadRequest });
+
+            try
+            {
+                _logger.LogInformation("UpsertPatientByZohoId — zohoId={ZohoId}", zohoId);
+                var (action, patientId) = await _zohoPatientService.UpsertPatientFromZohoByIdAsync(zohoId.Trim());
+
+                if (action == "SKIPPED")
+                    return NotFound(new Response<object> { Success = false, Message = $"No patient found in Zoho CRM with id: {zohoId}", MessageCode = StatusCodes.Status404NotFound });
+
+                return new Response<object>
+                {
+                    Success     = action != "FAILED",
+                    Message     = action == "CREATED" ? "Patient created from Zoho" : "Patient updated from Zoho",
+                    Data        = new { Action = action, PatientId = patientId, ZohoId = zohoId },
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error upserting patient from Zoho. zohoId={ZohoId}", zohoId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<object> { Success = false, Message = ex.Message, MessageCode = StatusCodes.Status500InternalServerError });
+            }
+        }
+
+        /// <summary>
+        /// Pull all patients from Zoho CRM (Accounts) and upsert into the local database.
+        /// Match priority: Code → ZohoId → Phone. Creates new records or updates existing ones.
+        /// </summary>
+        [HttpPost("import-patients")]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<Response<object>>> ImportPatients(
+            [FromQuery] int skip = 0,
+            [FromQuery] int take = 200)
+        {
+            if (take <= 0)
+                return BadRequest(new Response<object>
+                {
+                    Success = false,
+                    Message = "take must be greater than zero",
+                    MessageCode = StatusCodes.Status400BadRequest
+                });
+
+            try
+            {
+                _logger.LogInformation("ImportPatients ← Zoho CRM. skip={Skip}, take={Take}", skip, take);
+                var (created, updated, failed) = await _zohoPatientService.ImportPatientsFromZohoAsync(skip, take);
+
+                return new Response<object>
+                {
+                    Success     = failed == 0,
+                    Message     = $"Import complete — Created: {created}, Updated: {updated}, Failed: {failed}",
+                    Data        = new { Skip = skip, Take = take, Created = created, Updated = updated, Failed = failed },
+                    MessageCode = StatusCodes.Status200OK
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error importing patients from Zoho CRM");
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<object>
+                {
+                    Success     = false,
+                    Message     = ex.Message,
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
         // ════════════════════════════════════════════════════════════
         // READ-ONLY from Zoho  (no local DB change)
         // ════════════════════════════════════════════════════════════

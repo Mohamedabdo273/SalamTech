@@ -12,7 +12,7 @@ namespace SalamTech.DTO
 
         public string SyndicateId { get; set; }
 
-        public string Title { get; set; }
+        public int Title { get; set; }
         public string Disc { get; set; }
         // Backward-compatible alias used by existing controller imports.
         public string DoctorInfoAr

@@ -15,10 +15,21 @@ namespace SalamTech.BLL.Interfaces
         /// Bulk-push patients from the local database to Zoho CRM (Accounts module).
         /// Uses Phone_1 as the duplicate-check field so existing CRM records are updated.
         /// </summary>
-        /// <param name="skip">Number of patients to skip (for pagination).</param>
-        /// <param name="take">Number of patients to process in this batch.</param>
-        /// <returns>True if all records succeeded, false if any failed.</returns>
         Task<bool> SyncPatientsToZohoAsync(int skip, int take);
+
+        /// <summary>
+        /// Push a single patient (by local Patient.Id) to Zoho CRM immediately.
+        /// Called automatically after a new patient is created locally.
+        /// Saves the returned ZohoId back to the local Patient row.
+        /// </summary>
+        Task<bool> PushPatientByIdAsync(int patientId);
+
+        /// <summary>
+        /// Bulk-pull patients from Zoho Accounts and create/update them in the local DB.
+        /// Match priority: Code → Phone_1. skip/take control how many Zoho records to process.
+        /// Returns (Created, Updated, Failed).
+        /// </summary>
+        Task<(int Created, int Updated, int Failed)> ImportPatientsFromZohoAsync(int skip, int take);
 
         // ── Pull: Zoho CRM → local DB ────────────────────────────────────────
 
@@ -29,6 +40,13 @@ namespace SalamTech.BLL.Interfaces
         /// Returns false if no CRM record is found for that phone.
         /// </summary>
         Task<bool> UpsertPatientFromZohoByPhoneAsync(string phone);
+
+        /// <summary>
+        /// Fetch a patient from Zoho CRM by Zoho record ID and upsert into the local database.
+        /// Match priority: Code → ZohoId → Phone. Creates if not found, updates if found.
+        /// Returns ("CREATED"|"UPDATED"|"SKIPPED", patientId) tuple.
+        /// </summary>
+        Task<(string Action, int? PatientId)> UpsertPatientFromZohoByIdAsync(string zohoId);
 
         // ── Read-only from Zoho (no local DB change) ─────────────────────────
 

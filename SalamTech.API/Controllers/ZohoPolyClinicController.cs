@@ -52,7 +52,7 @@ namespace SalamTech.API.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> Get([FromQuery] string zohoId = null, [FromQuery] string code = null)
+        public async Task<IActionResult> Get([FromForm] string zohoId = null, [FromForm] string code = null)
         {
             try
             {
@@ -129,7 +129,7 @@ namespace SalamTech.API.Controllers
         }
 
         [HttpGet("file-uploads")]
-        public async Task<IActionResult> GetFileUploads([FromQuery] string zohoId = null, [FromQuery] string code = null)
+        public async Task<IActionResult> GetFileUploads([FromForm] string zohoId = null, [FromForm] string code = null)
         {
             try
             {
@@ -173,7 +173,7 @@ namespace SalamTech.API.Controllers
         }
 
         [HttpPost("file-uploads/download")]
-        public async Task<IActionResult> DownloadFileUploads([FromQuery] string zohoId = null, [FromQuery] string code = null)
+        public async Task<IActionResult> DownloadFileUploads([FromForm] string zohoId = null, [FromForm] string code = null)
         {
             try
             {
@@ -217,7 +217,7 @@ namespace SalamTech.API.Controllers
         }
 
         [HttpPost("create-from-zoho")]
-        public async Task<IActionResult> CreateFromZoho([FromQuery] string zohoId = null, [FromQuery] string code = null)
+        public async Task<IActionResult> CreateFromZoho([FromForm] string zohoId , [FromForm] string code)
         {
             try
             {

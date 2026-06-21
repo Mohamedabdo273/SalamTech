@@ -192,6 +192,12 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("Certificate_Photo")]
         public object CertificatePhoto { get; set; }
 
+        [JsonPropertyName("Certificate_Photo2")]
+        public object CertificatePhoto2 { get; set; }
+
+        [JsonPropertyName("Certificate_Photo3")]
+        public object CertificatePhoto3 { get; set; }
+
         [JsonPropertyName("Certificate_Title")]
         public string CertificateTitle { get; set; }
 
@@ -532,15 +538,54 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("id")]
         public string Id { get; set; }
 
+        [JsonPropertyName("attachment_Id")]
+        public string AttachmentId { get; set; }
+
+        [JsonPropertyName("fields_attachment_id")]
+        public string FieldsAttachmentId { get; set; }
+
         [JsonPropertyName("file_name")]
         public string FileName { get; set; }
+
+        [JsonPropertyName("file_Name")]
+        public string FileNameAlt { get; set; }
 
         [JsonPropertyName("download_url")]
         public string DownloadUrl { get; set; }
 
+        [JsonPropertyName("download_Url")]
+        public string DownloadUrlAlt { get; set; }
+
+        [JsonIgnore]
+        public string ResolvedDownloadUrl
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(DownloadUrl)) return DownloadUrl;
+                if (!string.IsNullOrWhiteSpace(DownloadUrlAlt)) return DownloadUrlAlt;
+                return null;
+            }
+        }
+
+        [JsonIgnore]
+        public string ResolvedAttachmentId
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(FieldsAttachmentId)) return FieldsAttachmentId;
+                if (!string.IsNullOrWhiteSpace(AttachmentId)) return AttachmentId;
+                if (!string.IsNullOrWhiteSpace(Id)) return Id;
+                return null;
+            }
+        }
+
+        [JsonIgnore]
+        public string ResolvedFileName =>
+            !string.IsNullOrWhiteSpace(FileName) ? FileName : FileNameAlt;
+
         public override string ToString()
         {
-            return $"ZohoImageUploadDto(Id={Id ?? "null"}, FileName={FileName ?? "null"}, DownloadUrl={DownloadUrl ?? "null"})";
+            return $"ZohoImageUploadDto(AttachmentId={ResolvedAttachmentId ?? "null"}, FileName={ResolvedFileName ?? "null"}, DownloadUrl={ResolvedDownloadUrl ?? "null"})";
         }
     }
 

@@ -62,6 +62,10 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("Account_Number")]
         public long? PatientNumber { get; set; }
 
+        /// <summary>Local unique code — PAT-XXXXXXXXXXXX. Used as upsert duplicate-check key.</summary>
+        [JsonPropertyName("Code")]
+        public string Code { get; set; }
+
         [JsonPropertyName("Occupation")]
         public string Occupation { get; set; }
 

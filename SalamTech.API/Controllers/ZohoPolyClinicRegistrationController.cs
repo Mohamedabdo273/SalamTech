@@ -26,8 +26,8 @@ namespace SalamTech.API.Controllers
         /// <summary>
         /// Get PolyClinic registration raw data from Zoho CustomModule1 by Zoho Id.
         /// </summary>
-        [HttpGet("by-zoho-id/{zohoId}")]
-        public async Task<IActionResult> GetByZohoId(string zohoId)
+        [HttpGet("by-zoho-id")]
+        public async Task<IActionResult> GetByZohoId([FromForm] string zohoId)
         {
             if (string.IsNullOrWhiteSpace(zohoId))
             {
@@ -80,9 +80,10 @@ namespace SalamTech.API.Controllers
         /// <summary>
         /// Fetch from Zoho by Zoho Id and create/update local PolyClinic entities.
         /// </summary>
-        [HttpPost("create-or-update-from-zoho/{zohoId}")]
-        public async Task<IActionResult> CreateOrUpdateFromZoho(string zohoId)
+        [HttpPost("create-or-update-from-zoho")]
+        public async Task<IActionResult> CreateOrUpdateFromZoho([FromForm] string zohold)
         {
+            var zohoId = zohold;
             if (string.IsNullOrWhiteSpace(zohoId))
             {
                 return BadRequest(new
@@ -136,8 +137,8 @@ namespace SalamTech.API.Controllers
         /// <summary>
         /// Get PolyClinic HealthEntity raw data from Zoho CustomModule3 by Zoho Id.
         /// </summary>
-        [HttpGet("custommodule3/by-zoho-id/{zohoId}")]
-        public async Task<IActionResult> GetCustomModule3ByZohoId(string zohoId)
+        [HttpGet("custommodule3/by-zoho-id")]
+        public async Task<IActionResult> GetCustomModule3ByZohoId([FromForm] string zohoId)
         {
             if (string.IsNullOrWhiteSpace(zohoId))
             {
@@ -171,8 +172,8 @@ namespace SalamTech.API.Controllers
         /// Create HealthEntity from Zoho CustomModule3 record using HealthEntityTypeId=6 (Polyclinic).
         /// Equivalent to CreateHealthEntity?healthEntityTypeEnum=6.
         /// </summary>
-        [HttpPost("custommodule3/create-health-entity/{zohoId}")]
-        public async Task<IActionResult> CreateHealthEntityFromCustomModule3(string zohoId)
+        [HttpPost("custommodule3/create-health-entity")]
+        public async Task<IActionResult> CreateHealthEntityFromCustomModule3([FromForm] string zohoId)
         {
             if (string.IsNullOrWhiteSpace(zohoId))
             {
@@ -211,8 +212,8 @@ namespace SalamTech.API.Controllers
         /// <summary>
         /// Get PolyClinic doctor raw data from Zoho CustomModule4 by Zoho Id.
         /// </summary>
-        [HttpGet("custommodule4/by-zoho-id/{zohoId}")]
-        public async Task<IActionResult> GetCustomModule4ByZohoId(string zohoId)
+        [HttpGet("custommodule4/by-zoho-id")]
+        public async Task<IActionResult> GetCustomModule4ByZohoId([FromForm] string zohoId)
         {
             if (string.IsNullOrWhiteSpace(zohoId))
             {
@@ -247,8 +248,8 @@ namespace SalamTech.API.Controllers
         /// User is resolved by existing doctor identity (SyndicateId/NationalId),
         /// and clinic is resolved from PolyClinic lookup.
         /// </summary>
-        [HttpPost("custommodule4/create-doctor/{zohoId}")]
-        public async Task<IActionResult> CreateDoctorFromCustomModule4(string zohoId)
+        [HttpPost("custommodule4/create-doctor")]
+        public async Task<IActionResult> CreateDoctorFromCustomModule4([FromForm] string zohoId)
         {
             if (string.IsNullOrWhiteSpace(zohoId))
             {
@@ -287,8 +288,8 @@ namespace SalamTech.API.Controllers
         /// <summary>
         /// Get PolyClinic certificate raw data from Zoho CustomModule9 by Zoho Id.
         /// </summary>
-        [HttpGet("custommodule9/by-zoho-id/{zohoId}")]
-        public async Task<IActionResult> GetCustomModule9ByZohoId(string zohoId)
+        [HttpGet("custommodule9/by-zoho-id")]
+        public async Task<IActionResult> GetCustomModule9ByZohoId([FromForm] string zohoId)
         {
             if (string.IsNullOrWhiteSpace(zohoId))
             {
@@ -322,8 +323,8 @@ namespace SalamTech.API.Controllers
         /// Create or update PolyClinic certificate from Zoho CustomModule9 by Zoho Id.
         /// Upsert is matched by ZohoId or certificate Code.
         /// </summary>
-        [HttpPost("custommodule9/create-certificate/{zohoId}")]
-        public async Task<IActionResult> CreateCertificateFromCustomModule9(string zohoId)
+        [HttpPost("custommodule9/create-certificate")]
+        public async Task<IActionResult> CreateCertificateFromCustomModule9([FromForm] string zohoId)
         {
             if (string.IsNullOrWhiteSpace(zohoId))
             {
@@ -434,3 +435,4 @@ namespace SalamTech.API.Controllers
         }
     }
 }
+

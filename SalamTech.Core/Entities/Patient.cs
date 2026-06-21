@@ -41,6 +41,10 @@ namespace SalamTech.Core.Entities
         public int? CreatedBy { get; set; }
         public DateTime? CreatedDate { get; set; }
 
+        // Zoho CRM integration
+        public string ZohoId { get; set; }
+        public string Code { get; set; }
+
         public virtual Area Area { get; set; }
         public virtual City City { get; set; }
         public virtual Country Country { get; set; }

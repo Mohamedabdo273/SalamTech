@@ -539,11 +539,8 @@ namespace SalamTech.API.Controllers
         /// </summary>
         /// <param name="zohoId">Zoho clinic registration record id</param>
         /// <returns>Created or existing local HealthEntity id</returns>
-        [HttpPost("clinics/registration/create-health-entity/{zohoId}")]
-        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]
-        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
-        public async Task<ActionResult<Response<object>>> CreateHealthEntityFromClinicRegistration(string zohoId)
+        [HttpPost("clinics/registration/create-health-entity")]
+        public async Task<ActionResult<Response<object>>> CreateHealthEntityFromClinicRegistration([FromForm] string zohoId)
         {
             try
             {
@@ -597,15 +594,19 @@ namespace SalamTech.API.Controllers
         /// <returns>Import result with number of imported/updated records.</returns>
         /// <response code="200">Import completed successfully.</response>
         /// <response code="500">If there was an error during certificate import.</response>
-        [HttpPost("certificates/import/{zohoId}")]
+        [HttpPost("certificates/import")]
         [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
-        public async Task<ActionResult<Response<object>>> ImportDoctorCertificates(string zohoId)
+        public async Task<ActionResult<Response<object>>> ImportDoctorCertificates([FromForm] string zohold)
         {
+            // Support both route param and Zoho webhook form-data body param
             try
             {
-                _logger.LogInformation("Starting doctor certificates import from Zoho CustomModule5 for ZohoId {ZohoId}", zohoId);
-                var importedCount = await _zohoCrmService.ImportDoctorCertificatesFromZohoAsync(zohoId);
+                if (string.IsNullOrWhiteSpace(zohold))
+                    return BadRequest(new { Success = false, Message = "zohoId is required" });
+
+                _logger.LogInformation("Starting doctor certificates import from Zoho CustomModule5 for ZohoId {ZohoId}", zohold);
+                var importedCount = await _zohoCrmService.ImportDoctorCertificatesFromZohoAsync(zohold);
 
                 return new Response<object>
                 {
@@ -630,6 +631,27 @@ namespace SalamTech.API.Controllers
             }
         }
 
+        [HttpDelete("certificates/delete-all")]
+        public async Task<IActionResult> DeleteAllCertificatesFromZoho()
+        {
+            try
+            {
+                var (deleted, failed) = await _zohoCrmService.DeleteAllCertificatesFromZohoAsync();
+                return Ok(new
+                {
+                    Success = true,
+                    Message = $"Deleted {deleted} records from CustomModule5. Failed: {failed}.",
+                    Deleted = deleted,
+                    Failed = failed
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error deleting all certificates from Zoho CustomModule5");
+                return StatusCode(500, new { Success = false, Message = ex.Message });
+            }
+        }
+
         /// <summary>
         /// Get certificate record(s) from Zoho CustomModule5 by Zoho certificate Id.
         /// </summary>
@@ -642,7 +664,7 @@ namespace SalamTech.API.Controllers
         [ProducesResponseType(typeof(Response<IEnumerable<ZohoRegistrationCertificateDto>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(Response<object>), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
-        public async Task<ActionResult<Response<IEnumerable<ZohoRegistrationCertificateDto>>>> GetCertificateByZohoId(string zohoId)
+        public async Task<ActionResult<Response<IEnumerable<ZohoRegistrationCertificateDto>>>> GetCertificateByZohoId([FromForm] string zohoId)
         {
             try
             {
@@ -1073,9 +1095,7 @@ namespace SalamTech.API.Controllers
                     return Ok(new { success = false, message = "No identifier provided" });
                 }
 
-                // Process based on event type (fire and forget for quick response)
-                _ = Task.Run(async () =>
-                {
+
                     try
                     {
                         bool success = false;
@@ -1114,7 +1134,7 @@ namespace SalamTech.API.Controllers
                         _logger.LogError(ex, "Error processing webhook in background. ZohoId: {ZohoId}, Mobile: {Mobile}, EventType: {EventType}",
                             zohoId, mobile, eventType);
                     }
-                });
+               
 
                 // Return 200 OK immediately
                 return Ok(new { success = true, message = "Webhook received", event_type = eventType });
@@ -1211,6 +1231,38 @@ namespace SalamTech.API.Controllers
                 return Ok(new { success = false, message = "Error processing webhook" });
             }
         }
+        // ===================== Doctor Image Upload =====================
+        /// <summary>
+        /// Upload all images for a specific doctor to Zoho Attachments.
+        /// Fetches each image from Azure Blob and uploads via HTTPS multipart POST.
+        /// Returns diagnostic details so you can see exactly which URLs succeeded or failed.
+        /// </summary>
+        [HttpPost("doctors/upload-images")]
+        public async Task<IActionResult> UploadDoctorImages(
+            [FromQuery] string doctorCode,
+            [FromQuery] string zohoContactId)
+        {
+            if (string.IsNullOrWhiteSpace(doctorCode) || string.IsNullOrWhiteSpace(zohoContactId))
+                return BadRequest(new { Success = false, Message = "doctorCode and zohoContactId are required" });
+
+            try
+            {
+                var (uploaded, failed, details) = await _zohoCrmService.UploadDoctorImagesByCodeAsync(doctorCode, zohoContactId);
+                return Ok(new
+                {
+                    Success = true,
+                    Uploaded = uploaded,
+                    Failed = failed,
+                    Details = details
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error uploading images for doctor {DoctorCode}", doctorCode);
+                return StatusCode(500, new { Success = false, Message = ex.Message });
+            }
+        }
+
         /// <summary>
         /// Webhook endpoint for Zoho HealthEntity (Product) changes
         /// </summary>
@@ -1232,11 +1284,12 @@ namespace SalamTech.API.Controllers
                 });
             }
 
+            ZohoClinicScheduleDto zohoSchedule = null;
             try
             {
                 _logger.LogInformation("Fetching clinic schedule from Zoho. ZohoId: {ZohoId}", zohoId);
 
-                var zohoSchedule = await _zohoClinicScheduleService.GetScheduleByIdAsync(zohoId);
+                zohoSchedule = await _zohoClinicScheduleService.GetScheduleByIdAsync(zohoId);
 
                 if (zohoSchedule == null)
                 {
@@ -1251,26 +1304,6 @@ namespace SalamTech.API.Controllers
                 }
 
                 var createdId = await _zohoClinicScheduleService.CreateDoctorClinicScheduleFromZohoAsync(zohoSchedule);
-
-                if (!createdId.HasValue)
-                {
-                    _logger.LogWarning("Failed to create clinic schedule from Zoho. ZohoId: {ZohoId}", zohoId);
-                    return BadRequest(new Response<object>
-                    {
-                        Success = false,
-                        Message = "Failed to create schedule. Check clinic/doctor mapping and schedule details.",
-                        Data = new
-                        {
-                            ZohoId = zohoId,
-                            ClinicName = zohoSchedule.GetClinicName(),
-                            DoctorName = zohoSchedule.GetDoctorName(),
-                            Day = zohoSchedule.Day,
-                            TimeFrom = zohoSchedule.GetTimeFrom(),
-                            TimeTo = zohoSchedule.GetTimeTo()
-                        },
-                        MessageCode = StatusCodes.Status400BadRequest
-                    });
-                }
 
                 _logger.LogInformation("Clinic schedule created. DoctorWorkingDayTimeId: {Id}, ZohoId: {ZohoId}", createdId.Value, zohoId);
 
@@ -1287,11 +1320,33 @@ namespace SalamTech.API.Controllers
                         Day = zohoSchedule.Day,
                         TimeFrom = zohoSchedule.GetTimeFrom(),
                         TimeTo = zohoSchedule.GetTimeTo(),
+                        SessionPeriod = zohoSchedule.GetSessionPeriod(),
                         Fees = zohoSchedule.Fees,
                         FollowUpFees = zohoSchedule.FollowUpFees,
                         MaxPatients = zohoSchedule.MaxNumberOfPatients
                     },
                     MessageCode = StatusCodes.Status200OK
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning("Mapping failure creating clinic schedule. ZohoId: {ZohoId} — {Message}", zohoId, ex.Message);
+                return BadRequest(new Response<object>
+                {
+                    Success = false,
+                    Message = ex.Message,
+                    Data = new
+                    {
+                        ZohoId = zohoId,
+                        ClinicZohoId = zohoSchedule?.GetClinicZohoId(),
+                        ClinicName = zohoSchedule?.GetClinicName(),
+                        DoctorZohoId = zohoSchedule?.GetDoctorZohoId(),
+                        DoctorName = zohoSchedule?.GetDoctorName(),
+                        Day = zohoSchedule?.Day,
+                        TimeFrom = zohoSchedule?.GetTimeFrom(),
+                        TimeTo = zohoSchedule?.GetTimeTo()
+                    },
+                    MessageCode = StatusCodes.Status400BadRequest
                 });
             }
             catch (Exception ex)

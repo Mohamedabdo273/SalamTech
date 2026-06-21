@@ -98,6 +98,7 @@ namespace SalamTech.BLL.Services
             "Apartment_Number," +
             "ApartmentNo," +
             "AreaName," +
+            "AreaName1," +
             "Building_Number1," +
             "Building_Number," +
             "City," +
@@ -465,17 +466,25 @@ namespace SalamTech.BLL.Services
                 if (infoByZohoId != null)
                 {
                     _logger.LogInformation(
-                        "  ⚠ Poly_info with ZohoId={ZohoId} already exists (InfoId={InfoId}). Skipping creation to avoid duplicate.",
+                        "  ⚠ Poly_info with ZohoId={ZohoId} already exists (InfoId={InfoId}). Updating fields.",
                         record.Id, infoByZohoId.Id);
 
-                        var statusByZohoId = MapZohoStatusToPolyInfoStatus(record.StatusPoly);
-                        if (statusByZohoId.HasValue && infoByZohoId.Status != statusByZohoId)
-                        {
-                            infoByZohoId.Status = statusByZohoId;
-                            _unitOfWork.Commit();
-                        }
+                    infoByZohoId.Name = record.TitleInEnglish;
+                    infoByZohoId.NameAr = record.TitleInArabic;
+                    infoByZohoId.CommercialRecNo = record.CommercialRegisterNumber;
+                    infoByZohoId.TaxCertificateNo = record.TaxIdentificationNumber;
 
-                        return new PolyClinicOwnerRegistrationResultDto
+                    var commPhoto1 = GetImagePath(downloadedImages, "Commercial_register_Photo");
+                    var taxPhoto1  = GetImagePath(downloadedImages, "Tax_identification_Photo");
+                    if (!string.IsNullOrWhiteSpace(commPhoto1)) infoByZohoId.TaxCertificateImage1 = commPhoto1;
+                    if (!string.IsNullOrWhiteSpace(taxPhoto1))  infoByZohoId.TaxCertificateImage2 = taxPhoto1;
+
+                    var statusByZohoId = MapZohoStatusToPolyInfoStatus(record.StatusPoly);
+                    if (statusByZohoId.HasValue) infoByZohoId.Status = statusByZohoId;
+
+                    _unitOfWork.Commit();
+
+                    return new PolyClinicOwnerRegistrationResultDto
                     {
                         UserId = user.Id,
                         OwnerId = owner.Id,
@@ -491,25 +500,28 @@ namespace SalamTech.BLL.Services
                 if (infoByOwner != null && infoByOwner.Code != Guid.Empty)
                 {
                     _logger.LogInformation(
-                        "  ⚠ Poly_info with Code={Code} already exists for OwnerId={OwnerId} (InfoId={InfoId}). Skipping creation to avoid duplicate.",
+                        "  ⚠ Poly_info with Code={Code} already exists for OwnerId={OwnerId} (InfoId={InfoId}). Updating fields.",
                         infoByOwner.Code, owner.Id, infoByOwner.Id);
 
-                    // Update ZohoId on the existing record so future lookups by ZohoId work
                     if (string.IsNullOrWhiteSpace(infoByOwner.ZohoId))
-                    {
                         infoByOwner.ZohoId = record.Id;
-                    }
 
+                    infoByOwner.Name = record.TitleInEnglish;
+                    infoByOwner.NameAr = record.TitleInArabic;
+                    infoByOwner.CommercialRecNo = record.CommercialRegisterNumber;
+                    infoByOwner.TaxCertificateNo = record.TaxIdentificationNumber;
 
-                        var statusByOwner = MapZohoStatusToPolyInfoStatus(record.StatusPoly);
-                        if (statusByOwner.HasValue && infoByOwner.Status != statusByOwner)
-                        {
-                            infoByOwner.Status = statusByOwner;
-                        }
+                    var commPhoto2 = GetImagePath(downloadedImages, "Commercial_register_Photo");
+                    var taxPhoto2  = GetImagePath(downloadedImages, "Tax_identification_Photo");
+                    if (!string.IsNullOrWhiteSpace(commPhoto2)) infoByOwner.TaxCertificateImage1 = commPhoto2;
+                    if (!string.IsNullOrWhiteSpace(taxPhoto2))  infoByOwner.TaxCertificateImage2 = taxPhoto2;
 
-                        _unitOfWork.Commit();
+                    var statusByOwner = MapZohoStatusToPolyInfoStatus(record.StatusPoly);
+                    if (statusByOwner.HasValue) infoByOwner.Status = statusByOwner;
 
-                        return new PolyClinicOwnerRegistrationResultDto
+                    _unitOfWork.Commit();
+
+                    return new PolyClinicOwnerRegistrationResultDto
                     {
                         UserId = user.Id,
                         OwnerId = owner.Id,
@@ -694,7 +706,7 @@ namespace SalamTech.BLL.Services
             }
 
             var cityName = FirstNonEmpty(ConvertZohoValueToString(dto.City));
-            var areaName = FirstNonEmpty(ConvertZohoValueToString(dto.AreaName));
+            var areaName = FirstNonEmpty(ConvertZohoValueToString(dto.AreaName1), ConvertZohoValueToString(dto.AreaName));
             var cityId = await ResolveCityIdByNameAsync(cityName);
             var areaId = await ResolveAreaIdByNameAsync(areaName, cityId);
 
@@ -1102,7 +1114,7 @@ namespace SalamTech.BLL.Services
             }
 
             var cityName = FirstNonEmpty(ConvertZohoValueToString(dto.City));
-            var areaName = FirstNonEmpty(ConvertZohoValueToString(dto.AreaName));
+            var areaName = FirstNonEmpty(ConvertZohoValueToString(dto.AreaName1), ConvertZohoValueToString(dto.AreaName));
             var cityId = await ResolveCityIdByNameAsync(cityName);
             var areaId = await ResolveAreaIdByNameAsync(areaName, cityId);
 

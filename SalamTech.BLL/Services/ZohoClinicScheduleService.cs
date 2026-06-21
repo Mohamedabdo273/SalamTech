@@ -227,11 +227,11 @@ namespace SalamTech.BLL.Services
         /// </summary>
         public async Task<ZohoClinicScheduleDto> GetScheduleByIdAsync(string scheduleId)
         {
-            if (string.IsNullOrWhiteSpace(scheduleId))
-            {
-                _logger.LogWarning("GetScheduleByIdAsync called with empty scheduleId");
-                return null;
-            }
+            //if (string.IsNullOrWhiteSpace(scheduleId))
+            //{
+            //    _logger.LogWarning("GetScheduleByIdAsync called with empty scheduleId");
+            //    return null;
+            //}
 
             using var client = await GetAuthenticatedHttpClientAsync();
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -1352,33 +1352,109 @@ namespace SalamTech.BLL.Services
 
             try
             {
-                // First, get the doctor's National ID from Zoho Contacts module
-                var doctorNationalId = await GetDoctorNationalIdFromZohoAsync(doctorZohoId);
-                if (string.IsNullOrEmpty(doctorNationalId))
-                {
-                    _logger.LogWarning("Could not retrieve National ID for doctor {DoctorZohoId}", doctorZohoId);
-                    return null;
-                }
-
-                // Now find local doctor by National ID
+                // 1. Try by ZohoId stored locally — fastest, no extra API call
                 var doctor = await _doctorRepository
-                    .Where(x => x.NationalId == doctorNationalId)
+                    .Where(x => x.ZohoId == doctorZohoId)
                     .FirstOrDefaultAsync();
 
-                if (doctor == null)
+                if (doctor != null)
                 {
-                    _logger.LogWarning("Doctor not found with NationalID: {NationalId}", doctorNationalId);
-                    return null;
+                    _logger.LogInformation("Linked doctor {DoctorId} by ZohoId={ZohoId}", doctor.Id, doctorZohoId);
+                    return doctor.Id;
                 }
 
-                _logger.LogInformation("Linked doctor {DoctorId} with ZohoId {ZohoId}", doctor.Id, doctorZohoId);
-                return doctor.Id;
+                // 2. Fetch full record from Zoho, try Code then NationalId
+                var (doctorCode, doctorNationalId) = await GetDoctorCodeAndNationalIdFromZohoAsync(doctorZohoId);
+
+                if (!string.IsNullOrWhiteSpace(doctorCode))
+                {
+                    doctor = await _doctorRepository.Where(x => x.Code == doctorCode).FirstOrDefaultAsync();
+                    if (doctor != null)
+                    {
+                        _logger.LogInformation("Linked doctor {DoctorId} by Code={Code} (ZohoId={ZohoId})", doctor.Id, doctorCode, doctorZohoId);
+                        return doctor.Id;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(doctorNationalId))
+                {
+                    doctor = await _doctorRepository.Where(x => x.NationalId == doctorNationalId).FirstOrDefaultAsync();
+                    if (doctor != null)
+                    {
+                        _logger.LogInformation("Linked doctor {DoctorId} by NationalId={NatId} (ZohoId={ZohoId})", doctor.Id, doctorNationalId, doctorZohoId);
+                        return doctor.Id;
+                    }
+                }
+
+                _logger.LogWarning("Doctor not found locally for ZohoId={ZohoId}, Code={Code}, NationalId={NatId}",
+                    doctorZohoId, doctorCode ?? "<null>", doctorNationalId ?? "<null>");
+                return null;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error linking doctor");
+                _logger.LogError(ex, "Error linking doctor for ZohoId={ZohoId}", doctorZohoId);
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Fetches a doctor record from Zoho (CustomModule22 then Contacts) and returns
+        /// both the Code and National ID in a single API call (avoids calling Zoho twice).
+        /// </summary>
+        private async Task<(string Code, string NationalId)> GetDoctorCodeAndNationalIdFromZohoAsync(string doctorZohoId)
+        {
+            using var client = await GetAuthenticatedHttpClientAsync();
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = false };
+
+            try
+            {
+                var url = BuildApiUrl($"CustomModule22/{doctorZohoId}");
+                var response = await client.GetAsync(url);
+                var body = await response.Content.ReadAsStringAsync();
+
+                if (response.IsSuccessStatusCode && !string.IsNullOrWhiteSpace(body))
+                {
+                    var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoRegistrationDoctorDto>>(body, options);
+                    var dto = result?.Data?.FirstOrDefault();
+                    if (dto != null)
+                    {
+                        var code = !string.IsNullOrWhiteSpace(dto.DoctorCode) ? dto.DoctorCode : dto.Id;
+                        var natId = !string.IsNullOrWhiteSpace(dto.NationalId2) ? dto.NationalId2 : dto.NationalId;
+                        _logger.LogInformation("Got Code={Code}, NationalId={NatId} from CustomModule22 for ZohoId={ZohoId}", code, natId, doctorZohoId);
+                        return (code, natId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Error fetching doctor from CustomModule22 for ZohoId={ZohoId}", doctorZohoId);
+            }
+
+            try
+            {
+                var url = BuildApiUrl($"Contacts/{doctorZohoId}");
+                var response = await client.GetAsync(url);
+                var body = await response.Content.ReadAsStringAsync();
+
+                if (response.IsSuccessStatusCode && !string.IsNullOrWhiteSpace(body))
+                {
+                    var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoDoctorDto>>(body, options);
+                    var dto = result?.Data?.FirstOrDefault();
+                    if (dto != null)
+                    {
+                        var natId = dto.NationalId2;
+                        _logger.LogInformation("Got NationalId={NatId} from Contacts for ZohoId={ZohoId}", natId, doctorZohoId);
+                        return (null, natId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Error fetching doctor from Contacts for ZohoId={ZohoId}", doctorZohoId);
+            }
+
+            return (null, null);
         }
 
         private async Task ApplySearchThrottleAsync()
@@ -1710,39 +1786,67 @@ namespace SalamTech.BLL.Services
             using var client = await GetAuthenticatedHttpClientAsync();
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
+            // Doctor lookup in CustomModule7 links to CustomModule22 (doctor registration, field: National_ID).
+            // Fall back to Contacts (field: National_ID1) if not found there.
+            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = false };
+
+            // CustomModule22 — uses ZohoRegistrationDoctorDto which maps "National_ID"
             try
             {
-                var url = BuildApiUrl($"Contacts/{doctorZohoId}");
-                _logger.LogInformation("Fetching doctor National ID from Zoho Contacts - DoctorZohoId: {Id}", doctorZohoId);
+                var url = BuildApiUrl($"CustomModule22/{doctorZohoId}");
+                _logger.LogInformation("Fetching doctor National ID from CustomModule22 - DoctorZohoId: {Id}", doctorZohoId);
 
                 var response = await client.GetAsync(url);
                 var responseContent = await response.Content.ReadAsStringAsync();
 
-                if (!response.IsSuccessStatusCode)
+                if (response.IsSuccessStatusCode && !string.IsNullOrWhiteSpace(responseContent))
                 {
-                    _logger.LogWarning("Failed to fetch doctor from Contacts. Status: {Status}", response.StatusCode);
-                    return null;
+                    var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoRegistrationDoctorDto>>(responseContent, options);
+                    var nationalId = result?.Data?.FirstOrDefault()?.NationalId;
+                    if (!string.IsNullOrEmpty(nationalId))
+                    {
+                        _logger.LogInformation("Retrieved National ID {NationalId} from CustomModule22 for doctor {DoctorZohoId}", nationalId, doctorZohoId);
+                        return nationalId;
+                    }
+                    _logger.LogWarning("Doctor {DoctorZohoId} found in CustomModule22 but National_ID is empty", doctorZohoId);
                 }
-
-                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = false };
-                var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoDoctorDto>>(responseContent, options);
-
-                var doctor = result?.Data?.FirstOrDefault();
-                var nationalId = doctor?.NationalId2;
-
-                if (!string.IsNullOrEmpty(nationalId))
+                else
                 {
-                    _logger.LogInformation("Retrieved National ID {NationalId} for doctor {DoctorZohoId}", 
-                        nationalId, doctorZohoId);
+                    _logger.LogWarning("CustomModule22 returned no data for doctor {DoctorZohoId}. Status: {Status}", doctorZohoId, response.StatusCode);
                 }
-
-                return nationalId;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error getting doctor National ID from Zoho");
-                return null;
+                _logger.LogError(ex, "Error fetching doctor from CustomModule22");
             }
+
+            // Fallback: Contacts — uses ZohoDoctorDto which maps "National_ID1"
+            try
+            {
+                var url = BuildApiUrl($"Contacts/{doctorZohoId}");
+                _logger.LogInformation("Fetching doctor National ID from Contacts - DoctorZohoId: {Id}", doctorZohoId);
+
+                var response = await client.GetAsync(url);
+                var responseContent = await response.Content.ReadAsStringAsync();
+
+                if (response.IsSuccessStatusCode && !string.IsNullOrWhiteSpace(responseContent))
+                {
+                    var result = JsonSerializer.Deserialize<ZohoApiResponse<ZohoDoctorDto>>(responseContent, options);
+                    var nationalId = result?.Data?.FirstOrDefault()?.NationalId2;
+                    if (!string.IsNullOrEmpty(nationalId))
+                    {
+                        _logger.LogInformation("Retrieved National ID {NationalId} from Contacts for doctor {DoctorZohoId}", nationalId, doctorZohoId);
+                        return nationalId;
+                    }
+                    _logger.LogWarning("Doctor {DoctorZohoId} found in Contacts but National_ID1 is empty", doctorZohoId);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error fetching doctor from Contacts");
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -1755,9 +1859,18 @@ namespace SalamTech.BLL.Services
 
             try
             {
-                var day = await _dayRepository
-                    .Where(x => x.Name == dayName || x.NameAr == dayName)
-                    .FirstOrDefaultAsync();
+                // Zoho returns "Monday/الاثنين" format — split and try each part
+                var parts = dayName.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                Day day = null;
+                foreach (var part in parts)
+                {
+                    day = await _dayRepository
+                        .Where(x => x.Name == part || x.NameAr == part)
+                        .FirstOrDefaultAsync();
+                    if (day != null)
+                        break;
+                }
 
                 if (day == null)
                 {
@@ -1817,60 +1930,42 @@ namespace SalamTech.BLL.Services
                 // Step 1: Get clinic ZohoId and link to HealthEntity
                 var clinicZohoId = zohoSchedule.GetClinicZohoId();
                 if (string.IsNullOrEmpty(clinicZohoId))
-                {
-                    _logger.LogWarning("No Clinic ZohoId found in Zoho schedule {ScheduleId}", zohoSchedule.Id);
-                    return null;
-                }
+                    throw new InvalidOperationException($"Step 1 failed: Clinic lookup has no ZohoId in schedule {zohoSchedule.Id}. Clinic field may be empty in Zoho.");
 
                 var clinicId = await LinkClinicByZohoIdAsync(clinicZohoId);
                 if (!clinicId.HasValue)
-                {
-                    _logger.LogWarning("Could not link Clinic ZohoId {ClinicZohoId} to HealthEntity", clinicZohoId);
-                    return null;
-                }
+                    throw new InvalidOperationException($"Step 1 failed: No HealthEntity found with ZohoRecordId='{clinicZohoId}' (ClinicName='{zohoSchedule.GetClinicName()}'). Run CreateHealthEntity for this clinic first.");
 
                 // Step 2: Get doctor ZohoId, fetch National ID, and link to Doctor
                 var doctorZohoId = zohoSchedule.GetDoctorZohoId();
                 if (string.IsNullOrEmpty(doctorZohoId))
-                {
-                    _logger.LogWarning("No Doctor ZohoId found in Zoho schedule {ScheduleId}", zohoSchedule.Id);
-                    return null;
-                }
+                    throw new InvalidOperationException($"Step 2 failed: Doctor lookup has no ZohoId in schedule {zohoSchedule.Id}. Doctor field may be empty in Zoho.");
 
                 var doctorId = await LinkDoctorByNationalIdAsync(doctorZohoId);
                 if (!doctorId.HasValue)
-                {
-                    _logger.LogWarning("Could not link Doctor ZohoId {DoctorZohoId} to Doctor", doctorZohoId);
-                    return null;
-                }
+                    throw new InvalidOperationException($"Step 2 failed: Could not resolve Doctor from ZohoId='{doctorZohoId}' (DoctorName='{zohoSchedule.GetDoctorName()}'). National_ID1 may be missing in Contacts or doctor not found locally.");
 
                 // Step 3: Map day name to DayId
                 if (string.IsNullOrEmpty(zohoSchedule.Day))
-                {
-                    _logger.LogWarning("No Day specified in Zoho schedule {ScheduleId}", zohoSchedule.Id);
-                    return null;
-                }
+                    throw new InvalidOperationException($"Step 3 failed: Day field is empty in schedule {zohoSchedule.Id}.");
 
                 var dayId = await MapDayNameToDayIdAsync(zohoSchedule.Day);
                 if (!dayId.HasValue)
-                {
-                    _logger.LogWarning("Could not map Day name {DayName} to DayId", zohoSchedule.Day);
-                    return null;
-                }
+                    throw new InvalidOperationException($"Step 3 failed: Day '{zohoSchedule.Day}' not found in local Day table. Check Day names match Zoho values.");
 
                 // Step 4: Extract times from DateFrom and DateTo
                 var timeFrom = zohoSchedule.GetTimeFrom() ?? "09:00";
                 var timeTo = zohoSchedule.GetTimeTo() ?? "17:00";
+                var sessionPeriod = zohoSchedule.GetSessionPeriod() ?? (TimeSpan.Parse(timeFrom).Hours < 12 ? "AM" : "PM");
+
+                _logger.LogInformation("Schedule {ScheduleId} session period: {Period} ({TimeFrom}-{TimeTo})",
+                    zohoSchedule.Id, sessionPeriod, timeFrom, timeTo);
 
                 var timeFromSpan = TimeSpan.Parse(timeFrom);
                 var timeToSpan = TimeSpan.Parse(timeTo);
 
-                // Validate times
                 if (timeFromSpan >= timeToSpan)
-                {
-                    _logger.LogWarning("Invalid schedule times: TimeFrom {TimeFrom} >= TimeTo {TimeTo}", timeFrom, timeTo);
-                    return null;
-                }
+                    throw new InvalidOperationException($"Step 4 failed: TimeFrom ({timeFrom}) >= TimeTo ({timeTo}) for schedule {zohoSchedule.Id}.");
 
                 // Step 5: Get or create HealthEntityDoctor relationship
                 var healthEntityDoctor = await _healthEntityDoctorRepository
@@ -1881,13 +1976,20 @@ namespace SalamTech.BLL.Services
 
                 if (healthEntityDoctor == null)
                 {
-                    _logger.LogWarning("No HealthEntityDoctor relationship found for ClinicId {ClinicId} and DoctorId {DoctorId}", 
+                    _logger.LogInformation("No HealthEntityDoctor found for ClinicId {ClinicId} and DoctorId {DoctorId}. Creating...",
                         clinicId.Value, doctorId.Value);
-                    return null;
+                    healthEntityDoctor = new HealthEntityDoctor
+                    {
+                        HealthEntityId = clinicId.Value,
+                        DoctorId = doctorId.Value,
+                        Inactive = false
+                    };
+                    await _healthEntityDoctorRepository.AddAsync(healthEntityDoctor);
+                    _unitOfWork.Commit();
                 }
 
                 // Step 6: Get or create DoctorWorkingDay
-                var doctorWorkingDay = healthEntityDoctor.DoctorWorkingDays
+                var doctorWorkingDay = healthEntityDoctor.DoctorWorkingDays?
                     .FirstOrDefault(dwd => dwd.DayId == dayId.Value);
 
                 // Step 6.5: Get examination type ID from Zoho schedule name
@@ -1934,27 +2036,23 @@ namespace SalamTech.BLL.Services
                         DoctorWorkingDayTimes = new List<DoctorWorkingDayTime>()
                     };
                     await _doctorWorkingDayRepository.AddAsync(doctorWorkingDay);
-                    _logger.LogInformation("Created new DoctorWorkingDay for DayId {DayId}", dayId.Value);
+                    _unitOfWork.Commit(); // commit so doctorWorkingDay.Id is populated
+                    _logger.LogInformation("Created new DoctorWorkingDay {Id} for DayId {DayId}", doctorWorkingDay.Id, dayId.Value);
                 }
                 else if (doctorWorkingDay.DoctorMedicalExaminationTypeId != doctorMedType.Id)
                 {
                     doctorWorkingDay.DoctorMedicalExaminationTypeId = doctorMedType.Id;
                 }
 
-                // Step 7: Create or update DoctorWorkingDayTime
-                // Update only when a real match exists by ZohoScheduleId or Code
-                var hasZohoScheduleId = !string.IsNullOrWhiteSpace(zohoSchedule.Id);
-                var hasCode = !string.IsNullOrWhiteSpace(zohoSchedule.Code);
-
-                var doctorWorkingDayTime = await _doctorWorkingDayTimeRepository
-                    .Where(x => x.DoctorWorkingDayId == doctorWorkingDay.Id &&
-                                ((hasZohoScheduleId && x.ZohoScheduleId == zohoSchedule.Id) ||
-                                 (hasCode && x.Code == zohoSchedule.Code)))
-                    .FirstOrDefaultAsync();
+                // Step 7: Find existing DoctorWorkingDayTime by ZohoScheduleId (global) so re-runs update
+                var doctorWorkingDayTime = !string.IsNullOrWhiteSpace(zohoSchedule.Id)
+                    ? await _doctorWorkingDayTimeRepository
+                        .Where(x => x.ZohoScheduleId == zohoSchedule.Id)
+                        .FirstOrDefaultAsync()
+                    : null;
 
                 if (doctorWorkingDayTime == null)
                 {
-                    // Create new
                     doctorWorkingDayTime = new DoctorWorkingDayTime
                     {
                         DoctorWorkingDayId = doctorWorkingDay.Id,
@@ -1964,25 +2062,25 @@ namespace SalamTech.BLL.Services
                         FollowUp_Fees = zohoSchedule.FollowUpFees ?? 0,
                         MaxNoOfPatients = zohoSchedule.MaxNumberOfPatients,
                         ZohoScheduleId = zohoSchedule.Id,
-                        Code = zohoSchedule.Code ?? zohoSchedule.Name,
+                        Code = zohoSchedule.Code ?? $"{zohoSchedule.Name}_{sessionPeriod}",
                         Inactive = false
                     };
-                    doctorWorkingDay.DoctorWorkingDayTimes.Add(doctorWorkingDayTime);
                     await _doctorWorkingDayTimeRepository.AddAsync(doctorWorkingDayTime);
-                    _logger.LogInformation("Created new DoctorWorkingDayTime for Zoho schedule {ScheduleId}", zohoSchedule.Id);
+                    _logger.LogInformation("Created DoctorWorkingDayTime for Zoho schedule {ScheduleId}", zohoSchedule.Id);
                 }
                 else
                 {
-                    // Update existing
+                    // Update existing — also re-link to correct working day if it changed
+                    doctorWorkingDayTime.DoctorWorkingDayId = doctorWorkingDay.Id;
                     doctorWorkingDayTime.TimeFrom = timeFromSpan;
                     doctorWorkingDayTime.TimeTo = timeToSpan;
                     doctorWorkingDayTime.Fees = zohoSchedule.Fees ?? 0;
                     doctorWorkingDayTime.FollowUp_Fees = zohoSchedule.FollowUpFees ?? 0;
                     doctorWorkingDayTime.MaxNoOfPatients = zohoSchedule.MaxNumberOfPatients;
                     doctorWorkingDayTime.ZohoScheduleId = zohoSchedule.Id;
-                    doctorWorkingDayTime.Code = zohoSchedule.Code ?? zohoSchedule.Name;
+                    doctorWorkingDayTime.Code = zohoSchedule.Code ?? $"{zohoSchedule.Name}_{sessionPeriod}";
                     doctorWorkingDayTime.Inactive = false;
-                    _logger.LogInformation("Updated existing DoctorWorkingDayTime {TimeId} for Zoho schedule {ScheduleId}", 
+                    _logger.LogInformation("Updated DoctorWorkingDayTime {TimeId} for Zoho schedule {ScheduleId}",
                         doctorWorkingDayTime.Id, zohoSchedule.Id);
                 }
 
@@ -1994,10 +2092,14 @@ namespace SalamTech.BLL.Services
 
                 return doctorWorkingDayTime.Id;
             }
+            catch (InvalidOperationException)
+            {
+                throw; // let step-failure messages surface to the controller
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error creating doctor clinic schedule from Zoho schedule {ScheduleId}", zohoSchedule?.Id);
-                return null;
+                throw new InvalidOperationException($"Unexpected error processing schedule {zohoSchedule?.Id}: {ex.Message}", ex);
             }
         }
 
@@ -2020,7 +2122,144 @@ namespace SalamTech.BLL.Services
             return createdIds;
         }
 
-  
+        public async Task<string> GetScheduleIdByPatientBookingAsync(string patientBookingId)
+        {
+            if (string.IsNullOrWhiteSpace(patientBookingId))
+                throw new ArgumentException("patientBookingId is required");
+
+            using var client = await GetAuthenticatedHttpClientAsync();
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            var url = BuildApiUrl($"CustomModule12/{patientBookingId}");
+            var response = await client.GetAsync(url);
+            if (!response.IsSuccessStatusCode)
+            {
+                var err = await response.Content.ReadAsStringAsync();
+                _logger.LogError("Failed to fetch Patient Booking {Id}. Status: {Status}, Body: {Body}", patientBookingId, response.StatusCode, err);
+                return null;
+            }
+
+            var body = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(body);
+            if (!doc.RootElement.TryGetProperty("data", out var dataArr)) return null;
+
+            var record = dataArr.EnumerateArray().FirstOrDefault();
+            if (record.ValueKind == JsonValueKind.Undefined) return null;
+
+            // Schedule is a lookup field - it's returned as an object with "id"
+            if (record.TryGetProperty("Schedule", out var scheduleProp))
+            {
+                if (scheduleProp.ValueKind == JsonValueKind.Object &&
+                    scheduleProp.TryGetProperty("id", out var idProp))
+                    return idProp.GetString();
+
+                if (scheduleProp.ValueKind == JsonValueKind.String)
+                    return scheduleProp.GetString();
+            }
+
+            _logger.LogWarning("Patient Booking {Id} has no Schedule linked", patientBookingId);
+            return null;
+        }
+
+        public async Task<List<string>> GenerateAndPushAppointmentSlotsAsync(string scheduleId)
+        {
+            if (string.IsNullOrWhiteSpace(scheduleId))
+                throw new ArgumentException("scheduleId is required");
+
+            var schedule = await GetScheduleByIdAsync(scheduleId);
+            if (schedule == null)
+                throw new InvalidOperationException($"Schedule {scheduleId} not found in Zoho");
+
+            if (!schedule.DateFrom.HasValue || !schedule.DateTo.HasValue)
+                throw new InvalidOperationException("Schedule is missing DateFrom or DateTo");
+
+            var maxPatients = schedule.MaxNumberOfPatients ?? 1;
+            if (maxPatients <= 0) maxPatients = 1;
+
+            var dateFrom = schedule.DateFrom.Value;
+            var dateTo   = schedule.DateTo.Value;
+            var totalMinutes = (dateTo - dateFrom).TotalMinutes;
+            var slotDuration = totalMinutes / maxPatients;
+
+            // حذف الـ slots القديمة للـ schedule ده
+            await DeleteExistingSlotsForScheduleAsync(scheduleId);
+
+            using var client = await GetAuthenticatedHttpClientAsync();
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            var slotLabels = new List<string>();
+            var records = new List<object>();
+
+            for (int i = 0; i < maxPatients; i++)
+            {
+                var slotTime = dateFrom.AddMinutes(i * slotDuration);
+                var label = slotTime.ToString("hh:mm tt");
+                slotLabels.Add(label);
+
+                records.Add(new
+                {
+                    Name       = label,
+                    Schedule   = new { id = scheduleId },
+                    Slot_Time  = slotTime.ToString("yyyy-MM-dd'T'HH:mm:sszzz"),
+                    Is_Booked  = false
+                });
+            }
+
+            // Batch بـ 100
+            const int batchSize = 100;
+            for (int b = 0; b < records.Count; b += batchSize)
+            {
+                var batch = records.Skip(b).Take(batchSize).ToList();
+                var payload = JsonSerializer.Serialize(new { data = batch });
+                var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                var url = BuildApiUrl("Appointment_Slots");
+                var response = await client.PostAsync(url, content);
+                if (!response.IsSuccessStatusCode)
+                {
+                    var body = await response.Content.ReadAsStringAsync();
+                    _logger.LogError("Failed to create slots batch. Status: {Status}, Body: {Body}", response.StatusCode, body);
+                }
+            }
+
+            _logger.LogInformation("Generated {Count} slots for schedule {ScheduleId}", slotLabels.Count, scheduleId);
+            return slotLabels;
+        }
+
+        private async Task DeleteExistingSlotsForScheduleAsync(string scheduleId)
+        {
+            using var client = await GetAuthenticatedHttpClientAsync();
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            try
+            {
+                var criteria = $"(Schedule:equals:{scheduleId})";
+                var url = BuildApiUrl($"Appointment_Slots/search?criteria={Uri.EscapeDataString(criteria)}&per_page=200");
+                var response = await client.GetAsync(url);
+                if (!response.IsSuccessStatusCode) return;
+
+                var body = await response.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(body);
+                if (!doc.RootElement.TryGetProperty("data", out var dataArr)) return;
+
+                var ids = dataArr.EnumerateArray()
+                    .Select(r => r.TryGetProperty("id", out var idProp) ? idProp.GetString() : null)
+                    .Where(id => id != null)
+                    .ToList();
+
+                if (!ids.Any()) return;
+
+                var idsParam = string.Join(",", ids);
+                var deleteUrl = BuildApiUrl($"Appointment_Slots?ids={idsParam}");
+                await client.DeleteAsync(deleteUrl);
+
+                _logger.LogInformation("Deleted {Count} existing slots for schedule {ScheduleId}", ids.Count, scheduleId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Error deleting existing slots for schedule {ScheduleId}", scheduleId);
+            }
+        }
+
         public async Task<string> RefreshAccessTokenAsync()
         {
             _accessToken = null;

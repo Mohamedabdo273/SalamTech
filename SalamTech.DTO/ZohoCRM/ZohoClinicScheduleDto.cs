@@ -20,7 +20,7 @@ namespace SalamTech.DTO.ZohoCRM
         /// Clinic lookup - connects to HealthEntity (e.g., clinic branch)
         /// Must be matched to local HealthEntity.Id using ZohoId
         /// </summary>
-        [JsonPropertyName("Lookup_1")]
+        [JsonPropertyName("Clinic")]
         public ZohoLookupDto Clinic { get; set; }
 
         /// <summary>
@@ -38,25 +38,27 @@ namespace SalamTech.DTO.ZohoCRM
         public string DoctorNationalId { get; set; }
 
         /// <summary>
-        /// Schedule start date and time
-        /// Will extract only the time portion (HH:mm) for TimeFrom
+        /// Schedule start date and time.
+        /// Stored as DateTimeOffset to preserve the original timezone offset from Zoho
+        /// (e.g. +02:00 for Cairo). Using DateTime? would silently convert to UTC and
+        /// lose 2 hours, causing wrong TimeFrom values.
         /// </summary>
         [JsonPropertyName("DateFrom")]
-        public DateTime? DateFrom { get; set; }
+        public DateTimeOffset? DateFrom { get; set; }
 
         /// <summary>
-        /// Schedule end date and time
-        /// Will extract only the time portion (HH:mm) for TimeTo
+        /// Schedule end date and time.
+        /// Stored as DateTimeOffset to preserve the original timezone offset from Zoho.
         /// </summary>
         [JsonPropertyName("DateTo")]
-        public DateTime? DateTo { get; set; }
+        public DateTimeOffset? DateTo { get; set; }
 
         /// <summary>
         /// Day of week (Pick List)
         /// Values: "Saturday", "Sunday", "Monday", etc.
         /// Will be matched to local Day table to get DayId
         /// </summary>
-        [JsonPropertyName("Pick_List_1")]
+        [JsonPropertyName("Day")]
         public string Day { get; set; }
 
         /// <summary>
@@ -98,7 +100,7 @@ namespace SalamTech.DTO.ZohoCRM
 
 
         /// </summary>
-        [JsonPropertyName("Pick_List_11")]
+        [JsonPropertyName("Service")]
         public string ExaminationType { get; set; }
         /// <summary>
         /// Primary email address
@@ -157,20 +159,20 @@ namespace SalamTech.DTO.ZohoCRM
         // Helper methods for extracting time values
 
         /// <summary>
-        /// Extracts time portion from DateFrom (HH:mm format)
+        /// Returns the time portion (HH:mm) in the original Zoho timezone offset.
+        /// Using .ToString("HH:mm") on DateTimeOffset gives the offset-local hour,
+        /// so 16:00+02:00 returns "16:00" (not UTC "14:00").
         /// </summary>
-        public string GetTimeFrom()
-        {
-            return DateFrom?.ToString("HH:mm") ?? null;
-        }
+        public string GetTimeFrom() => DateFrom?.ToString("HH:mm");
+        public string GetTimeTo() => DateTo?.ToString("HH:mm");
 
         /// <summary>
-        /// Extracts time portion from DateTo (HH:mm format)
+        /// Returns "AM" if session starts before 12:00, "PM" otherwise.
+        /// Derived from DateFrom hour in the original Zoho timezone offset.
         /// </summary>
-        public string GetTimeTo()
-        {
-            return DateTo?.ToString("HH:mm") ?? null;
-        }
+        public string GetSessionPeriod() => DateFrom.HasValue
+            ? (DateFrom.Value.Hour < 12 ? "AM" : "PM")
+            : null;
 
         /// <summary>
         /// Returns clinic ZohoId from lookup

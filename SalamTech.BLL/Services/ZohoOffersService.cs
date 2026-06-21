@@ -194,11 +194,7 @@ namespace SalamTech.BLL.Services
 
                         clinicLookupId = NormalizeLookupIdForZoho(clinicLookupId, "ClinicName", offer.Id);
 
-                        var doctorLookupId = await ResolveLookupIdAsync(
-                            DoctorLookupModuleApiName,
-                            doctor?.ZohoId,
-                            doctor?.Code,
-                            "Code");
+                        var doctorLookupId = await ResolveDoctorLookupIdAsync(doctor?.ZohoId, doctor?.NationalId);
 
                         doctorLookupId = NormalizeLookupIdForZoho(doctorLookupId, "Doctor_offer", offer.Id);
 
@@ -237,9 +233,30 @@ namespace SalamTech.BLL.Services
                             continue;
                         }
 
-                        item.Success = true;
-                        item.Message = "Pushed";
                         item.ZohoId = ExtractZohoRecordIdFromUpsertResponse(responseBody);
+
+                        // Push all gallery images as Zoho Attachments
+                        if (!string.IsNullOrWhiteSpace(item.ZohoId))
+                        {
+                            var galleryImages = _healthEntityOfferImagesRepository.GetAllAsNoTracking()
+                                .Where(x => x.HealthEntity_OffersId == offer.Id)
+                                .Select(x => x.ImageURL)
+                                .Where(url => !string.IsNullOrWhiteSpace(url))
+                                .ToList();
+
+                            var attachResult = await PushAttachmentsToZohoAsync(OffersModuleApiName, item.ZohoId, galleryImages);
+                            item.AttachmentsPushed = attachResult.Pushed;
+                            item.AttachmentsFailed = attachResult.Failed;
+
+                            if (attachResult.Failed > 0)
+                                _logger.LogWarning("Offer {OfferId}: {Failed}/{Total} attachments failed to upload to Zoho record {ZohoId}",
+                                    offer.Id, attachResult.Failed, galleryImages.Count, item.ZohoId);
+                        }
+
+                        item.Success = true;
+                        item.Message = item.AttachmentsFailed > 0
+                            ? $"Pushed with {item.AttachmentsFailed} attachment(s) failed"
+                            : "Pushed";
                         result.SuccessCount++;
                         result.Items.Add(item);
                     }
@@ -268,6 +285,56 @@ namespace SalamTech.BLL.Services
         {
             _sharedAccessToken = null;
             return await GetAccessTokenAsync();
+        }
+
+        private async Task<(int Pushed, int Failed)> PushAttachmentsToZohoAsync(
+            string moduleApiName, string zohoRecordId, IEnumerable<string> imageUrls)
+        {
+            int pushed = 0, failed = 0;
+
+            foreach (var imageUrl in imageUrls)
+            {
+                try
+                {
+                    var (bytes, fileName, contentType) = await ResolveFileContentForZohoUploadAsync(imageUrl, "attachment");
+                    if (bytes == null || bytes.Length == 0)
+                    {
+                        _logger.LogWarning("Could not download attachment image: {Url}", imageUrl);
+                        failed++;
+                        continue;
+                    }
+
+                    var url = BuildApiUrl($"{moduleApiName}/{zohoRecordId}/attachments");
+                    using var client = await GetAuthenticatedHttpClientAsync();
+                    using var form = new MultipartFormDataContent();
+                    var fileContent = new ByteArrayContent(bytes);
+                    fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+                    form.Add(fileContent, "file", fileName);
+
+                    var response = await client.PostAsync(url, form);
+
+                    if (response.IsSuccessStatusCode)
+                    {
+                        pushed++;
+                        _logger.LogInformation("Uploaded attachment {FileName} to Zoho record {ZohoId}", fileName, zohoRecordId);
+                    }
+                    else
+                    {
+                        var body = await response.Content.ReadAsStringAsync();
+                        _logger.LogWarning("Attachment upload failed for {Url}. Status={Status}, Body={Body}",
+                            imageUrl, response.StatusCode,
+                            body.Length > 500 ? body.Substring(0, 500) : body);
+                        failed++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Exception uploading attachment {Url}", imageUrl);
+                    failed++;
+                }
+            }
+
+            return (pushed, failed);
         }
 
         private async Task<(bool ok, string responseBody)> PushOfferRecordWithRetryAsync(ZohoOfferRecordPushDto payload)
@@ -322,6 +389,36 @@ namespace SalamTech.BLL.Services
                 string.IsNullOrWhiteSpace(responseBody) ? "(empty)" : (responseBody.Length > 1200 ? responseBody.Substring(0, 1200) + "..." : responseBody));
 
             return (false, responseBody);
+        }
+
+        /// <summary>
+        /// Resolves the Zoho record ID for a doctor in CustomModule22.
+        /// Priority: stored ZohoId → search by National_ID → search by Code.
+        /// </summary>
+        private async Task<string> ResolveDoctorLookupIdAsync(string doctorZohoId, string nationalId)
+        {
+            // 1. Try stored ZohoId directly
+            if (IsLikelyZohoRecordId(doctorZohoId))
+            {
+                if (await CheckRecordExistsAsync(DoctorLookupModuleApiName, doctorZohoId))
+                    return doctorZohoId;
+
+                _logger.LogWarning("Doctor ZohoId {ZohoId} not found in CustomModule22, falling back to National_ID search", doctorZohoId);
+            }
+
+            // 2. Search by National_ID (the unique identifier in CustomModule22)
+            if (!string.IsNullOrWhiteSpace(nationalId))
+            {
+                var foundById = await SearchRecordIdByCodeAsync(DoctorLookupModuleApiName, "National_ID", nationalId);
+                if (IsLikelyZohoRecordId(foundById) && await CheckRecordExistsAsync(DoctorLookupModuleApiName, foundById))
+                {
+                    _logger.LogInformation("Resolved doctor in CustomModule22 by National_ID={NationalId} → ZohoId={ZohoId}", nationalId, foundById);
+                    return foundById;
+                }
+            }
+
+            _logger.LogWarning("Could not resolve doctor in CustomModule22. ZohoId={ZohoId}, NationalId={NationalId}", doctorZohoId, nationalId);
+            return null;
         }
 
         private async Task<string> ResolveLookupIdAsync(string moduleApiName, string zohoId, string code, string codeFieldApiName)

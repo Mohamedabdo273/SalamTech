@@ -1,5 +1,8 @@
 ﻿using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 using SalamTech.DTO.ZohoCRM;
 using SalamTech.DTO;
 using System;
@@ -32,6 +35,7 @@ namespace SalamTech.BLL.Services
         private readonly IRepository<SalamTech.Core.Entities.User> _userRepository;
         private readonly IRepository<Poly_owner> _polyOwnerRepository;
         private readonly IRepository<Poly_info> _polyInfoRepository;
+        private readonly IConfiguration _configuration;
 
         private static string _sharedAccessToken;
         private static DateTime _sharedTokenExpiryTime;
@@ -39,7 +43,18 @@ namespace SalamTech.BLL.Services
         private static DateTime _sharedLastTokenRefreshTime = DateTime.MinValue;
 
         private const string DefaultPolyClinicModule = "CustomModule1";
-        private const string PolyClinicFields = "id,BackNationalIdImage,BackPhoto,Code,Commercial_register_number,FrontNationalIdImage,FrontPhoto,Full_Name,Full_NameAr,Mobile_1,Mobile_2,National_ID,Password,UserPhone,UserEmail,Title_In_English,Title_In_Arabic,Tax_identification_number,PolyPhone,PolyEmail,Name,Pick_List_1";
+        private const string PolyClinicFields =
+            "id,Code,Name,Full_NameAr,Title_In_English,Title_In_Arabic," +
+            "National_ID,National_ID_Owner,National_ID_Owner1," +
+            "Mobile_2,PolyPhone,UserPhone,UserEmail,PolyEmail,Password," +
+            "Commercial_register_number,Tax_identification_number," +
+            // File/Image uploads
+            "FrontPhoto,BackPhoto," +
+            "FrontNationalIdImage,BackNationalIdImage," +
+            "Front_National_ID_Owner,Back_National_ID_Owner," +
+            "Tax_identification_Photo,Commercial_register_Photo," +
+            "Record_Image,National_ID_Owner1," +
+            "StatusPoly";
         private static string _resolvedPolyClinicModule;
 
         public PolyClinicService(
@@ -51,7 +66,8 @@ namespace SalamTech.BLL.Services
             IUnitOfWork unitOfWork,
             IRepository<SalamTech.Core.Entities.User> userRepository,
             IRepository<Poly_owner> polyOwnerRepository,
-            IRepository<Poly_info> polyInfoRepository)
+            IRepository<Poly_info> polyInfoRepository,
+            IConfiguration configuration)
         {
             _logger = logger;
             _httpClientFactory = httpClientFactory;
@@ -62,6 +78,7 @@ namespace SalamTech.BLL.Services
             _userRepository = userRepository;
             _polyOwnerRepository = polyOwnerRepository;
             _polyInfoRepository = polyInfoRepository;
+            _configuration = configuration;
         }
 
         private async Task<string> GetAccessTokenAsync()
@@ -408,7 +425,7 @@ namespace SalamTech.BLL.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error fetching PolyClinic by ZohoId: {ZohoId}", zohoId);
-                return null;
+                throw; // surface the real error instead of returning null (misleading 404)
             }
         }
 
@@ -472,7 +489,7 @@ namespace SalamTech.BLL.Services
 
             try
             {
-                var userPhone = FirstNonEmpty(record.UserPhone, record.PolyPhone, record.Mobile1, record.Mobile2);
+                var userPhone = FirstNonEmpty(record.UserPhone, record.PolyPhone, record.Mobile2);
                 var userEmail = FirstNonEmpty(record.UserEmail, record.PolyEmail);
                 var userName = ResolveFirstName(record);
                 var password = string.IsNullOrWhiteSpace(record.Password) ? GenerateTempPassword() : record.Password;
@@ -553,13 +570,18 @@ namespace SalamTech.BLL.Services
                         UserType = 4,
                         Name = record.FullName,
                         NameAr = record.FullNameAr,
-                        IdNumber = record.NationalId,
-                        Email = record.PolyEmail,
+                        IdNumber = record.NationalIdAdmin,
+                        Email = FirstNonEmpty(record.UserEmail, record.PolyEmail),
                         Phone = record.PolyPhone,
-                        Mobile1 = record.Mobile1,
+                        Mobile1 = record.Mobile2,
                         Mobile2 = record.Mobile2,
-                        IdImageFront = GetImagePath(downloadedImages, "FrontNationalIdImage"),
-                        IdImageBack = GetImagePath(downloadedImages, "BackNationalIdImage"),
+                        IdImageFront = FirstNonEmpty(
+                            GetImagePath(downloadedImages, "Front_National_ID_Owner"),
+                            GetImagePath(downloadedImages, "FrontNationalIdImage"),
+                            GetImagePath(downloadedImages, "National_ID_Owner1")),
+                        IdImageBack = FirstNonEmpty(
+                            GetImagePath(downloadedImages, "Back_National_ID_Owner"),
+                            GetImagePath(downloadedImages, "BackNationalIdImage")),
                         Inactive = false,
                         IsDeleted = false
                     };
@@ -570,20 +592,30 @@ namespace SalamTech.BLL.Services
                 {
                     owner.Name = record.FullName;
                     owner.NameAr = record.FullNameAr;
-                    owner.IdNumber = record.NationalId;
-                    owner.Email = record.PolyEmail;
+                    owner.IdNumber = record.NationalIdAdmin;
+                    owner.Email = FirstNonEmpty(record.UserEmail, record.PolyEmail);
                     owner.Phone = record.PolyPhone;
-                    owner.Mobile1 = record.Mobile1;
+                    owner.Mobile1 = record.Mobile2;
                     owner.Mobile2 = record.Mobile2;
                     owner.UserType = 4;
 
-                    var ownerFront = GetImagePath(downloadedImages, "FrontNationalIdImage");
+                    _logger.LogInformation("downloadedImages keys: [{Keys}]", string.Join(", ", downloadedImages.Keys));
+
+                    var ownerFront = FirstNonEmpty(
+                        GetImagePath(downloadedImages, "Front_National_ID_Owner"),
+                        GetImagePath(downloadedImages, "FrontNationalIdImage"),
+                        GetImagePath(downloadedImages, "National_ID_Owner1"));
+                    _logger.LogInformation("ownerFront = {V}", ownerFront ?? "<null>");
                     if (!string.IsNullOrWhiteSpace(ownerFront))
                         owner.IdImageFront = ownerFront;
 
-                    var ownerBack = GetImagePath(downloadedImages, "BackNationalIdImage");
+                    var ownerBack = FirstNonEmpty(
+                        GetImagePath(downloadedImages, "Back_National_ID_Owner"),
+                        GetImagePath(downloadedImages, "BackNationalIdImage"));
+                    _logger.LogInformation("ownerBack = {V}", ownerBack ?? "<null>");
                     if (!string.IsNullOrWhiteSpace(ownerBack))
                         owner.IdImageBack = ownerBack;
+
                 }
 
                 _unitOfWork.Commit();
@@ -603,8 +635,12 @@ namespace SalamTech.BLL.Services
                         NameAr = record.TitleInArabic,
                         CommercialRecNo = record.CommercialRegisterNumber,
                         TaxCertificateNo = record.TaxIdentificationNumber,
-                        TaxCertificateImage1 = GetImagePath(downloadedImages, "FrontPhoto"),
-                        TaxCertificateImage2 = GetImagePath(downloadedImages, "BackPhoto"),
+                        TaxCertificateImage1 = FirstNonEmpty(
+                            GetImagePath(downloadedImages, "Tax_identification_Photo"),
+                            GetImagePath(downloadedImages, "FrontPhoto")),
+                        TaxCertificateImage2 = FirstNonEmpty(
+                            GetImagePath(downloadedImages, "Commercial_register_Photo"),
+                            GetImagePath(downloadedImages, "BackPhoto")),
                         OwnerID = owner.Id,
                         Status = statusId,
                         Code = Guid.NewGuid(),
@@ -624,13 +660,17 @@ namespace SalamTech.BLL.Services
                     info.OwnerID = owner.Id;
                     info.Status = statusId;
 
-                    var frontPhoto = GetImagePath(downloadedImages, "FrontPhoto");
-                    if (!string.IsNullOrWhiteSpace(frontPhoto))
-                        info.TaxCertificateImage1 = frontPhoto;
+                    var taxPhoto = FirstNonEmpty(
+                        GetImagePath(downloadedImages, "Tax_identification_Photo"),
+                        GetImagePath(downloadedImages, "FrontPhoto"));
+                    if (!string.IsNullOrWhiteSpace(taxPhoto))
+                        info.TaxCertificateImage1 = taxPhoto;
 
-                    var backPhoto = GetImagePath(downloadedImages, "BackPhoto");
-                    if (!string.IsNullOrWhiteSpace(backPhoto))
-                        info.TaxCertificateImage2 = backPhoto;
+                    var commPhoto = FirstNonEmpty(
+                        GetImagePath(downloadedImages, "Commercial_register_Photo"),
+                        GetImagePath(downloadedImages, "BackPhoto"));
+                    if (!string.IsNullOrWhiteSpace(commPhoto))
+                        info.TaxCertificateImage2 = commPhoto;
                 }
 
                 _unitOfWork.Commit();
@@ -660,10 +700,16 @@ namespace SalamTech.BLL.Services
 
             return new List<ZohoFileUploadRefDto>
             {
-                ExtractFileUploadReference("FrontPhoto", polyClinic.FrontPhoto),
-                ExtractFileUploadReference("BackPhoto", polyClinic.BackPhoto),
-                ExtractFileUploadReference("FrontNationalIdImage", polyClinic.FrontNationalIdImage),
-                ExtractFileUploadReference("BackNationalIdImage", polyClinic.BackNationalIdImage)
+                ExtractFileUploadReference("FrontPhoto",               polyClinic.FrontPhoto),
+                ExtractFileUploadReference("BackPhoto",                polyClinic.BackPhoto),
+                ExtractFileUploadReference("Commercial_register_Photo",polyClinic.CommercialRegisterPhoto),
+                ExtractFileUploadReference("Tax_identification_Photo", polyClinic.TaxIdentificationPhoto),
+                ExtractFileUploadReference("FrontNationalIdImage",     polyClinic.FrontNationalIdImage),
+                ExtractFileUploadReference("BackNationalIdImage",      polyClinic.BackNationalIdImage),
+                ExtractFileUploadReference("Front_National_ID_Owner",  polyClinic.FrontNationalIdAdmin),
+                ExtractFileUploadReference("Back_National_ID_Owner",   polyClinic.BackNationalIdAdmin),
+                ExtractFileUploadReference("National_ID_Owner1",       polyClinic.NationalIdOwnerFile),
+                ExtractFileUploadReference("Record_Image",             polyClinic.RecordImage),
             }.Where(x => x != null &&
                         (!string.IsNullOrWhiteSpace(x.DownloadUrl) ||
                          !string.IsNullOrWhiteSpace(x.FileId) ||
@@ -684,15 +730,26 @@ namespace SalamTech.BLL.Services
                 if (normalized.ValueKind == JsonValueKind.Array && normalized.GetArrayLength() > 0)
                     normalized = normalized[0];
 
+                // Image Upload fields return a plain URL string
+                if (normalized.ValueKind == JsonValueKind.String)
+                {
+                    var urlValue = normalized.GetString();
+                    return new ZohoFileUploadRefDto
+                    {
+                        FieldApiName = fieldApiName,
+                        DownloadUrl = urlValue
+                    };
+                }
+
                 if (normalized.ValueKind != JsonValueKind.Object)
                     return new ZohoFileUploadRefDto { FieldApiName = fieldApiName };
 
                 return new ZohoFileUploadRefDto
                 {
                     FieldApiName = fieldApiName,
-                    FieldsAttachmentId = GetJsonStringProp(normalized, "fields_attachment_id", "attachment_Id"),
-                    FileId = GetJsonStringProp(normalized, "file_id", "fileId"),
-                    DownloadUrl = GetJsonStringProp(normalized, "download_url", "downloadUrl")
+                    FieldsAttachmentId = GetJsonStringPropCI(normalized, "fields_attachment_id", "attachment_Id"),
+                    FileId = GetJsonStringPropCI(normalized, "file_id", "fileId", "File_Id", "FileId"),
+                    DownloadUrl = GetJsonStringPropCI(normalized, "download_url", "downloadUrl", "Download_Url")
                 };
             }
             catch
@@ -710,19 +767,52 @@ namespace SalamTech.BLL.Services
 
             var fields = new List<(string FieldApiName, object Value)>
             {
-                ("BackNationalIdImage", polyClinic.BackNationalIdImage),
-                ("BackPhoto", polyClinic.BackPhoto),
-                ("FrontNationalIdImage", polyClinic.FrontNationalIdImage),
-                ("FrontPhoto", polyClinic.FrontPhoto)
+                // Commercial & Tax docs
+                ("FrontPhoto",               polyClinic.FrontPhoto),
+                ("BackPhoto",                polyClinic.BackPhoto),
+                ("Commercial_register_Photo",polyClinic.CommercialRegisterPhoto),
+                ("Tax_identification_Photo", polyClinic.TaxIdentificationPhoto),
+                // Owner national ID
+                ("FrontNationalIdImage",     polyClinic.FrontNationalIdImage),
+                ("BackNationalIdImage",      polyClinic.BackNationalIdImage),
+                // Admin national ID
+                ("Front_National_ID_Owner",  polyClinic.FrontNationalIdAdmin),
+                ("Back_National_ID_Owner",   polyClinic.BackNationalIdAdmin),
+                // Other
+                ("National_ID_Owner1",       polyClinic.NationalIdOwnerFile),
+                ("Record_Image",             polyClinic.RecordImage),
             };
 
             foreach (var field in fields)
             {
+                if (field.Value == null)
+                {
+                    _logger.LogDebug("PolyClinic image field '{Field}' is null — skipping.", field.FieldApiName);
+                    continue;
+                }
+
                 var reference = ExtractFileUploadReference(field.FieldApiName, field.Value);
+                _logger.LogInformation(
+                    "PolyClinic image extract '{Field}': DownloadUrl={DUrl}, FileId={FId}, AttachmentId={AId}",
+                    field.FieldApiName,
+                    reference?.DownloadUrl ?? "<null>",
+                    reference?.FileId ?? "<null>",
+                    reference?.FieldsAttachmentId ?? "<null>");
+
                 var savedPath = await DownloadAndSavePolyClinicFileAsync(polyClinic.Id, field.FieldApiName, reference);
                 if (!string.IsNullOrWhiteSpace(savedPath))
+                {
+                    _logger.LogInformation("PolyClinic image '{Field}' uploaded → {Path}", field.FieldApiName, savedPath);
                     result[field.FieldApiName] = savedPath;
+                }
+                else
+                {
+                    _logger.LogWarning("PolyClinic image '{Field}' download/upload failed or returned empty.", field.FieldApiName);
+                }
             }
+
+            _logger.LogInformation("PolyClinic image downloads complete. Saved: {Count} fields: {Keys}",
+                result.Count, string.Join(", ", result.Keys));
 
             return result;
         }
@@ -772,7 +862,7 @@ namespace SalamTech.BLL.Services
                     return null;
                 }
 
-                return await SaveResponseToDiskAsync(response, fieldApiName);
+                return await SaveResponseToAzureBlobAsync(response, fieldApiName);
             }
             catch (Exception ex)
             {
@@ -797,7 +887,7 @@ namespace SalamTech.BLL.Services
                     return null;
                 }
 
-                return await SaveResponseToDiskAsync(response, fieldApiName);
+                return await SaveResponseToAzureBlobAsync(response, fieldApiName);
             }
             catch (Exception ex)
             {
@@ -825,7 +915,7 @@ namespace SalamTech.BLL.Services
                     return null;
                 }
 
-                return await SaveResponseToDiskAsync(response, fieldApiName);
+                return await SaveResponseToAzureBlobAsync(response, fieldApiName);
             }
             catch (Exception ex)
             {
@@ -835,25 +925,41 @@ namespace SalamTech.BLL.Services
             }
         }
 
-        private async Task<string> SaveResponseToDiskAsync(HttpResponseMessage response, string fieldApiName)
+        private async Task<string> SaveResponseToAzureBlobAsync(HttpResponseMessage response, string fieldApiName)
         {
-            var relativeFolder = ResolveFolderForField(fieldApiName);
-            var pathToSave = Path.Combine(ResolveImageStorageBasePath(), relativeFolder);
-            Directory.CreateDirectory(pathToSave);
-
-            var extension = GetExtensionFromResponse(response);
-            var fileName = $"{fieldApiName}_{Guid.NewGuid():N}{extension}";
-            var fullPath = Path.Combine(pathToSave, fileName);
-            var dbPath = $"/{relativeFolder.Replace("\\", "/")}/{fileName}";
-
-            await using (var output = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            await using (var input = await response.Content.ReadAsStreamAsync())
+            var connectionString = _configuration["AzureBlob:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connectionString))
             {
-                await input.CopyToAsync(output);
+                _logger.LogWarning("AzureBlob:ConnectionString not configured. Cannot upload {Field}.", fieldApiName);
+                return null;
             }
 
-            return ImagePathHelper.ToBlobImageUrl(dbPath.Replace("\\", "/"));
+            var containerName = _configuration["AzureBlob:ContainerName"] ?? "images";
+            var extension = GetExtensionFromResponse(response);
+            var blobFolder = ResolveBlobFolderForField(fieldApiName);
+            var blobPath = $"{blobFolder}/{fieldApiName}_{Guid.NewGuid():N}{extension}";
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+
+            var containerClient = new BlobContainerClient(connectionString, containerName);
+            await containerClient.CreateIfNotExistsAsync(PublicAccessType.Blob);
+
+            var blobClient = containerClient.GetBlobClient(blobPath);
+            await using var stream = await response.Content.ReadAsStreamAsync();
+            await blobClient.UploadAsync(stream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders { ContentType = contentType }
+            });
+
+            return blobClient.Uri.ToString();
         }
+
+        private static string ResolveBlobFolderForField(string fieldApiName) => fieldApiName switch
+        {
+            "Front_National_ID_Owner" or "Back_National_ID_Owner"
+            or "FrontNationalIdImage"  or "BackNationalIdImage"
+            or "National_ID_Owner1"                                => "HealthEntity/Poly_Owner",
+            _                                                      => "HealthEntity/Poly_Info"
+        };
 
         private static string ResolveFolderForField(string fieldApiName)
         {
@@ -921,7 +1027,7 @@ namespace SalamTech.BLL.Services
 
         private static string ResolveFirstName(ZohoPolyClinicDto record)
         {
-            var source = FirstNonEmpty(record?.FullName, record?.Name, record?.TitleInEnglish, "PolyClinic");
+            var source = FirstNonEmpty(record?.FullName, record?.TitleInEnglish, "PolyClinic");
             if (string.IsNullOrWhiteSpace(source))
                 return "PolyClinic";
 
@@ -941,15 +1047,22 @@ namespace SalamTech.BLL.Services
             if (string.IsNullOrWhiteSpace(statusText))
                 return null;
 
-            var value = statusText.Trim().ToLowerInvariant();
-            return value switch
+            // Zoho values may be bilingual e.g. "Approved/الموافقة" — check each part
+            var parts = statusText.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            foreach (var part in parts)
             {
-                "approve" => 1,
-                "reject" => 2,
-                "inactive" => 3,
-                "in review" => 4,
-                _ => null
-            };
+                var value = part.Trim().ToLowerInvariant();
+                var mapped = value switch
+                {
+                    "approved" or "approve" or "الموافقة"     => (int?)1,
+                    "rejected" or "reject"  or "مرفوض"        => (int?)2,
+                    "in active" or "inactive" or "غير مفعل"   => (int?)3,
+                    "in review" or "في المراجعة"              => (int?)4,
+                    _ => null
+                };
+                if (mapped.HasValue) return mapped;
+            }
+            return null;
         }
 
         private static string GetImagePath(Dictionary<string, string> images, string key)
@@ -969,14 +1082,26 @@ namespace SalamTech.BLL.Services
         }
 
         private static string GetJsonStringProp(JsonElement obj, params string[] names)
+            => GetJsonStringPropCI(obj, names);
+
+        /// <summary>Case-insensitive property lookup across multiple candidate names.</summary>
+        private static string GetJsonStringPropCI(JsonElement obj, params string[] names)
         {
             if (obj.ValueKind != JsonValueKind.Object)
                 return null;
 
+            // First pass: exact match (fast)
             foreach (var name in names)
-            {
                 if (obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String)
                     return prop.GetString();
+
+            // Second pass: case-insensitive scan
+            foreach (var kv in obj.EnumerateObject())
+            {
+                if (kv.Value.ValueKind != JsonValueKind.String) continue;
+                foreach (var name in names)
+                    if (string.Equals(kv.Name, name, StringComparison.OrdinalIgnoreCase))
+                        return kv.Value.GetString();
             }
 
             return null;

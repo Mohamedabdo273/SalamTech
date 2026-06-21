@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Appointment Slots</title>
+  <script src="https://live.zwidgets.com/js-sdk/1.2/ZohoEmbededAppSDK.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; padding: 16px; background: #f5f7fa; }
+
+    h3 { color: #333; margin-bottom: 12px; font-size: 15px; }
+
+    #slots-container {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .slot-btn {
+      padding: 8px 16px;
+      border: 2px solid #1a73e8;
+      background: #fff;
+      color: #1a73e8;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.2s;
+    }
+
+    .slot-btn:hover { background: #1a73e8; color: #fff; }
+
+    .slot-btn.selected { background: #1a73e8; color: #fff; font-weight: bold; }
+
+    #status {
+      margin-top: 14px;
+      font-size: 13px;
+      color: #555;
+    }
+
+    #status.error { color: #d32f2f; }
+    #status.success { color: #2e7d32; }
+
+    #loading { color: #888; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h3>اختر ميعاد</h3>
+  <div id="loading">جاري تحميل المواعيد...</div>
+  <div id="slots-container" style="display:none;"></div>
+  <div id="status"></div>
+
+  <script>
+    const API_URL = "https://salamtakapi.salamtakgroup.com/api/v1/generate-appointment-slots";
+    let currentRecordId = null;
+
+    ZOHO.embeddedApp.on("PageLoad", async function (data) {
+      currentRecordId = data.EntityId;
+
+      const loading = document.getElementById("loading");
+      const container = document.getElementById("slots-container");
+      const status = document.getElementById("status");
+
+      try {
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ PatientBookingId: currentRecordId })
+        });
+
+        if (!response.ok) {
+          throw new Error("فشل في جلب المواعيد (status: " + response.status + ")");
+        }
+
+        const slots = await response.json();
+
+        loading.style.display = "none";
+
+        if (!slots || slots.length === 0) {
+          status.textContent = "لا توجد مواعيد متاحة لهذا الجدول.";
+          return;
+        }
+
+        container.style.display = "flex";
+
+        slots.forEach(function (slot) {
+          const btn = document.createElement("button");
+          btn.className = "slot-btn";
+          btn.textContent = slot;
+          btn.onclick = function () { selectSlot(slot, btn); };
+          container.appendChild(btn);
+        });
+
+      } catch (err) {
+        loading.style.display = "none";
+        status.className = "error";
+        status.textContent = "خطأ: " + err.message;
+      }
+    });
+
+    async function selectSlot(slot, btn) {
+      const status = document.getElementById("status");
+
+      document.querySelectorAll(".slot-btn").forEach(function (b) {
+        b.classList.remove("selected");
+      });
+      btn.classList.add("selected");
+
+      try {
+        await ZOHO.CRM.API.updateRecord({
+          Entity: "CustomModule12",
+          APIData: { id: currentRecordId, Appointment_Slot: slot }
+        });
+
+        status.className = "success";
+        status.textContent = "تم حجز الميعاد: " + slot;
+      } catch (err) {
+        status.className = "error";
+        status.textContent = "فشل حفظ الميعاد. حاول مرة أخرى.";
+      }
+    }
+
+    ZOHO.embeddedApp.init();
+  </script>
+</body>
+</html>

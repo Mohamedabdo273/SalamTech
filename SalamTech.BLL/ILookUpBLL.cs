@@ -1,4 +1,5 @@
 using SalamTech.BLL.BaseReponse;
+using SalamTech.DTO.ImportHealthEntity;
 using SalamTech.DTO;
 using SalamTech.DTO.Day;
 using SalamTech.DTO.DurationMedicalExamination;
@@ -113,6 +114,9 @@ namespace SalamTech.BLL
         Task<IResponse<OperationStatues>> UpdateDoctorByNationalId2(UpdateDoctorByNationalIdDto input);
         Task<bool> CheckIfSpecialistExistsAsync(string specialistName);
         Task<bool> DeleteDoctorSubSpecialistsByNationalIdAsync(string nationalId);
+        Task<IResponse<UpdateHealthEntityNamesFromExcelResultDto>> UpdateHealthEntityNamesFromExcelAsync(Stream excelStream);
+        Task<IResponse<ImportAreasFromExcelResultDto>> ImportAreasFromExcelAsync(Stream excelStream, int countryId = 1);
+        Task<IResponse<UpdateSpecialistNamesFromExcelResultDto>> UpdateSpecialistNamesFromExcelAsync(Stream excelStream);
 
     }
 }

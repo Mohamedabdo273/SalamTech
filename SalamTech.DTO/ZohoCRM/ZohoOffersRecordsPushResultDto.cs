@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SalamTech.DTO.ZohoCRM
 {
@@ -8,6 +9,8 @@ namespace SalamTech.DTO.ZohoCRM
         public int TotalOffers { get; set; }
         public int SuccessCount { get; set; }
         public int FailedCount { get; set; }
+        public int TotalAttachmentsPushed => Items.Sum(x => x.AttachmentsPushed);
+        public int TotalAttachmentsFailed => Items.Sum(x => x.AttachmentsFailed);
         public List<ZohoOfferRecordPushItemDto> Items { get; set; } = new List<ZohoOfferRecordPushItemDto>();
         public string ErrorMessage { get; set; }
     }
@@ -20,5 +23,7 @@ namespace SalamTech.DTO.ZohoCRM
         public bool Success { get; set; }
         public string Message { get; set; }
         public string ZohoId { get; set; }
+        public int AttachmentsPushed { get; set; }
+        public int AttachmentsFailed { get; set; }
     }
 }

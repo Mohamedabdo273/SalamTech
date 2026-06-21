@@ -79,6 +79,7 @@ namespace SalamTech.BLL
         private IRepository<Survey> _SurveyRepository;
         private IRepository<User> _UserRepository;
         private IRepository<QandA> _QandARepository;
+        private readonly SalamTech.BLL.Interfaces.IZohoQandAService _zohoQandAService;
         private readonly INotificationService _notificationSrv;
         private IRepository<Highlights_Reference> _highlightRefRepository;
         private IRepository<Blog_Links> _Blog_LinksRefRepository;
@@ -170,10 +171,12 @@ namespace SalamTech.BLL
          IRepository<V_test> v_testRepository,
          IRepository<HomeService> homeService,
          IRepository<PostSection> postSectionRepository,
-         IRepository<HealthEntityDoctor> healthEntityDoctor
+         IRepository<HealthEntityDoctor> healthEntityDoctor,
+         SalamTech.BLL.Interfaces.IZohoQandAService zohoQandAService = null
 
             )
         {
+            _zohoQandAService = zohoQandAService;
             _appVersionReposirory = appVersionRepository;
             _dayRepository = dayRepository;
             _salamtakGateRepository = salamtakGateRepository;
@@ -679,7 +682,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                 if (appointments.Count() > 0)
                 {
@@ -842,7 +845,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
                         bll.CreateCreticalLog(updateDoctorVacations, Oldvacation, EnumChange.Vacation, Oldvacation.DoctorID, userId, "", "", 0);
                     }
@@ -886,7 +889,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
 
 
                     bll.CreateCreticalLog(outputEntity, null, EnumChange.Vacation, outputEntity.DoctorID, doc.UserId, "", "", 0);
@@ -1304,6 +1307,8 @@ namespace SalamTech.BLL
                 _unitOfWork.Commit();
                 var data = _mapper.Map<GetQandADto>(outputEntity.Entity);
                 response.Data = data;
+
+                FireAndForgetPushQandAToZoho(outputEntity.Entity.id);
             }
             catch (Exception ex)
             {
@@ -1314,6 +1319,16 @@ namespace SalamTech.BLL
             }
 
             return response;
+        }
+
+        private void FireAndForgetPushQandAToZoho(int qandAId)
+        {
+            if (_zohoQandAService == null || qandAId <= 0) return;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try { await _zohoQandAService.PushQandAByIdAsync(qandAId); }
+                catch { }
+            });
         }
 
         public async Task<IResponse<List<GetQandADto>>> GetAllQandA(int? userID, string lang = "en")
@@ -2492,68 +2507,18 @@ namespace SalamTech.BLL
                 }
 
                 var normalizedNationalId = input.NationalId.Trim();
-                var doctor = await _doctorRepository
-                    .GetAll()
-                    .Include(d => d.User).Include(d=>d.DoctorCertificates)
-                    .FirstOrDefaultAsync(d => d.NationalId == normalizedNationalId);
+               
 
-                if (doctor == null)
-                {
-                    response.Success = false;
-                    response.MessageCode = 404;
-                    response.Message = $"Doctor with NationalId '{normalizedNationalId}' not found";
-                    return response;
-                }
 
-                doctor.UpdatedDate = DateTime.Now;
-                _doctorRepository.Update(doctor);
-
-                var certificate = doctor.DoctorCertificates?
-                    .OrderByDescending(c => c.CreatedDate ?? DateTime.MinValue)
-                    .ThenByDescending(c => c.Id)
-                    .FirstOrDefault(c =>
-                        !string.IsNullOrWhiteSpace(c.Title) ||
-                        !string.IsNullOrWhiteSpace(c.TitleAr) ||
-                        !string.IsNullOrWhiteSpace(c.Description) ||
-                        !string.IsNullOrWhiteSpace(c.DescriptionAr) ||
-                        c.Year > 0)
-                    ?? doctor.DoctorCertificates?
-                        .OrderByDescending(c => c.CreatedDate ?? DateTime.MinValue)
-                        .ThenByDescending(c => c.Id)
-                        .FirstOrDefault();
+                var certificate = _doctorCertificateRepository.GetAll().Where(x=>x.Id==input.Title).FirstOrDefault();
 
                 if (certificate != null)
-                {
-                    if (!string.IsNullOrWhiteSpace(input.Disc))
-                    {
-                        certificate.Description = input.Disc.Trim();
-                    }
-                    if (!string.IsNullOrWhiteSpace(input.Title))
-                    {
-                        certificate.Title = input.Title.Trim();
-                    }
-
-                    if (input.Year > 0)
-                    {
-                        certificate.Year = input.Year;
-                    }
-
+                {                                  
+                        certificate.CertificateUrl = input.NationalId.Trim();
+       
                     _doctorCertificateRepository.Update(certificate);
                 }
-                else
-                {
-                    var newCertificate = new DoctorCertificate
-                    {
-                        DoctorId = doctor.Id,
-                        Title = string.IsNullOrWhiteSpace(input.Title) ? null : input.Title.Trim(),
-                        Description = string.IsNullOrWhiteSpace(input.Disc) ? null : input.Disc.Trim(),
-                        Year = input.Year > 0 ? input.Year : 0,
-                        CreatedDate = DateTime.Now
-                    };
-
-                    await _doctorCertificateRepository.AddAsync(newCertificate);
-                }
-               
+                            
 
                 _unitOfWork.Commit();
 
@@ -2689,6 +2654,203 @@ namespace SalamTech.BLL
             }
         }
 
+        public async Task<IResponse<UpdateHealthEntityNamesFromExcelResultDto>> UpdateHealthEntityNamesFromExcelAsync(Stream excelStream)
+        {
+            var response = new Response<UpdateHealthEntityNamesFromExcelResultDto>
+            {
+                Data = new UpdateHealthEntityNamesFromExcelResultDto()
+            };
+            var result = response.Data;
+
+            var expectedHeaders = new List<string>
+            {
+                "DoctorPhone",
+                "HealthEntityName_EN",
+                "HealthEntityName_AR"
+            };
+
+            try
+            {
+                ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+
+                using (var package = new ExcelPackage(excelStream))
+                {
+                    if (package.Workbook.Worksheets.Count == 0)
+                    {
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = "Excel file does not contain any worksheets";
+                        return response;
+                    }
+
+                    var worksheet = package.Workbook.Worksheets[0];
+                    var rowCount = worksheet.Dimension?.Rows ?? 0;
+                    var columnCount = worksheet.Dimension?.Columns ?? 0;
+
+                    if (rowCount < 2)
+                    {
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = "Excel file must contain at least one data row (header + data)";
+                        return response;
+                    }
+
+                    var headerMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    for (int col = 1; col <= columnCount; col++)
+                    {
+                        var header = worksheet.Cells[1, col].Text?.Trim();
+                        if (!string.IsNullOrWhiteSpace(header) && !headerMap.ContainsKey(header))
+                        {
+                            headerMap[header] = col;
+                        }
+                    }
+
+                    var missingHeaders = expectedHeaders
+                        .Where(h => !headerMap.ContainsKey(h))
+                        .ToList();
+
+                    if (missingHeaders.Any())
+                    {
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = $"Missing required columns: {string.Join(", ", missingHeaders)}";
+                        return response;
+                    }
+
+                    for (int row = 2; row <= rowCount; row++)
+                    {
+                        var doctorPhone = worksheet.Cells[row, headerMap["DoctorPhone"]].Text?.Trim();
+                        var healthEntityNameEn = worksheet.Cells[row, headerMap["HealthEntityName_EN"]].Text?.Trim();
+                        var healthEntityNameAr = worksheet.Cells[row, headerMap["HealthEntityName_AR"]].Text?.Trim();
+
+                        if (string.IsNullOrWhiteSpace(doctorPhone)
+                            && string.IsNullOrWhiteSpace(healthEntityNameEn)
+                            && string.IsNullOrWhiteSpace(healthEntityNameAr))
+                        {
+                            continue;
+                        }
+
+                        result.TotalRows++;
+
+                        if (string.IsNullOrWhiteSpace(doctorPhone))
+                        {
+                            result.ErrorMessages.Add($"Row {row}: DoctorPhone is required");
+                            continue;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(healthEntityNameEn) || string.IsNullOrWhiteSpace(healthEntityNameAr))
+                        {
+                            result.ErrorMessages.Add($"Row {row}: HealthEntityName_EN and HealthEntityName_AR are required");
+                            continue;
+                        }
+
+                        var normalizedPhone = NormalizeDoctorPhone(doctorPhone);
+                        var doctorQuery = _doctorRepository
+                            .GetAll()
+                            .Include(d => d.User)
+                            .Include(d => d.HealthEntityDoctors)
+                                .ThenInclude(hed => hed.HealthEntity)
+                            .Where(d => d.User != null && !d.User.Inactive);
+
+                        var doctor = await doctorQuery.FirstOrDefaultAsync(d =>
+                            d.User.Phone == doctorPhone || d.User.Phone == normalizedPhone);
+
+                        if (doctor == null && !string.IsNullOrWhiteSpace(normalizedPhone))
+                        {
+                            var doctors = await doctorQuery
+                                .Where(d => d.User.Phone != null)
+                                .ToListAsync();
+
+                            doctor = doctors.FirstOrDefault(d =>
+                                NormalizeDoctorPhone(d.User.Phone) == normalizedPhone);
+                        }
+
+                        if (doctor == null)
+                        {
+                            result.ErrorMessages.Add($"Row {row}: Doctor with phone '{doctorPhone}' not found");
+                            continue;
+                        }
+
+                        var healthEntities = doctor.HealthEntityDoctors
+                            .Where(hed => !hed.Inactive && hed.HealthEntity != null && hed.HealthEntity.Inactive != true)
+                            .Select(hed => hed.HealthEntity)
+                            .ToList();
+
+                        if (healthEntities.Count > 1)
+                        {
+                            if (!result.SkippedPhones.Contains(doctorPhone))
+                            {
+                                result.SkippedPhones.Add(doctorPhone);
+                            }
+
+                            continue;
+                        }
+
+                        if (healthEntities.Count == 0)
+                        {
+                            result.ErrorMessages.Add($"Row {row}: Doctor with phone '{doctorPhone}' has no health entities");
+                            continue;
+                        }
+
+                        var healthEntity = healthEntities[0];
+                        healthEntity.Name = healthEntityNameEn;
+                        healthEntity.NameAr = healthEntityNameAr;
+                        _healthEntityRepository.Update(healthEntity);
+                        result.UpdatedCount++;
+                    }
+
+                    if (result.UpdatedCount > 0)
+                    {
+                        _unitOfWork.Commit();
+                    }
+
+                    response.Success = true;
+                    response.MessageCode = 200;
+                    response.Message = result.SkippedPhones.Any()
+                        ? $"Import completed. Updated: {result.UpdatedCount}, Skipped (multiple health entities): {result.SkippedPhones.Count}"
+                        : $"Import completed. Updated: {result.UpdatedCount}";
+                }
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = $"Error processing Excel file: {ex.Message}";
+            }
+
+            return response;
+        }
+
+        private static string NormalizeDoctorPhone(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return string.Empty;
+            }
+
+            var digits = new string(input.Where(char.IsDigit).ToArray());
+
+            if (digits.StartsWith("0020") && digits.Length == 13)
+            {
+                digits = digits.Substring(3);
+            }
+            else if (digits.StartsWith("20") && digits.Length == 12)
+            {
+                digits = digits.Substring(2);
+            }
+
+            if (digits.Length == 10 && digits.StartsWith("1"))
+            {
+                digits = "0" + digits;
+            }
+
+            if (digits.Length == 10 && digits.StartsWith("0") && !digits.StartsWith("01"))
+            {
+                digits = "01" + digits.Substring(1);
+            }
+
+            return digits;
+        }
 
         private bool TryParseTime(string timeString, out TimeSpan time)
         {
@@ -2718,5 +2880,234 @@ namespace SalamTech.BLL
         }
 
         #endregion
+
+        public async Task<IResponse<ImportAreasFromExcelResultDto>> ImportAreasFromExcelAsync(Stream excelStream, int countryId = 1)
+        {
+            var response = new Response<ImportAreasFromExcelResultDto>();
+            var result   = new ImportAreasFromExcelResultDto();
+
+            try
+            {
+                ExcelPackage.LicenseContext = OfficeOpenXml.LicenseContext.NonCommercial;
+
+                using var package   = new ExcelPackage(excelStream);
+                var worksheet       = package.Workbook.Worksheets[0];
+                if (worksheet == null)
+                {
+                    response.Success     = false;
+                    response.Message     = "Excel file has no worksheets";
+                    response.MessageCode = 400;
+                    return response;
+                }
+
+                // Build header map (case-insensitive)
+                var headerMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                int colCount  = worksheet.Dimension?.Columns ?? 0;
+                for (int c = 1; c <= colCount; c++)
+                {
+                    var header = worksheet.Cells[1, c].Text?.Trim();
+                    if (!string.IsNullOrWhiteSpace(header))
+                        headerMap[header] = c;
+                }
+
+                var required = new[] { "AreaAr", "CityAr", "AreaEn", "CityEn" };
+                var missing  = required.Where(h => !headerMap.ContainsKey(h)).ToList();
+                if (missing.Any())
+                {
+                    response.Success     = false;
+                    response.Message     = $"Missing columns: {string.Join(", ", missing)}";
+                    response.MessageCode = 400;
+                    return response;
+                }
+
+                // Load all cities once for fast lookup
+                var cities = await _cityRepository.GetAll()
+                    .Where(c => !c.Inactive)
+                    .ToListAsync();
+
+                int rowCount = worksheet.Dimension?.Rows ?? 0;
+
+                for (int row = 2; row <= rowCount; row++)
+                {
+                    var areaAr = worksheet.Cells[row, headerMap["AreaAr"]].Text?.Trim();
+                    var cityAr = worksheet.Cells[row, headerMap["CityAr"]].Text?.Trim();
+                    var areaEn = worksheet.Cells[row, headerMap["AreaEn"]].Text?.Trim();
+                    var cityEn = worksheet.Cells[row, headerMap["CityEn"]].Text?.Trim();
+
+                    // Skip empty rows
+                    if (string.IsNullOrWhiteSpace(areaEn) && string.IsNullOrWhiteSpace(areaAr))
+                        continue;
+
+                    result.TotalRows++;
+
+                    // Match city by CityEn (English name) or CityAr
+                    var city = cities.FirstOrDefault(c =>
+                        string.Equals(c.Name?.Trim(), cityEn, StringComparison.OrdinalIgnoreCase) ||
+                        (!string.IsNullOrWhiteSpace(cityAr) && string.Equals(c.NameAr?.Trim(), cityAr, StringComparison.OrdinalIgnoreCase)));
+
+                    if (city == null)
+                    {
+                        city = new City
+                        {
+                            Name      = cityEn,
+                            NameAr    = cityAr,
+                            CountryId = countryId,
+                            Inactive  = false
+                        };
+                        await _cityRepository.AddAsync(city);
+                        _unitOfWork.Commit();
+
+                        cities.Add(city);
+                        result.CitiesCreated++;
+                    }
+
+                    // Skip if area already exists (same Name + CityId)
+                    var exists = await _areaRepository.GetAll()
+                        .AnyAsync(a => a.CityId == city.Id &&
+                                       a.Name.ToLower() == areaEn.ToLower());
+                    if (exists)
+                    {
+                        result.Skipped++;
+                        continue;
+                    }
+
+                    var area = new Area
+                    {
+                        Name     = areaEn,
+                        NameAr   = areaAr,
+                        CityId   = city.Id,
+                        Inactive = false
+                    };
+
+                    await _areaRepository.AddAsync(area);
+                    _unitOfWork.Commit();
+                    result.Created++;
+                }
+
+                response.Data        = result;
+                response.Success     = true;
+                response.MessageCode = 200;
+                response.Message     = $"Done — Created: {result.Created}, Skipped: {result.Skipped}, CityNotFound: {result.CityNotFound}";
+            }
+            catch (Exception ex)
+            {
+                response.Success     = false;
+                response.MessageCode = 500;
+                response.Message     = ex.Message;
+            }
+
+            return response;
+        }
+
+        public async Task<IResponse<UpdateSpecialistNamesFromExcelResultDto>> UpdateSpecialistNamesFromExcelAsync(Stream excelStream)
+        {
+            var response = new Response<UpdateSpecialistNamesFromExcelResultDto>();
+            var result   = new UpdateSpecialistNamesFromExcelResultDto();
+
+            try
+            {
+                ExcelPackage.LicenseContext = OfficeOpenXml.LicenseContext.NonCommercial;
+
+                using var package = new ExcelPackage(excelStream);
+                var worksheet     = package.Workbook.Worksheets[0];
+                if (worksheet == null)
+                {
+                    response.Success     = false;
+                    response.Message     = "Excel file has no worksheets";
+                    response.MessageCode = 400;
+                    return response;
+                }
+
+                var headerMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                int colCount  = worksheet.Dimension?.Columns ?? 0;
+                for (int c = 1; c <= colCount; c++)
+                {
+                    var header = worksheet.Cells[1, c].Text?.Trim();
+                    if (!string.IsNullOrWhiteSpace(header))
+                        headerMap[header] = c;
+                }
+
+                var required = new[] { "SpecialistId", "SpecialistNameEn", "SpecialistNameAr", "SubSpecialistId", "SubSpecialistNameEn", "SubSpecialistNameAr" };
+                var missing  = required.Where(h => !headerMap.ContainsKey(h)).ToList();
+                if (missing.Any())
+                {
+                    response.Success     = false;
+                    response.Message     = $"Missing columns: {string.Join(", ", missing)}";
+                    response.MessageCode = 400;
+                    return response;
+                }
+
+                int rowCount = worksheet.Dimension?.Rows ?? 0;
+
+                for (int row = 2; row <= rowCount; row++)
+                {
+                    var specialistIdText    = worksheet.Cells[row, headerMap["SpecialistId"]].Text?.Trim();
+                    var specialistNameEn    = worksheet.Cells[row, headerMap["SpecialistNameEn"]].Text?.Trim();
+                    var specialistNameAr    = worksheet.Cells[row, headerMap["SpecialistNameAr"]].Text?.Trim();
+                    var subSpecialistIdText = worksheet.Cells[row, headerMap["SubSpecialistId"]].Text?.Trim();
+                    var subSpecialistNameEn = worksheet.Cells[row, headerMap["SubSpecialistNameEn"]].Text?.Trim();
+                    var subSpecialistNameAr = worksheet.Cells[row, headerMap["SubSpecialistNameAr"]].Text?.Trim();
+
+                    // Update Specialist
+                    if (int.TryParse(specialistIdText, out int specialistId) && specialistId > 0 &&
+                        (!string.IsNullOrWhiteSpace(specialistNameEn) || !string.IsNullOrWhiteSpace(specialistNameAr)))
+                    {
+                        result.TotalRows++;
+                        var specialist = await _specialistRepository.GetAll()
+                            .FirstOrDefaultAsync(s => s.Id == specialistId && s.ParentId == null);
+
+                        if (specialist == null)
+                        {
+                            result.NotFound++;
+                            result.Errors.Add($"Row {row}: Specialist ID {specialistId} not found");
+                        }
+                        else
+                        {
+                            if (!string.IsNullOrWhiteSpace(specialistNameEn)) specialist.Name   = specialistNameEn;
+                            if (!string.IsNullOrWhiteSpace(specialistNameAr)) specialist.NameAr = specialistNameAr;
+                            _specialistRepository.Update(specialist);
+                            result.Updated++;
+                        }
+                    }
+
+                    // Update SubSpecialist
+                    if (int.TryParse(subSpecialistIdText, out int subSpecialistId) && subSpecialistId > 0 &&
+                        (!string.IsNullOrWhiteSpace(subSpecialistNameEn) || !string.IsNullOrWhiteSpace(subSpecialistNameAr)))
+                    {
+                        result.TotalRows++;
+                        var subSpecialist = await _specialistRepository.GetAll()
+                            .FirstOrDefaultAsync(s => s.Id == subSpecialistId && s.ParentId != null);
+
+                        if (subSpecialist == null)
+                        {
+                            result.NotFound++;
+                            result.Errors.Add($"Row {row}: SubSpecialist ID {subSpecialistId} not found");
+                        }
+                        else
+                        {
+                            if (!string.IsNullOrWhiteSpace(subSpecialistNameEn)) subSpecialist.Name   = subSpecialistNameEn;
+                            if (!string.IsNullOrWhiteSpace(subSpecialistNameAr)) subSpecialist.NameAr = subSpecialistNameAr;
+                            _specialistRepository.Update(subSpecialist);
+                            result.Updated++;
+                        }
+                    }
+                }
+
+                _unitOfWork.Commit();
+
+                response.Data        = result;
+                response.Success     = true;
+                response.MessageCode = 200;
+                response.Message     = $"Done — Updated: {result.Updated}, NotFound: {result.NotFound}";
+            }
+            catch (Exception ex)
+            {
+                response.Success     = false;
+                response.MessageCode = 500;
+                response.Message     = ex.Message;
+            }
+
+            return response;
+        }
     }
 }
