@@ -176,7 +176,7 @@ namespace SalamTech.BLL.Services
             bool moreRecords = true;
 
             // Request all relevant fields for schedule mapping
-            var fields = "Lookup_1,Doctor,DateFrom,DateTo,Pick_List_1,Record_Image,Name,Fees,Follow_Up_Fees,Max_No_Of_Patients,Email,Email_Opt_Out,Secondary_Email,Owner,Created_By,Modified_By,Tag,Connected_To__s,Connected_To";
+            var fields = "Lookup_1,Doctor,DateFrom,DateTo,Pick_List_1,Record_Image,Name,Fees,Follow_Up_Fees,Service,Email,Email_Opt_Out,Secondary_Email,Owner,Created_By,Modified_By,Tag,Connected_To__s,Connected_To";
 
             try
             {
@@ -1134,11 +1134,10 @@ namespace SalamTech.BLL.Services
                     DateFrom = dateFrom,
                     DateTo = dateTo,
                     Day = dayName,
-                    Name = scheduleName,
+                    Name = time.MaxNoOfPatients?.ToString() ?? "0",
                     Code = !string.IsNullOrWhiteSpace(time.Code) ? time.Code : scheduleName,
                     Fees = time.Fees,
                     FollowUpFees = time.FollowUp_Fees,
-                    MaxNumberOfPatients = time.MaxNoOfPatients,
                     ExaminationType = examinationTypeName,
                     Email = clinic.Email,
                     SecondaryEmail = null,
@@ -1892,6 +1891,26 @@ namespace SalamTech.BLL.Services
         /// Gets medical examination type ID by comparing with the name from Zoho
         /// Supports both English and Arabic names
         /// </summary>
+        // Zoho CRM "Service" picklist values → MedicalExaminationTypeEnumList Id
+        // Format from Zoho: "Clinic Booking/حجز في العيادة", "Home Visit/زيارة منزلية", etc.
+        private static readonly Dictionary<string, int> ZohoServiceToExamTypeId = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Clinic Booking"]          = 1,
+            ["حجز في العيادة"]          = 1,
+            ["Clinic Booking/حجز في العيادة"] = 1,
+            ["Home Visit"]              = 2,
+            ["زيارة منزلية"]            = 2,
+            ["Home Visit/زيارة منزلية"] = 2,
+            ["Video Call"]              = 3,
+            ["مكالمة فيديو"]            = 3,
+            ["Video Call/مكالمة فيديو"] = 3,
+            ["Video appointment"]       = 3,
+            ["Call"]                    = 4,
+            ["مكالمه هاتفيا"]           = 4,
+            ["Call/مكالمه هاتفيا"]      = 4,
+            ["Call appointment"]        = 4,
+        };
+
         public async Task<int?> GetMedicalExaminationTypeIdByNameAsync(string examinationTypeName)
         {
             if (string.IsNullOrWhiteSpace(examinationTypeName))
@@ -1899,8 +1918,26 @@ namespace SalamTech.BLL.Services
 
             try
             {
+                // First try direct Zoho picklist mapping (handles bilingual values like "Clinic Booking/حجز في العيادة")
+                if (ZohoServiceToExamTypeId.TryGetValue(examinationTypeName.Trim(), out var enumId))
+                {
+                    _logger.LogInformation("Mapped Zoho service '{Name}' to ExamTypeId {Id} via picklist map", examinationTypeName, enumId);
+                    return enumId;
+                }
+
+                // Also try partial match on the English part (before "/")
+                var englishPart = examinationTypeName.Split('/')[0].Trim();
+                if (!string.Equals(englishPart, examinationTypeName, StringComparison.OrdinalIgnoreCase)
+                    && ZohoServiceToExamTypeId.TryGetValue(englishPart, out var enumId2))
+                {
+                    _logger.LogInformation("Mapped Zoho service '{Name}' (English part) to ExamTypeId {Id}", examinationTypeName, enumId2);
+                    return enumId2;
+                }
+
+                // Fallback: look up by name in DB
                 var medicalType = await _medicalExaminationTypeRepository
-                    .Where(x => x.Name == examinationTypeName || x.NameAr == examinationTypeName)
+                    .Where(x => x.Name == examinationTypeName || x.NameAr == examinationTypeName
+                             || x.Name == englishPart || x.NameAr == englishPart)
                     .FirstOrDefaultAsync();
 
                 if (medicalType == null)
@@ -1962,7 +1999,7 @@ namespace SalamTech.BLL.Services
                     zohoSchedule.Id, sessionPeriod, timeFrom, timeTo);
 
                 var timeFromSpan = TimeSpan.Parse(timeFrom);
-                var timeToSpan = TimeSpan.Parse(timeTo);
+                var timeToSpan = timeTo == "00:00" ? new TimeSpan(23, 59, 59) : TimeSpan.Parse(timeTo);
 
                 if (timeFromSpan >= timeToSpan)
                     throw new InvalidOperationException($"Step 4 failed: TimeFrom ({timeFrom}) >= TimeTo ({timeTo}) for schedule {zohoSchedule.Id}.");
@@ -2062,7 +2099,7 @@ namespace SalamTech.BLL.Services
                         FollowUp_Fees = zohoSchedule.FollowUpFees ?? 0,
                         MaxNoOfPatients = zohoSchedule.MaxNumberOfPatients,
                         ZohoScheduleId = zohoSchedule.Id,
-                        Code = zohoSchedule.Code ?? $"{zohoSchedule.Name}_{sessionPeriod}",
+                        Code = zohoSchedule.Code ?? $"{zohoSchedule.Id}_{sessionPeriod}",
                         Inactive = false
                     };
                     await _doctorWorkingDayTimeRepository.AddAsync(doctorWorkingDayTime);

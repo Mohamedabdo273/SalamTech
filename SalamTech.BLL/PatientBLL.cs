@@ -2,6 +2,7 @@ using AutoMapper;
 using FluentValidation;
 using Localization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SalamTech.BLL.BaseReponse;
@@ -58,6 +59,7 @@ namespace SalamTech.BLL
         IDoctorBLL _doctorBLL;
         private readonly IZohoPatientService _zohoPatientService;
         private readonly IZohoPatientBookingService _zohoBookingService;
+        private readonly IServiceScopeFactory _serviceScopeFactory;
 
         public PatientBLL(IRepository<Patient> patientRepository, IRepository<Doctor> doctorrepository, IMapper mapper, IUnitOfWork unitOfWork,
                     IRepository<PatientMedicalInfo> patientMedicalInfoRepository, IRepository<PatientFavoirtDoctor> patientFavoirtDoctorRepository
@@ -69,7 +71,8 @@ namespace SalamTech.BLL
 
                     IRepository<User> userRepository, INotificationService notificationSrv, ILogger<PatientBLL> logger, IPatientRelationshipTypeBLL patientRelationshipTypeBLL,
                     IZohoPatientService zohoPatientService = null,
-                    IZohoPatientBookingService zohoBookingService = null
+                    IZohoPatientBookingService zohoBookingService = null,
+                    IServiceScopeFactory serviceScopeFactory = null
                     ) : base(mapper)
         {
             _DoctorRepository = doctorrepository;
@@ -101,6 +104,7 @@ namespace SalamTech.BLL
             this.patientRelationshipTypeBLL = patientRelationshipTypeBLL;
             _zohoPatientService = zohoPatientService;
             _zohoBookingService = zohoBookingService;
+            _serviceScopeFactory = serviceScopeFactory;
         }
 
 
@@ -2561,6 +2565,22 @@ namespace SalamTech.BLL
                         response.Data = _mapper.Map<PatientProfileStatusDto>(outputEntity.Entity);
                         var patientFullName = outputEntity.Entity.FullName.Split("*");
                         var patientFullNameAr = outputEntity.Entity.FullNameAr.Split("*");
+
+                        // Push new patient to Zoho CRM
+                        var newPatientId = outputEntity.Entity.Id;
+                        if (_serviceScopeFactory != null)
+                        {
+                            _ = Task.Run(async () =>
+                            {
+                                try
+                                {
+                                    using var scope = _serviceScopeFactory.CreateScope();
+                                    var svc = scope.ServiceProvider.GetRequiredService<IZohoPatientService>();
+                                    await svc.PushPatientByIdAsync(newPatientId);
+                                }
+                                catch { }
+                            });
+                        }
                     }
                     else
                     {

@@ -247,6 +247,7 @@ namespace SalamTech.BLL.Services
         {
             var token = await _zohoTokenService.GetAccessTokenAsync();
             var client = _httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromMinutes(3);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Zoho-oauthtoken", token);
             return client;
         }

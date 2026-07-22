@@ -208,7 +208,13 @@ namespace SalamTech.BLL
             // Ensure search terms are properly formatted
             var searchName = searchByName?.Trim() ?? string.Empty;
             var searchAddress = searchedByAddress?.Trim() ?? string.Empty;
-            
+            var polyInfoIds = _poly_infoRepository.GetAllAsNoTracking()
+                .Where(x => x.Status == 1)
+                .Select(x => x.Id)
+                .ToList();
+
+
+
             var query = _healthEntityRepository.GetAllAsNoTracking()
                 .Include(x => x.City)
                 .Include(x => x.Area)
@@ -222,12 +228,19 @@ namespace SalamTech.BLL
                 .Where(x => pagedResultRequestDto.CityId == null || pagedResultRequestDto.CityId == 0 || x.CityId == pagedResultRequestDto.CityId)
                 .Where(x => pagedResultRequestDto.AreaId == null || pagedResultRequestDto.AreaId == 0 || x.AreaId == pagedResultRequestDto.AreaId);
 
+            if (pagedResultRequestDto.HealthEntityTypeId == 6)
+            {
+                query = query.Where(x => x.Poly_infoID.HasValue && polyInfoIds.Contains(x.Poly_infoID.Value));
+
+            }
+
+
             // Get the total count before pagination
             var totalCount = await query.CountAsync();
 
             // Execute the query with pagination
             // In the Select projection, we'll handle null values explicitly
-            var entities = await query
+            var entities = await query 
                 .OrderByDescending(x => x.Id)
                 .Skip(pagedDto.SkipCount)
                 .Take(pagedDto.MaxResultCount)

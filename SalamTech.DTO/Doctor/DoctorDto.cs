@@ -105,6 +105,8 @@ namespace SalamTech.DTO
         public decimal? FeesFrom { get; set; }
         public decimal? FeesTo { get; set; }
         public List<FeatureDto> Features { get; set; } = new List<FeatureDto>();
+        public int RateCount { get; set; }
+        public double Rate { get; set; }
 
     }
     public class GetDoctorProfileAndClinicDto : GetDoctorProfileDto

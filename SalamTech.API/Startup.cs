@@ -92,6 +92,7 @@ namespace SalamTech.API
                 options.MultipartBodyLengthLimit = 104857600; // 100 MB
             });
             services.AddHttpClient(); // Add this line for IHttpClientFactory
+            services.AddHttpContextAccessor();
             services.AddTransient<INotificationService, NotificationService>();
             services.AddHttpClient<FcmSender>();
             services.AddHttpClient<ApnSender>();

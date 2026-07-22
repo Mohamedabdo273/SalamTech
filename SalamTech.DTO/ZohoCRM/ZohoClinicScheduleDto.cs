@@ -70,11 +70,16 @@ namespace SalamTech.DTO.ZohoCRM
         public object RecordImage { get; set; }
 
         /// <summary>
-        /// Schedule name/title (single line text)
-        /// Example: "Dr. Ahmed Schedule - Saturday"
+        /// Max No Of Patients - API name in Zoho is "Name" (the module's primary Name field
+        /// was relabeled to "Max No Of Patients"). Stored as string, parsed to int on access.
         /// </summary>
         [JsonPropertyName("Name")]
         public string Name { get; set; }
+
+        /// <summary>
+        /// Parsed integer value of the Name field (Max No Of Patients).
+        /// </summary>
+        public int? MaxNumberOfPatients => int.TryParse(Name, out var n) ? n : (int?)null;
 
         /// <summary>
         /// Consultation fees for this schedule (decimal)
@@ -89,13 +94,6 @@ namespace SalamTech.DTO.ZohoCRM
         /// </summary>
         [JsonPropertyName("Follow_Up_Fees")]
         public decimal? FollowUpFees { get; set; }
-
-        /// <summary>
-        /// Maximum number of patients allowed in this schedule (number)
-        /// Example: 20
-        /// </summary>
-        [JsonPropertyName("Max_No_Of_Patients")]
-        public int? MaxNumberOfPatients { get; set; }
 
 
 

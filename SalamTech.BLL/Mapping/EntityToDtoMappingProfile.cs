@@ -204,17 +204,16 @@ namespace SalamTech.BLL.Mapping
                      {
                          if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
                          {
-
-                             return src.Gender.NameAr;
+                             return src.Gender?.NameAr ?? src.Gender?.Name;
                          }
                          else
                          {
-                             return src.Gender.Name;
+                             return src.Gender?.Name;
                          }
                      }
                      else
                      {
-                         return src.Gender.Name;
+                         return src.Gender?.Name;
                      }
                  }))
                   .ForMember(dest => dest.CreatedByName, opts => opts.MapFrom(o => o.User.CreatedByNavigation.Name))
@@ -290,112 +289,44 @@ namespace SalamTech.BLL.Mapping
             CreateMap<DoctorCertificate, DoctorProfileStatusDto>();
             CreateMap<Doctor, GetDoctorProfileDto>()
                  .ForMember(dest => dest.Email, opts => opts.MapFrom(o => o.User != null ? o.User.Email : null))
-                 .ForMember(dest => dest.Phone, opts => opts.MapFrom(o => o.User.Phone))
-                 .ForMember(dest => dest.UserId, opts => opts.MapFrom(o => o.User.Id))
+                 .ForMember(dest => dest.Phone, opts => opts.MapFrom(o => o.User != null ? o.User.Phone : null))
+                 .ForMember(dest => dest.UserId, opts => opts.MapFrom(o => o.User != null ? o.User.Id : 0))
                   .ForMember(dest => dest.Image, opts => opts.MapFrom(o => ImagePathHelper.ToBlobImageUrl(o.Image)))
                  .ForMember(dest => dest.GenderName, opts => opts.MapFrom((src, dest, destMember, context) =>
-
                  {
-                     if (context.Options.Items.Count != 0)
-                     {
-                         if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                         {
-
-                             return src.Gender.NameAr;
-                         }
-                         else
-                         {
-                             return src.Gender.Name;
-                         }
-                     }
-                     else
-                     {
-                         return src.Gender.Name;
-                     }
+                     var isAr = context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"]?.ToString().ToLower() == "ar";
+                     return isAr ? (src.Gender?.NameAr ?? src.Gender?.Name) : src.Gender?.Name;
                  }))
-                      .ForMember(dest => dest.StatusName, opts => opts.MapFrom((src, dest, destMember, context) =>
-
-                      {
-                          if (context.Options.Items.Count != 0)
-                          {
-                              if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                              {
-
-                                  return src.Status.NameAr;
-                              }
-                              else
-                              {
-                                  return src.Status.Name;
-                              }
-                          }
-                          else
-                          {
-                              return src.Status.Name;
-                          }
-                      }))
-
-                       .ForMember(dest => dest.SeniorityLevelName, opts => opts.MapFrom((src, dest, destMember, context) =>
-
-                       {
-                           if (context.Options.Items.Count != 0)
-                           {
-                               if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                               {
-
-                                   return src.SeniorityLevel != null ? src.SeniorityLevel.NameAr : string.Empty;
-                               }
-                               else
-                               {
-                                   return src.SeniorityLevel != null ? src.SeniorityLevel.Name : string.Empty;
-                               }
-                           }
-                           else
-                           {
-                               return src.SeniorityLevel != null ? src.SeniorityLevel.NameAr : string.Empty;
-                           }
-                       }))
-
-                  .ForMember(dest => dest.SpecialistName, opts => opts.MapFrom((src, dest, destMember, context) =>
-
-                  {
-                      if (context.Options.Items.Count != 0)
-                      {
-                          if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                          {
-
-                              return src.Specialist != null ? src.Specialist.NameAr : string.Empty;
-                          }
-                          else
-                          {
-                              return src.Specialist != null ? src.Specialist.Name : string.Empty;
-                          }
-                      }
-                      else
-                      {
-                          return src.Specialist != null ? src.Specialist.Name : string.Empty;
-                      }
-                  }))
-                    .ForMember(dest => dest.NationalityName, opts => opts.MapFrom((src, dest, destMember, context) =>
-
-                    {
-                        if (context.Options.Items.Count != 0)
-                        {
-                            if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
-                            {
-
-                                return src.Nationality.NameAr;
-                            }
-                            else
-                            {
-                                return src.Nationality.Name;
-                            }
-                        }
-                        else
-                        {
-                            return src.Nationality.Name;
-                        }
-                    }))
-                    .AfterMap((src, dest, context) => dest.SubSpecialistName.AddRange(src.DoctorSubSpecialists.Select(s => context.Options.Items["Lang"].ToString().ToLower() == "ar" ? s.SubSpecialist.NameAr : s.SubSpecialist.Name).ToList()));
+                 .ForMember(dest => dest.StatusName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                 {
+                     var isAr = context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"]?.ToString().ToLower() == "ar";
+                     return isAr ? (src.Status?.NameAr ?? src.Status?.Name) : src.Status?.Name;
+                 }))
+                 .ForMember(dest => dest.SeniorityLevelName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                 {
+                     var isAr = context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"]?.ToString().ToLower() == "ar";
+                     return isAr ? (src.SeniorityLevel?.NameAr ?? string.Empty) : (src.SeniorityLevel?.Name ?? string.Empty);
+                 }))
+                 .ForMember(dest => dest.SpecialistName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                 {
+                     var isAr = context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"]?.ToString().ToLower() == "ar";
+                     return isAr ? (src.Specialist?.NameAr ?? string.Empty) : (src.Specialist?.Name ?? string.Empty);
+                 }))
+                 .ForMember(dest => dest.NationalityName, opts => opts.MapFrom((src, dest, destMember, context) =>
+                 {
+                     var isAr = context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"]?.ToString().ToLower() == "ar";
+                     return isAr ? (src.Nationality?.NameAr ?? src.Nationality?.Name) : src.Nationality?.Name;
+                 }))
+                 .AfterMap((src, dest, context) =>
+                 {
+                     if (src.DoctorSubSpecialists == null) return;
+                     var isAr = context.Options.Items.ContainsKey("Lang") && context.Options.Items["Lang"]?.ToString().ToLower() == "ar";
+                     dest.SubSpecialistName.AddRange(
+                         src.DoctorSubSpecialists
+                            .Where(s => s?.SubSpecialist != null)
+                            .Select(s => isAr ? (s.SubSpecialist.NameAr ?? s.SubSpecialist.Name) : s.SubSpecialist.Name)
+                            .ToList());
+                 });
 
 
             CreateMap<Doctor, GetDoctorProfileAndClinicDto>()
@@ -409,17 +340,16 @@ namespace SalamTech.BLL.Mapping
                      {
                          if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
                          {
-
-                             return src.Gender.NameAr;
+                             return src.Gender?.NameAr ?? src.Gender?.Name;
                          }
                          else
                          {
-                             return src.Gender.Name;
+                             return src.Gender?.Name;
                          }
                      }
                      else
                      {
-                         return src.Gender.Name;
+                         return src.Gender?.Name;
                      }
                  }))
                       .ForMember(dest => dest.StatusName, opts => opts.MapFrom((src, dest, destMember, context) =>
@@ -1728,17 +1658,16 @@ namespace SalamTech.BLL.Mapping
                     {
                         if (context.Options.Items["Lang"].ToString().ToLower() == "ar")
                         {
-
-                            return src.Gender.NameAr;
+                            return src.Gender?.NameAr ?? src.Gender?.Name;
                         }
                         else
                         {
-                            return src.Gender.Name;
+                            return src.Gender?.Name;
                         }
                     }
                     else
                     {
-                        return src.Gender.Name;
+                        return src.Gender?.Name;
                     }
                 }))
                 .ForMember(dest => dest.Image, opts => opts.MapFrom(o => o.Image));

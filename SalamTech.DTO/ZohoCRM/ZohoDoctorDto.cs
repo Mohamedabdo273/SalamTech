@@ -52,7 +52,8 @@ namespace SalamTech.DTO.ZohoCRM
         public string AssistantPhone { get; set; }
 
 
-        [JsonPropertyName("Country")]
+        // Country API name is "Pick_List_1" in this custom module
+        [JsonPropertyName("Pick_List_1")]
         public string Country { get; set; }
 
         [JsonPropertyName("Description")]
@@ -86,7 +87,7 @@ namespace SalamTech.DTO.ZohoCRM
         
         [JsonPropertyName("First_Name")]
         public string FirstName { get; set; }
-        
+
         [JsonPropertyName("Middel_Name")]
         public string MiddleName { get; set; }
 
@@ -96,28 +97,42 @@ namespace SalamTech.DTO.ZohoCRM
             get => MiddleName;
             set => MiddleName = value;
         }
-        
-        [JsonPropertyName("Last_Name")]
+
+        [JsonPropertyName("LastName")]
         public string LastName { get; set; }
-        
-        [JsonPropertyName("First_Name_Arabic")]
+
+        // Arabic name fields - actual Zoho API names are field3, field4, field
+        [JsonPropertyName("field3")]
         public string FirstNameArabic { get; set; }
-        
-        [JsonPropertyName("Middel_Name_Arabic")]
+
+        [JsonPropertyName("field4")]
         public string MiddleNameArabic { get; set; }
-        
-        [JsonPropertyName("Last_Name_Arabic")]
+
+        [JsonPropertyName("field")]
         public string LastNameArabic { get; set; }
+
+        // اسم الشهرة (NickName Arabic)
+        [JsonPropertyName("field1")]
+        public string NickNameArabic { get; set; }
+
+        // Full Name Arabic formula
+        [JsonPropertyName("field2")]
+        public string FullNameArFormula { get; set; }
         
         [JsonPropertyName("Salutation")]
         public string Salutation { get; set; }
         
-        [JsonPropertyName("FullName")]
+        // "Name" API field = "FirstName" display label in Zoho (module's primary Name field)
+        [JsonPropertyName("Name")]
         public string FullName
         {
             get => _fullName;
             set => _fullName = value;
         }
+
+        // Full_Name = Zoho formula field (computed full name)
+        [JsonPropertyName("Full_Name")]
+        public string FullNameFormula { get; set; }
 
         [JsonIgnore]
         public string FullNameAlt
@@ -132,12 +147,12 @@ namespace SalamTech.DTO.ZohoCRM
             get => _fullNameAr;
             set => _fullNameAr = value;
         }
-        
+
         [JsonIgnore]
         public string FullNameArAlt
         {
-            get => FullNameAr;
-            set => FullNameAr = value;
+            get => FullNameAr ?? FullNameArFormula;
+            set => _fullNameAr = value;
         }
         
         [JsonIgnore]
@@ -336,7 +351,8 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("Modified_By")]
         public User ModifiedBy { get; set; }
 
-        [JsonPropertyName("National_ID1")]
+        // Zoho API name is "National_ID" (not National_ID1)
+        [JsonPropertyName("National_ID")]
         [JsonConverter(typeof(FlexibleStringConverter))]
         public string NationalId
         {
@@ -351,7 +367,8 @@ namespace SalamTech.DTO.ZohoCRM
             set => NationalId = value;
         }
 
-        [JsonPropertyName("NickName_English")]
+        // NickName API name is "NickName" (English nickname)
+        [JsonPropertyName("NickName")]
         public string NickNameEnglish { get; set; }
 
         [JsonIgnore]
@@ -360,9 +377,6 @@ namespace SalamTech.DTO.ZohoCRM
             get => NickNameEnglish;
             set => NickNameEnglish = value;
         }
-
-        [JsonPropertyName("NickName_Arabic")]
-        public string NickNameArabic { get; set; }
 
         [JsonIgnore]
         public string NickNameAr
@@ -401,7 +415,8 @@ namespace SalamTech.DTO.ZohoCRM
         [JsonPropertyName("Skype_ID")]
         public string SkypeId { get; set; }
 
-        [JsonPropertyName("Speciality_Name")]
+        // Zoho API name is "Specialty_Name" (not Speciality_Name)
+        [JsonPropertyName("Specialty_Name")]
         public string SpecialityName { get; set; }
 
         [JsonIgnore]

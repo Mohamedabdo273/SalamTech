@@ -1,11 +1,13 @@
 using AutoMapper;
 using FluentValidation;
+using System.IO;
 using Localization;
 using Localization;
 using Microsoft.EntityFrameworkCore;
 using Org.BouncyCastle.Asn1.Cmp;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
+using SalamTech.BLL.Interfaces;
 using SalamTech.BLL.Validation;
 using SalamTech.Core.Entities;
 using SalamTech.Core.Infrastructure;
@@ -81,6 +83,7 @@ namespace SalamTech.BLL
         private IRepository<QandA_Answers> _qandaAnswersRepository;
         private readonly IRepository<Related_Spec> _related_SpecRepository;
         private IRepository<QandA> _qandaRepository;
+        private IZohoChangeLogService _zohoChangeLogService;
 
         private IRepository<Related_Areas> _related_AreasRepository;
 
@@ -134,8 +137,10 @@ namespace SalamTech.BLL
             , INotificationService notificationSrv
             , SalamTech.BLL.Interfaces.IZohoQandAService zohoQandAService = null
             , IServiceScopeFactory serviceScopeFactory = null
+            , IZohoChangeLogService zohoChangeLogService = null
             ) : base(mapper)
         {
+            _zohoChangeLogService = zohoChangeLogService;
             _zohoQandAService = zohoQandAService;
             _serviceScopeFactory = serviceScopeFactory;
             _unitOfWork = unitOfWork;
@@ -414,7 +419,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                             bll.CreateLog(createExtraInfo, doctorEntity, EnumChange.Doctor, doctorEntity.Id, userId, "", userEntity.Email, 0);
@@ -556,7 +561,7 @@ namespace SalamTech.BLL
                         //       _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                         //       _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                         //      _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                        //       _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                        //       _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                         //bll.CreateLog(updateDoctorProfileDto, doctorOldEntity, EnumChange.Doctor, doctorEntity.Id, userId, imageUrl, userEntity.Email, 1);
@@ -571,7 +576,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                         bll.CreateLog(updateDoctorProfileDto, doctorEntity, EnumChange.Doctor, doctorEntity.Id, userId, imageUrl, userEntity.Email, 0);
@@ -852,6 +857,20 @@ namespace SalamTech.BLL
 
                 docdto.MedicalExamationTypes = meds;
 
+                // Rate
+                var doctorWithRates = _doctorRepository
+                    .Where(d => d.Id == doctorId)
+                    .Include("DoctorRates")
+                    .FirstOrDefault();
+                if (doctorWithRates?.DoctorRates != null && doctorWithRates.DoctorRates.Count > 0)
+                {
+                    docdto.Rate = doctorWithRates.DoctorRates.Average(r => (double?)r.Rate) ?? 0;
+                }
+                else
+                {
+                    docdto.Rate = 4;
+                }
+
                 // 10) Get Doctor Features
                 var doctorFeatures = await _healthEntityFeaturesRepository.GetAllAsNoTracking()
                     .Include(hf => hf.HealthEntity)
@@ -1065,7 +1084,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                             var doctorEntityOld = await _doctorRepository.GetAsync(doc => doc.UserId == userId);
                             bll.CreateLog(doctorDocumentDto, null, EnumChange.DoctorDocuments, doctor.Id, userId, documentUrl);
@@ -1654,7 +1673,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                             bll.CreateLog(createDoctorCertificateDto, null, EnumChange.DoctorCertificate, doctor.Id, userId, certificateUrl);
                             response.Success = true;
@@ -1860,7 +1879,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                             bll.CreateLog(updateDoctorCertificateDto, doctorCertificateEntity, EnumChange.DoctorCertificate, updateDoctorCertificateDto.CertificateId, userId, certificateUrl);
@@ -2158,7 +2177,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                     bll.CreateLog(outputEntity, null, EnumChange.DoctorCertificate, certificateId, doctor.UserId, "");
@@ -2391,7 +2410,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                         if (doctor.StatusId == (int)DoctorStatus.InReview || IsCSUser)
                         {
@@ -2624,7 +2643,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                             var healthEntityOld = await _healthEntityRepository.GetByIdAsync(updateHealthEntityDoctorDto.ClinicId);
                             bll.CreateLog(updateHealthEntityDoctorDto, healthEntityOld, EnumChange.Clinic, healthEntityOld.Id, UserID, clinicLogo);
@@ -3045,7 +3064,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                         bll.CreateLog(createHealthEntityGalleryDto, null, EnumChange.HealthEntityGallery, 0, userID, imageUrl);
@@ -3107,7 +3126,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                     bll.CreateLog(outputEntity, null, EnumChange.HealthEntityGallery, doc.Id, userId, outputEntity.ImageUrl);
@@ -3335,7 +3354,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
 
@@ -3437,7 +3456,7 @@ namespace SalamTech.BLL
                                   _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                   _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                  _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                  _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                                  _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                                             bll.CreateLog(createDoctorClinicWorkingSchedualDto, null, EnumChange.Scheduele, doctorId.Value, DoctorId, "");
                                         }
@@ -3528,7 +3547,7 @@ namespace SalamTech.BLL
                                 _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                 _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                                _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                                     bll.CreateLog(createDoctorClinicWorkingSchedualDto, null, EnumChange.Scheduele, doctorId.Value, DoctorId, "");
                                 }
@@ -3615,7 +3634,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                                             bll.CreateLog(createDoctorClinicWorkingSchedualDto, null, EnumChange.Scheduele, doctorId.Value, DoctorId, "");
 
@@ -3921,14 +3940,20 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                         var AppoutputEntity = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).Include(a => a.DoctorWorkingDay).FirstOrDefaultAsync();
-                        var appointments = _patientAppointmentRepository.Where(a => a.DoctorWorkingDayTime.DoctorWorkingDayId == AppoutputEntity.DoctorWorkingDayId
+                        if (AppoutputEntity == null)
+                        {
+                            response.Success = false;
+                            response.MessageCode = 400;
+                            return response;
+                        }
+                        var appointments = await _patientAppointmentRepository.Where(a => a.DoctorWorkingDayTime.DoctorWorkingDayId == AppoutputEntity.DoctorWorkingDayId
                         && a.IsCancel == false && a.IsCompleted == false && a.IsNoShow == false
                         && ((a.AppointmentDate.TimeOfDay < TimeSpan.Parse(updateDoctorClinicWorkingSchedualDto.TimeFrom)
                         || a.AppointmentDate.TimeOfDay > TimeSpan.Parse(updateDoctorClinicWorkingSchedualDto.TimeTo)) ||
-                        a.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId != updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)).ToList();
+                        a.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId != updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)).ToListAsync();
                         if (appointments.Count() > 0)
                         {
 
@@ -3947,9 +3972,12 @@ namespace SalamTech.BLL
 
                                 foreach (var appointment in appointments)
                                 {
-                                    var app1 = _patientAppointmentRepository.Where(a => a.Id == appointment.Id).FirstOrDefault();
+                                    var app1 = await _patientAppointmentRepository.Where(a => a.Id == appointment.Id)
+                                        .Include(a => a.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.City)
+                                        .Include(a => a.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Area)
+                                        .FirstOrDefaultAsync();
                                     var he = app1.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity;
-                                    var adress = he.City.NameAr + " - " + he.Area.NameAr + "- ";
+                                    var adress = (he.City?.NameAr ?? "") + " - " + (he.Area?.NameAr ?? "") + "- ";
                                     if (he.Address != null)
 
                                         adress += " الشارع " + he.Street + " ";
@@ -3961,7 +3989,8 @@ namespace SalamTech.BLL
                                         adress += " رقم الشقة " + he.ApartmentNo + " ";
                                     appointment.IsCancel = true;
                                     appointment.CancelBy = (int)CancelBy.Doctor;
-                                    var user = _doctorRepository.Where(a => a.Id == appointment.DoctorId).FirstOrDefault().User;
+                                    var doctorForUser = await _doctorRepository.Where(a => a.Id == appointment.DoctorId).Include(a => a.User).FirstOrDefaultAsync();
+                                    var user = doctorForUser?.User;
                                     var fcm = user.FCM;
                                     var AppointmentDTO = _mapper.Map<GetBookingInformationDetails>(appointment);
                                     if (userEntity.UserTypeId == 2)
@@ -3991,10 +4020,18 @@ namespace SalamTech.BLL
                                 }
                                 var schedualOvelLapDto = _mapper.Map<SchedualOvelLapDto>(updateDoctorClinicWorkingSchedualDto);
 
-                                var docID = _healthEntityDoctorRepository.Where(a => a.HealthEntityId == schedualOvelLapDto.ClinicId).FirstOrDefault().DoctorId;
-                                schedualOvelLapDto.DoctorId = docID;
+                                var hedEntity = await _healthEntityDoctorRepository.Where(a => a.HealthEntityId == schedualOvelLapDto.ClinicId).FirstOrDefaultAsync();
+                                if (hedEntity == null)
+                                {
+                                    response.Data = new OperationStatues { Statues = false };
+                                    response.Success = false;
+                                    response.MessageCode = 400;
+                                    response.Message = ErrorMessage.CreateClinicFirst;
+                                    return response;
+                                }
+                                schedualOvelLapDto.DoctorId = hedEntity.DoctorId;
                                 var overlap = CheckSchedualOverLap(schedualOvelLapDto);
-                                var doctorEntity = _healthEntityDoctorRepository.Where(a => a.HealthEntityId == updateDoctorClinicWorkingSchedualDto.ClinicId).FirstOrDefault();
+                                var doctorEntity = await _healthEntityDoctorRepository.Where(a => a.HealthEntityId == updateDoctorClinicWorkingSchedualDto.ClinicId).FirstOrDefaultAsync();
                                 if (doctorEntity != null)
                                     doctorId = doctorEntity.DoctorId;
                                 var doctor = await _doctorRepository.GetAsync(doc => doc.Id == doctorId);
@@ -4026,13 +4063,11 @@ namespace SalamTech.BLL
                                         }
 
 
-                                        var OlddoctorWorkingDayTime = _doctorWorkingDayTimeRepository.GetById(updateDoctorClinicWorkingSchedualDto.SchedualId);
-
-
+                                        var OlddoctorWorkingDayTime = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefaultAsync();
 
                                         bll.CreateLog(updateDoctorClinicWorkingSchedualDto, OlddoctorWorkingDayTime, EnumChange.Scheduele, doctor.Id, UserID, "");
 
-                                        var doctorWorkingDayTime = _doctorWorkingDayTimeRepository.GetById(updateDoctorClinicWorkingSchedualDto.SchedualId);
+                                        var doctorWorkingDayTime = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefaultAsync();
 
                                         // Map properties from DTO to entity
                                         doctorWorkingDayTime = _mapper.Map(updateDoctorClinicWorkingSchedualDto, doctorWorkingDayTime);
@@ -4044,7 +4079,7 @@ namespace SalamTech.BLL
                                         }
 
                                         int MedTypeID = 0;
-                                        var medType = _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == doctorId && a.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value).ToList();
+                                        var medType = await _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == doctorId && a.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value).ToListAsync();
                                         var medTyp = new DoctorMedicalExaminationType();
                                         if (medType == null || medType.Count() == 0)
                                         {
@@ -4140,7 +4175,7 @@ namespace SalamTech.BLL
                                             DoctorWorkingDayTime doctorWorkingDayTime = _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefault();
                                             doctorWorkingDayTime = _mapper.Map(updateDoctorClinicWorkingSchedualDto, doctorWorkingDayTime);
                                             int MedTypeID = 0;
-                                            var medType = _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == doctorId && a.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value).ToList();
+                                            var medType = await _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == doctorId && a.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value).ToListAsync();
                                             var medTyp = new DoctorMedicalExaminationType();
                                             if (medType == null || medType.Count() == 0)
                                             {
@@ -4243,10 +4278,19 @@ namespace SalamTech.BLL
                         {
                             var schedualOvelLapDto = _mapper.Map<SchedualOvelLapDto>(updateDoctorClinicWorkingSchedualDto);
 
-                            var docID = _doctorWorkingDayTimeRepository.GetById(updateDoctorClinicWorkingSchedualDto.SchedualId).DoctorWorkingDay.HealthEntityDoctor.DoctorId;
-
-
-                            //  var docID = _healthEntityDoctorRepository.Where(a => a.HealthEntityId == schedualOvelLapDto.ClinicId).FirstOrDefault().DoctorId;
+                            var wdt = await _doctorWorkingDayTimeRepository
+                                .Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId)
+                                .Include(a => a.DoctorWorkingDay.HealthEntityDoctor)
+                                .FirstOrDefaultAsync();
+                            if (wdt?.DoctorWorkingDay?.HealthEntityDoctor == null)
+                            {
+                                response.Data = new OperationStatues { Statues = false };
+                                response.Success = false;
+                                response.MessageCode = 400;
+                                response.Message = ErrorMessage.CreateClinicFirst;
+                                return response;
+                            }
+                            var docID = wdt.DoctorWorkingDay.HealthEntityDoctor.DoctorId;
                             schedualOvelLapDto.DoctorId = docID;
                             var overlap = CheckSchedualOverLap(schedualOvelLapDto);
                             //var doctorEntity = _healthEntityDoctorRepository.Where(a => a.HealthEntityId == updateDoctorClinicWorkingSchedualDto.ClinicId).FirstOrDefault();
@@ -4286,27 +4330,16 @@ namespace SalamTech.BLL
                                     //}
                                     //else
                                     //{
-                                    var OlddoctorWorkingDayTime = _doctorWorkingDayTimeRepository.GetById(updateDoctorClinicWorkingSchedualDto.SchedualId);
-                                    //        ChangeLogBLL bll = new ChangeLogBLL(_changeLogRepository, _ChangeLog_DetailsRepository, _doctorRepository, _userRepository, _doctorCertificateRepository,
-                                    // _doctorSubSpecialistRepository, _doctorDocumentRepository, _healthEntityRepository, _healthEntityDoctorRepository,
-                                    // _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
-                                    // _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository,
-                                    //_mapper, _unitOfWork);
+                                    var OlddoctorWorkingDayTime = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefaultAsync();
 
                                     bll.CreateLog(updateDoctorClinicWorkingSchedualDto, OlddoctorWorkingDayTime, EnumChange.Scheduele, doctor.Id, UserID, "");
-                                    //response.Data = new OperationStatues { Statues = true };
-                                    //response.Success = true;
-                                    //response.MessageCode = 201;
-                                    //}
 
-
-                                    var doctorWorkingDayTime = _doctorWorkingDayTimeRepository.GetById(updateDoctorClinicWorkingSchedualDto.SchedualId);
-
+                                    var doctorWorkingDayTime = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefaultAsync();
 
                                     doctorWorkingDayTime = _mapper.Map(updateDoctorClinicWorkingSchedualDto, doctorWorkingDayTime);
 
                                     int MedTypeID = 0;
-                                    var medType = _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == doctorId && a.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value).ToList();
+                                    var medType = await _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == doctorId && a.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value).ToListAsync();
                                     var medTyp = new DoctorMedicalExaminationType();
                                     if (medType == null || medType.Count() == 0)
                                     {
@@ -4404,7 +4437,7 @@ namespace SalamTech.BLL
                                         DoctorWorkingDayTime doctorWorkingDayTime = _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefault();
                                         doctorWorkingDayTime = _mapper.Map(updateDoctorClinicWorkingSchedualDto, doctorWorkingDayTime);
                                         int MedTypeID = 0;
-                                        var medType = _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == doctorId && a.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value).ToList();
+                                        var medType = await _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == doctorId && a.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value).ToListAsync();
                                         var medTyp = new DoctorMedicalExaminationType();
                                         if (medType == null || medType.Count() == 0)
                                         {
@@ -4982,7 +5015,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                 var UserEntity = _userRepository.GetById(UserID);
                 var outputEntity = await _doctorWorkingDayTimeRepository.Where(a => a.Id == schedualId).Include(a => a.DoctorWorkingDay).FirstOrDefaultAsync();
@@ -5113,7 +5146,9 @@ namespace SalamTech.BLL
                 var doctorEntity = await _doctorRepository.GetByIdAsync(doctorCSProfileDto.Id);
 
                 // تحديث بيانات الطبيب الأساسية
+                var currentProfileStatus = doctorEntity.ProfileStatus;
                 doctorEntity = _mapper.Map(doctorCSProfileDto, doctorEntity);
+                doctorEntity.ProfileStatus = currentProfileStatus;
                 doctorEntity.FullName = $"{doctorCSProfileDto.FirstName}*{doctorCSProfileDto.MiddelName}*{doctorCSProfileDto.LastName}";
                 doctorEntity.FullNameAr = $"{doctorCSProfileDto.FirstNameAr}*{doctorCSProfileDto.MiddelNameAr}*{doctorCSProfileDto.LastNameAr}";
 
@@ -5121,24 +5156,24 @@ namespace SalamTech.BLL
                 {
                     doctorEntity.Image = imageUrl;
                 }
-
+                
                 // تحديث البريد الإلكتروني والهاتف
                 doctorEntity.User.Email = doctorCSProfileDto.Email;
                 doctorEntity.User.Phone = doctorCSProfileDto.Phone;
 
-                // حذف كل التخصصات الفرعية الحالية وإضافة الجديدة
-                var existingSubSpecialties = await _doctorSubSpecialistRepository
-                    .GetAll()
-                    .Where(ds => ds.DoctorId == doctorEntity.Id)
-                    .ToListAsync();
-
-                foreach (var subSpecialty in existingSubSpecialties)
+                // حذف كل التخصصات الفرعية الحالية وإضافة الجديدة — فقط لو اتبعتت قائمة فيها عناصر
+                if (doctorCSProfileDto.DoctorSubSpecialist != null && doctorCSProfileDto.DoctorSubSpecialist.Count > 0)
                 {
-                    _doctorSubSpecialistRepository.Delete(subSpecialty);
-                }
+                    var existingSubSpecialties = await _doctorSubSpecialistRepository
+                        .GetAll()
+                        .Where(ds => ds.DoctorId == doctorEntity.Id)
+                        .ToListAsync();
 
-                if (doctorCSProfileDto.DoctorSubSpecialist != null)
-                {
+                    foreach (var subSpecialty in existingSubSpecialties)
+                    {
+                        _doctorSubSpecialistRepository.Delete(subSpecialty);
+                    }
+
                     foreach (var subId in doctorCSProfileDto.DoctorSubSpecialist)
                     {
                         await _doctorSubSpecialistRepository.AddAsync(new DoctorSubSpecialist
@@ -5522,7 +5557,7 @@ namespace SalamTech.BLL
 
 
                 }
-                var data = _mapper.Map<List<GetDoctorDto>>(doctors);
+                var data = _mapper.Map<List<GetDoctorDto>>(doctors, opts => opts.Items["Lang"] = lang);
                 foreach (var item in data)
                 {
                     item.ClinicID = clinicId;
@@ -5558,7 +5593,7 @@ namespace SalamTech.BLL
                     catch (Exception ex)
                     {
 
-                        item.RateCount = 0;
+                        item.RateCount = 4;
                     }
                     try
                     {
@@ -5819,12 +5854,16 @@ namespace SalamTech.BLL
                 // Any remaining appointments linked by DoctorId
                 _patientAppointmentRepository.Delete(x => x.DoctorId == doctorId);
 
-                // Finally delete doctor and linked user
+                // Delete all remaining relations then doctor — commit before touching User
+                _unitOfWork.Commit();
+
+                // Now delete doctor row (FK_Doctor_User requires doctor gone before user)
                 _doctorRepository.Delete(doctor);
+                _unitOfWork.Commit();
 
                 if (userId > 0)
                 {
-                    // Clear audit rows that reference this user before deleting the user row.
+                    // Clear ChangeLog details → ChangeLogs before deleting user
                     var userChangeLogIds = _changeLogRepository
                         .Where(x => x.userID == userId)
                         .Select(x => x.id)
@@ -5832,17 +5871,12 @@ namespace SalamTech.BLL
 
                     if (userChangeLogIds.Any())
                     {
-                        // Delete dependent details first and commit before deleting parent ChangeLog rows
-                        // to avoid FK_ChangeLog_Details_ChangeLog ordering issues.
                         var userChangeLogDetails = _ChangeLog_DetailsRepository
                             .Where(x => userChangeLogIds.Contains(x.ChangeID))
                             .ToList();
 
                         foreach (var detail in userChangeLogDetails)
-                        {
                             _ChangeLog_DetailsRepository.Delete(detail);
-                        }
-
                         _unitOfWork.Commit();
 
                         var userChangeLogs = _changeLogRepository
@@ -5850,19 +5884,15 @@ namespace SalamTech.BLL
                             .ToList();
 
                         foreach (var log in userChangeLogs)
-                        {
                             _changeLogRepository.Delete(log);
-                        }
-
                         _unitOfWork.Commit();
                     }
 
-                    var user = await _userRepository.GetByIdAsync(userId);
-                    if (user != null)
-                        _userRepository.Delete(user);
+                    // Use raw SQL to delete user — avoids EF FK tracking issues
+                    _userRepository.ExecuteSQLQuery(
+                        "DELETE FROM Users WHERE Id = @p0",
+                        new System.Collections.Hashtable { { "@p0", userId } });
                 }
-
-                _unitOfWork.Commit();
 
                 response.Data = new OperationStatues { Statues = true };
                 response.Success = true;
@@ -5875,7 +5905,7 @@ namespace SalamTech.BLL
                 response.Data = new OperationStatues { Statues = false };
                 response.Success = false;
                 response.MessageCode = 500;
-                response.Message = ErrorMessage.InternalServerError + " - " + ex.Message;
+                response.Message = ErrorMessage.InternalServerError + " - " + ex.Message + (ex.InnerException != null ? " | Inner: " + ex.InnerException.Message : "");
             }
 
             return response;
@@ -6206,7 +6236,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                             //  var EntityOld = await _healthEntityRepository.GetAsync(d => d.Id == createExtraInfoInHealthEntityDto.ClinicId);
                             bll.CreateLog(createExtraInfoInHealthEntityDto, healthEntity, EnumChange.Clinic, doctor.Id, userId, "");
@@ -6285,7 +6315,7 @@ namespace SalamTech.BLL
                               _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                               _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                              _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                              _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                     bll.CreateLog(updateDoctorDocumentDto, doctorDocumentEntity, EnumChange.DoctorDocuments, doctorDocumentEntity.Id, userId, documentUrl, "", 0);
@@ -6344,7 +6374,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                             var healthEntityOld = await _healthEntityRepository.GetByIdAsync(updateHealthEntityDoctorDto.ClinicId);
                             bll.CreateLog(updateHealthEntityDoctorDto1, healthEntityOld, EnumChange.Clinic, 0, UserID, clinicLogo);
@@ -6531,7 +6561,7 @@ namespace SalamTech.BLL
                                _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                               _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                               _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                             var healthEntityOld = await _healthEntityRepository.GetByIdAsync(updateHealthEntityDoctorDto.ClinicId);
                             bll.CreateLog(updateHealthEntityDoctorDto1, healthEntityOld, EnumChange.Clinic, DocID, UserID, clinicLogo);
@@ -6584,7 +6614,7 @@ namespace SalamTech.BLL
                                  _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                  _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                 _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                 _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                                 _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                 if (doctorEntity.StatusId == (int)DoctorStatus.InReview || userEntity.UserTypeId == 1)
                 {
@@ -6815,7 +6845,7 @@ namespace SalamTech.BLL
                         DoctorImage = d.Image ?? "",
                         FeesFrom = fees?.MinFee ?? 0,
                         FeesTo = fees?.MaxFee ?? 0,
-                        Rate = (decimal)d.AverageRate,
+                        Rate = 4,
                         IsFullyBooked = false,
                         MedicalExamationTypes = allMedTypes.Where(m => m.DoctorId == d.DoctorId).Select(m => m.Type).ToList(),
                         Sub_SpecialistList = allSubSpecs.Where(s => s.DoctorId == d.DoctorId).Select(s => s.Sub).ToList(),
@@ -7288,7 +7318,7 @@ namespace SalamTech.BLL
                                    _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                    _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                   _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                   _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                                   _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
 
                             bll.CreateCreticalLog(createDoctorClinicWorkingSchedualDto, null, EnumChange.Scheduele, createDoctorClinicWorkingSchedualDto.DoctorId, userId, "");
@@ -7587,7 +7617,7 @@ namespace SalamTech.BLL
                                  _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                                  _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                                 _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                                 _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                                 _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                         bll.CreateLog(videoDto, null, EnumChange.ClinicVideo, 0, doctor.UserId, videoPath);
                         //var healthEntityVideos = _mapper.Map<HealthEntityVideos>(videoDto);
@@ -7678,7 +7708,7 @@ namespace SalamTech.BLL
                              _doctorWorkingDayTimeRepository, _SpecialistRepository, _seniorityLevelRepository, _legalDocumentTypeRepository,
                              _areaRepository, _cityRepository, _countryRepository, _serviceRepository, _insurance_CompaniesRepository, _healthEntity_InsuranceCompaniesRepository,
                             _healthEntityPhoneRepository, _healthEntityServiceRepository, _healthEntityGalleryRepository, _featuresRepository, _healthEntityFeaturesRepository,
-                             _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, null);
+                             _healthEntityVideosRepository, _doctor_VideosRepository, _mapper, _unitOfWork, _zohoChangeLogService);
 
                     bll.CreateLog(videoDto, null, EnumChange.DoctorVideo, 0, doctor.UserId, "");
                 }
@@ -8350,6 +8380,141 @@ namespace SalamTech.BLL
 
 
 
+
+        #endregion
+
+        #region Import from Excel
+
+        private static string NormalizeArabic(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            return text.Trim()
+                .Replace('أ', 'ا').Replace('إ', 'ا').Replace('آ', 'ا')
+                .Replace('ة', 'ه')
+                .Replace('ى', 'ي')
+                .Replace('ـ', ' ') // tatweel
+                .Replace("  ", " ").Trim();
+        }
+
+        public async Task<IResponse<object>> ImportDoctorsFromExcelAsync(Stream excelStream)
+        {
+            var response = new Response<object>();
+            var results  = new List<object>();
+
+            OfficeOpenXml.ExcelPackage.LicenseContext = OfficeOpenXml.LicenseContext.NonCommercial;
+            using var package = new OfficeOpenXml.ExcelPackage(excelStream);
+            var ws = package.Workbook.Worksheets[0];
+            if (ws == null)
+            {
+                response.Success     = false;
+                response.Message     = "No worksheet found in file";
+                return response;
+            }
+
+            // Load lookup tables once
+            var allSeniority   = _seniorityLevelRepository.GetAllAsNoTracking().ToList();
+            var allSpecialists = _SpecialistRepository.GetAllAsNoTracking().ToList();
+            // pre-normalize DB values once for performance
+            var seniorityNorm   = allSeniority.Select(s   => (s, NameAr: NormalizeArabic(s.NameAr), Name: NormalizeArabic(s.Name))).ToList();
+            var specialistNorm  = allSpecialists.Select(s => (s, NameAr: NormalizeArabic(s.NameAr), Name: NormalizeArabic(s.Name))).ToList();
+
+            int updated = 0, skipped = 0, errors = 0, emptyNationalId = 0;
+
+            for (int row = 2; row <= ws.Dimension.End.Row; row++)
+            {
+                var nationalIdRaw = ws.Cells[row, 10].Text?.Trim(); // col J = الرقم القومي
+                if (string.IsNullOrWhiteSpace(nationalIdRaw)) { emptyNationalId++; continue; }
+
+                try
+                {
+                    var doctor = await _doctorRepository
+                        .Where(d => d.NationalId == nationalIdRaw)
+                        .FirstOrDefaultAsync();
+
+                    if (doctor == null)
+                    {
+                        results.Add(new { Row = row, NationalId = nationalIdRaw, Status = "NotFound" });
+                        skipped++;
+                        continue;
+                    }
+
+                    // ── SeniorityLevel ──
+                    var seniorityText = NormalizeArabic(ws.Cells[row, 9].Text); // col I
+                    if (!string.IsNullOrWhiteSpace(seniorityText))
+                    {
+                        var match = seniorityNorm.FirstOrDefault(s =>
+                            s.NameAr == seniorityText || s.Name == seniorityText);
+                        if (match.s != null)
+                            doctor.SeniorityLevelId = match.s.Id;
+                    }
+
+                    // ── Specialist ──
+                    var specialistText = NormalizeArabic(ws.Cells[row, 12].Text); // col L
+                    if (!string.IsNullOrWhiteSpace(specialistText))
+                    {
+                        var match = specialistNorm.FirstOrDefault(s =>
+                            s.NameAr == specialistText || s.Name == specialistText);
+                        if (match.s != null)
+                            doctor.SpecialistId = match.s.Id;
+                    }
+
+                    _doctorRepository.Update(doctor);
+
+                    // ── SubSpecialists (cols 13-37 = col M to AK) ──
+                    var subSpecNames = new List<string>();
+                    for (int col = 13; col <= 37; col++)
+                    {
+                        var val = NormalizeArabic(ws.Cells[row, col].Text);
+                        if (!string.IsNullOrWhiteSpace(val))
+                            subSpecNames.Add(val);
+                    }
+
+                    if (subSpecNames.Any())
+                    {
+                        // Delete existing
+                        var existing = _doctorSubSpecialistRepository
+                            .Where(ds => ds.DoctorId == doctor.Id)
+                            .ToList();
+                        foreach (var e in existing)
+                            _doctorSubSpecialistRepository.Delete(e);
+
+                        // Add new
+                        var unmatchedSubs = new List<string>();
+                        foreach (var subName in subSpecNames)
+                        {
+                            var subMatch = specialistNorm.FirstOrDefault(s =>
+                                s.NameAr == subName || s.Name == subName);
+                            if (subMatch.s != null)
+                            {
+                                await _doctorSubSpecialistRepository.AddAsync(new DoctorSubSpecialist
+                                {
+                                    DoctorId        = doctor.Id,
+                                    SubSpecialistId = subMatch.s.Id
+                                });
+                            }
+                            else
+                            {
+                                unmatchedSubs.Add(subName);
+                            }
+                        }
+                        if (unmatchedSubs.Any())
+                            results.Add(new { Row = row, NationalId = nationalIdRaw, DoctorId = doctor.Id, Status = "UnmatchedSubSpecialists", UnmatchedSubs = unmatchedSubs });
+                    }
+
+                    _unitOfWork.Commit();
+                    updated++;
+                }
+                catch (Exception ex)
+                {
+                    results.Add(new { Row = row, NationalId = nationalIdRaw, Status = "Error", Error = ex.Message });
+                    errors++;
+                }
+            }
+
+            response.Success = true;
+            response.Data    = new { Updated = updated, Skipped = skipped, Errors = errors, EmptyNationalId = emptyNationalId, Details = results };
+            return response;
+        }
 
         #endregion
     }

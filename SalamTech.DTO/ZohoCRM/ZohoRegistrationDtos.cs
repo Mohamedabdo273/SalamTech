@@ -8,99 +8,17 @@ namespace SalamTech.DTO.ZohoCRM
     /// </summary>
     public class ZohoRegistrationDoctorDto : ZohoDoctorDto
     {
-        [JsonPropertyName("Name")]
-        public string NameApi
-        {
-            get => FirstNameValue;
-            set => FirstNameValue = value;
-        }
+        // All JSON property mappings are inherited from ZohoDoctorDto.
+        // Only add local-only (JsonIgnore) fields here.
 
-        [JsonPropertyName("Full_Name")]
-        public string FullNameApi
-        {
-            get => FullName;
-            set => FullName = value;
-        }
-
-        [JsonPropertyName("LastName")]
-        public string LastNameApi
-        {
-            get => LastName;
-            set => LastName = value;
-        }
-
-        [JsonPropertyName("National_ID")]
-        public string NationalIdApi
-        {
-            get => NationalId;
-            set => NationalId = value;
-        }
-
-        [JsonPropertyName("Specialty_Name")]
-        public string SpecialtyNameApi
-        {
-            get => SpecialityName;
-            set => SpecialityName = value;
-        }
-
-        [JsonPropertyName("NickName")]
-        public string NickNameApi
-        {
-            get => NickNameEnglish;
-            set => NickNameEnglish = value;
-        }
-
-        [JsonPropertyName("Pick_List_1")]
-        public string CountryApi
-        {
-            get => Country;
-            set => Country = value;
-        }
-
-        [JsonPropertyName("field1")]
-        public string NickNameArApi
-        {
-            get => NickNameArabic;
-            set => NickNameArabic = value;
-        }
-
-        [JsonPropertyName("field2")]
-        public string FullNameArApi
-        {
-            get => FullNameAr;
-            set => FullNameAr = value;
-        }
-
-        [JsonPropertyName("field3")]
-        public string FirstNameArApi
-        {
-            get => FirstNameArabic;
-            set => FirstNameArabic = value;
-        }
-
-        [JsonPropertyName("field4")]
-        public string MiddleNameArApi
-        {
-            get => MiddleNameArabic;
-            set => MiddleNameArabic = value;
-        }
-
-        [JsonPropertyName("field")]
-        public string LastNameArApi
-        {
-            get => LastNameArabic;
-            set => LastNameArabic = value;
-        }
-
-        // Lookup matching fields (for resolving IDs from English names only)
         [JsonIgnore]
         public int? CountryId { get; set; }
 
         [JsonIgnore]
-        public int? GenderId { get; set; }
+        public new int? GenderId { get; set; }
 
         [JsonIgnore]
-        public int? SeniorityLevelId { get; set; }
+        public new int? SeniorityLevelId { get; set; }
 
         [JsonIgnore]
         public int? SpecialtyId { get; set; }

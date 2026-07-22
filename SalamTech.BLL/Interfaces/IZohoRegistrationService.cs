@@ -15,6 +15,8 @@ namespace SalamTech.BLL.Interfaces
         Task<bool> SyncClinicsToZohoAsync(int skip, int take);
         Task<bool> SyncSchedulesToZohoAsync(int skip, int take);
         Task<bool> SyncClinicsWithSchedulesToZohoAsync(int skip, int take);
+        Task<bool> PushClinicToZohoAsync(int healthEntityId);
+        Task<bool> PushClinicSchedulesToZohoAsync(int healthEntityId);
 
         /// <summary>
         /// Pulls all schedules from Zoho CustomModule7, then creates or updates
@@ -23,12 +25,15 @@ namespace SalamTech.BLL.Interfaces
         /// Returns the total number of records processed successfully.
         /// </summary>
         Task<int> ImportSchedulesFromZohoModule7Async();
+        Task<bool> SyncDoctorsToZohoAsyncId(int doctorId);
+        Task<bool> PushDocumentImageToZohoAsync(string doctorCode, string imageUrl, string fieldName);
         Task<bool> UpsertDoctorAsync(ZohoRegistrationDoctorDto doctor);
         Task<bool> UpsertDoctorsBulkAsync(IEnumerable<ZohoRegistrationDoctorDto> doctors);
         Task<bool> DeleteDoctorAsync(string doctorId);
         Task<bool> DeleteDoctorsBulkAsync(IEnumerable<string> doctorIds);
         Task<bool> DeleteFirstNDoctorsAsync(int count);
         Task<IEnumerable<ZohoRegistrationDoctorDto>> GetDoctorsFromZohoAsync();
+        Task<List<ZohoRegistrationDoctorDto>> GetDoctorsLightAsync();
         Task<ZohoRegistrationDoctorDto> GetDoctorFromZohoByIdAsync(string zohoId);
         Task<ZohoRegistrationDoctorDto> GetDoctorFromZohoByMobileAsync(string mobile);
         Task<IEnumerable<ZohoRegistrationCertificateDto>> GetDoctorCertificatesFromZohoAsync(string zohoId);
@@ -39,6 +44,7 @@ namespace SalamTech.BLL.Interfaces
         Task<bool> UpdateDoctorFromZohoAsync(string zohoId, string mobile = null);
         Task<int> ImportUsersFromZohoAsync();
         Task<int> ImportDoctorCertificatesFromZohoAsync(string zohoId);
+        Task<bool> PushDoctorCertificatesToZohoAsync(int doctorId);
         Task<(int Deleted, int Failed)> DeleteAllCertificatesFromZohoAsync();
         Task<IEnumerable<string>> GetAllSpecialistNamesAsync();
         Task<bool> PushSubspecialtiesToZohoAsync();

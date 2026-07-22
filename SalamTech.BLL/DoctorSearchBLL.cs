@@ -1,5 +1,6 @@
 using AutoMapper;
 using FuzzySharp;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Org.BouncyCastle.Asn1.X509.Qualified;
@@ -50,6 +51,25 @@ namespace SalamTech.BLL
         private readonly IMapper _mapper;
         private readonly IRepository<Area> _areaRepository;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IHttpContextAccessor _httpContextAccessor;
+        private IRepository<User> _userRepository;
+
+        private bool IsAuthenticated =>
+            _httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated == true;
+
+        private async Task<int?> GetCurrentUserTypeIdAsync()
+        {
+            if (!IsAuthenticated) return null;
+            var nameId = _httpContextAccessor.HttpContext?.User?.FindFirst("nameid")?.Value
+                      ?? _httpContextAccessor.HttpContext?.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (!int.TryParse(nameId, out var userId)) return null;
+            var user = await _userRepository.GetAllAsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new { u.RoleID })
+                .FirstOrDefaultAsync();
+            return user?.RoleID;
+        }
+
         public DoctorSearchBLL(IRepository<Area> areaRepository, IUnitOfWork unitOfWork, IMapper mapper, IRepository<Doctor> doctorRepository
             , IRepository<DoctorWorkingDayTime> doctorWorkingDayTimeRepository
             , IRepository<DoctorWorkingDay> doctorWorkingDayRepository
@@ -66,12 +86,13 @@ namespace SalamTech.BLL
         , IRepository<Related_Spec> related_SpecRepository
         , IRepository<AreaOrderOverride> areaOrderOverride,
             IRepository<Day> dayRepository,
-            IMemoryCache memoryCache
-
-
-
+            IMemoryCache memoryCache,
+            IHttpContextAccessor httpContextAccessor,
+            IRepository<User> userRepository
             ) : base(mapper)
         {
+            _httpContextAccessor = httpContextAccessor;
+            _userRepository = userRepository;
             this._areaRepository = areaRepository;
             _unitOfWork = unitOfWork;
             _mapper = mapper;
@@ -1745,6 +1766,78 @@ namespace SalamTech.BLL
                 var inputWithI = rawUpper.Replace("E", "I");
                 var inputEnStar = raw.ToUpper().Replace(" ", "*");
                 var inputEnNoSp = raw.ToUpper().Replace(" ", "");
+                // star-form E↔I variants for multi-word literal matching (e.g. "Karem Hany" → "KARIM*HANY")
+                var inputWithIStar = raw.ToUpper().Replace("E", "I").Replace(" ", "*");
+                var inputWithEStar = raw.ToUpper().Replace("I", "E").Replace(" ", "*");
+                // normalize digraphs & sound-alikes, then strip vowels, then dedupe
+                // e.g. Yousef/Youseph → YSF, Ghalib/Galib → GLB, Tharwat/Tarwat → TRT
+                static string PhoneticSkeleton(string s) =>
+                    new System.Text.StringBuilder(
+                        s.Replace("PH","F")          // Youseph → Yousef
+                         .Replace("DH","D")          // Dhulfiqar → Dulfiqar
+                         .Replace("CK","K")          // Jack → Jak
+                         .Replace("GH","G")          // Ghalib → Galib
+                         .Replace("TH","T")          // Tharwat → Tarwat
+                         .Replace("SH","S")          // Sherin → Serin
+                         .Replace("KH","K")          // Khaled → Kaled skeleton
+                         .Replace("WH","W")          // rare
+                         .Replace("Q","K")           // Qassem → Kassem, Qasim → Kasim
+                         .Replace("C","K")           // Carine → Karine
+                         .Replace("X","KS")          // rare
+                         .Replace("V","B")           // Arabic has no V
+                         .Replace("A","").Replace("E","").Replace("I","")
+                         .Replace("O","").Replace("U","").Replace("Y","")
+                    )
+                    .ToString()
+                    // dedupe consecutive identical letters: MM→M, SS→S
+                    is var raw2 ? string.Concat(raw2.Where((c, i) => i == 0 || raw2[i - 1] != c)) : "";
+
+                var inputNoVowels        = PhoneticSkeleton(rawUpper);
+                var inputNoVowelsDeduped = inputNoVowels; // already deduped inside PhoneticSkeleton
+                // phonetic: ≥3 chars → full match; ==2 chars → only match longer doc skeletons (avoids SF=Safaa short match)
+                var usePhonetic  = inputNoVowelsDeduped.Length >= 3;  // disabled below for multi-word
+                var usePhonetic2 = inputNoVowelsDeduped.Length == 2; // Seif(SF)→Saiefeldein(SFLDN) but not Safaa(SF)
+                // keep-A variant: strips E/I/O/U/Y but keeps A so Hessin(HSN) ≠ Hassan(HASN)
+                static string PhoneticSkeletonKeepA(string s) =>
+                    new System.Text.StringBuilder(
+                        s.Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                         .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                         .Replace("KH","K").Replace("WH","W")
+                         .Replace("Q","K").Replace("C","K").Replace("X","KS").Replace("V","B")
+                         .Replace("E","").Replace("I","").Replace("O","").Replace("U","")
+                         // Y intentionally kept: it's a consonant at word-start (Youhana, Yasser)
+                    )
+                    .ToString()
+                    is var raw3 ? string.Concat(raw3.Where((c, i) => i == 0 || raw3[i - 1] != c)) : "";
+                var inputSkelKeepA   = PhoneticSkeletonKeepA(rawUpper);
+                // disable ALL phonetic for multi-word inputs: "aya yasser" concatenated gives AASR which over-matches
+                var isMultiWord      = raw.Contains(' ');
+                if (isMultiWord) { usePhonetic = false; usePhonetic2 = false; }
+                // disable keepA when usePhonetic2 is active: "saif"→SAF(keepA) over-matches Safaa/Shafik;
+                // usePhonetic2 already handles this case via single-word NickName guard
+                var usePhoneticKeepA = !isMultiWord && !usePhonetic2 && inputSkelKeepA.Length >= 3;
+                // per-word phonetic skeleton for multi-word inputs (keepA, * preserved as word separator)
+                // e.g. "aya yaser" → "A*ASR", "aya yasser" → "A*ASR" — same skeleton, so both match
+                var inputMultiWordSkel = isMultiWord
+                    ? string.Join("*", raw.ToUpper().Split(' ')
+                        .Select(w => {
+                            var s2 = w.Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                       .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                       .Replace("KH","K").Replace("WH","W")
+                                       .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                       .Replace("E","").Replace("I","").Replace("O","").Replace("U","");
+                            return string.Concat(s2.Where((c, i) => i == 0 || s2[i-1] != c));
+                        })
+                        .Where(w => w.Length > 0))
+                    : "";
+                var usePhoneticMultiWord = isMultiWord && inputMultiWordSkel.Length >= 3;
+                // terminal vowel substitution: Hani/Hane → also search HANY; Hany → also search HANI
+                var rawUpperTerminalY = rawUpper.Length > 1 && (rawUpper.EndsWith("I") || rawUpper.EndsWith("E"))
+                    ? rawUpper[..^1] + "Y" : "";
+                var useTerminalY = rawUpperTerminalY.Length > 0;
+                var rawUpperTerminalI = rawUpper.Length > 1 && rawUpper.EndsWith("Y")
+                    ? rawUpper[..^1] + "I" : "";
+                var useTerminalI = rawUpperTerminalI.Length > 0;
 
                 string ArNorm(string s) => (s ?? "")
                     .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
@@ -1868,7 +1961,7 @@ namespace SalamTech.BLL
                     where
                         EF.Property<int?>(h, nameof(HealthEntityDoctor.DoctorId)) == doc.Id
                         && EF.Property<int?>(h, nameof(HealthEntityDoctor.HealthEntityId)).HasValue
-                        && doc.StatusId == 1 && doc.ProfileStatus == 4
+                        && doc.StatusId == 1 
                         && h.HealthEntity.HealthEntityTypeId == 1
                         && (!hasDrName || (
                             hasToken ? (
@@ -1877,19 +1970,101 @@ namespace SalamTech.BLL
                                     .StartsWith(inputEnStar))
                                 || (doc.FullName ?? "").ToUpper().Replace(" ", "").StartsWith(inputWithE)
                                 || (doc.FullName ?? "").ToUpper().Replace(" ", "").StartsWith(inputWithI)
+                                || (usePhoneticKeepA && (doc.FullName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                    .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                    .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                    .Replace("KH","K").Replace("WH","W")
+                                    .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                    .Replace("E","").Replace("I","")
+                                    .Replace("O","").Replace("U","")
+                                    .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                    .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                    .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                    .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                    .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                    .StartsWith(inputSkelKeepA))
+                                || (usePhoneticKeepA && (doc.NickName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                    .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                    .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                    .Replace("KH","K").Replace("WH","W")
+                                    .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                    .Replace("E","").Replace("I","")
+                                    .Replace("O","").Replace("U","")
+                                    .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                    .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                    .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                    .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                    .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                    .StartsWith(inputSkelKeepA))
+                                || (usePhonetic2 && !(doc.NickName ?? "").Contains(" ")
+                                    && (doc.NickName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                        .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                        .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                        .Replace("KH","K").Replace("WH","W")
+                                        .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                        .Replace("A","").Replace("E","").Replace("I","")
+                                        .Replace("O","").Replace("U","").Replace("Y","")
+                                        .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                        .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                        .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                        .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                        .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                        .StartsWith(inputNoVowelsDeduped)
+                                    && (doc.NickName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                        .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                        .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                        .Replace("KH","K").Replace("WH","W")
+                                        .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                        .Replace("A","").Replace("E","").Replace("I","")
+                                        .Replace("O","").Replace("U","").Replace("Y","")
+                                        .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                        .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                        .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                        .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                        .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                        .Length > 2)
                                 || (doc.NickName ?? "").ToUpper().Replace(" ", "*").Replace(" ", "").Trim()
                                     .StartsWith(inputEnStar)
+                                || (doc.NickName ?? "").ToUpper().Replace(" ", "*").StartsWith(inputWithIStar)
+                                || (doc.NickName ?? "").ToUpper().Replace(" ", "*").StartsWith(inputWithEStar)
+                                || (doc.FullName ?? "").ToUpper().StartsWith(inputWithIStar)
+                                || (doc.FullName ?? "").ToUpper().StartsWith(inputWithEStar)
+                                || (usePhoneticMultiWord && (doc.FullName ?? "").ToUpper()
+                                    .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                    .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                    .Replace("KH","K").Replace("WH","W")
+                                    .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                    .Replace("E","").Replace("I","").Replace("O","").Replace("U","")
+                                    .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                    .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                    .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                    .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                    .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                    .StartsWith(inputMultiWordSkel))
+                                || (usePhoneticMultiWord && (doc.NickName ?? "").ToUpper().Replace(" ","*")
+                                    .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                    .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                    .Replace("KH","K").Replace("WH","W")
+                                    .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                    .Replace("E","").Replace("I","").Replace("O","").Replace("U","")
+                                    .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                    .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                    .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                    .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                    .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                    .StartsWith(inputMultiWordSkel))
                                 || doc.FullName == cleanedName
                                 || doc.FullName.StartsWith(cleanedName)
                                 || doc.FullName.Replace(" ", "") == cleanedName
                                 || doc.NickName.StartsWith(cleanedName)
                                 || doc.NickName == cleanedName
-                                || doc.NickName.Contains(cleanedName)
-                                || doc.NickName.Contains(inputEnStar)
                                 || doc.NickName.StartsWith(inputEnStar)
                                 || doc.NickName.StartsWith(raw)
-                                || doc.NickName.Contains(raw)
                                 || doc.NickName == raw
+                                || (useTerminalY && (doc.NickName ?? "").ToUpper().StartsWith(rawUpperTerminalY))
+                                || (useTerminalY && (doc.FullName ?? "").ToUpper().Replace("*","").Replace(" ","").StartsWith(rawUpperTerminalY))
+                                || (useTerminalI && (doc.NickName ?? "").ToUpper().StartsWith(rawUpperTerminalI))
+                                || (useTerminalI && (doc.FullName ?? "").ToUpper().Replace("*","").Replace(" ","").StartsWith(rawUpperTerminalI))
                                 || (doc.FullNameAr ?? "")
                                     .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
                                     .Replace("ى", "ي").Replace("ة", "ه")
@@ -1901,11 +2076,8 @@ namespace SalamTech.BLL
                                 || doc.FullNameAr.Replace(" ", "") == cleanedName
                                 || doc.NickNameAr.StartsWith(cleanedName)
                                 || doc.NickNameAr == cleanedName
-                                || doc.NickNameAr.Contains(cleanedName)
-                                || doc.NickNameAr.Contains(inputArStar)
                                 || doc.NickNameAr.StartsWith(inputArStar)
                                 || doc.NickNameAr.StartsWith(raw)
-                                || doc.NickNameAr.Contains(raw)
                                 || doc.NickNameAr == raw
                                 || (doc.NickNameAr ?? "")
                                     .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
@@ -1913,9 +2085,79 @@ namespace SalamTech.BLL
                                     .Replace("ؤ", "و").Replace("ئ", "ي")
                                     .Replace(" ", "*").Replace(" ", "").Trim()
                                     .StartsWith(inputArStar)
+                                // no-space compare: handles "عبد الحميد" (2 words) matching "عبدالحميد*شمس الدين" (DB format)
+                                || (doc.NickNameAr ?? "")
+                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                    .Replace("ى", "ي").Replace("ة", "ه")
+                                    .Replace("ؤ", "و").Replace("ئ", "ي")
+                                    .Replace("*", "").Replace(" ", "")
+                                    .StartsWith(inputArNoSp)
+                                || (doc.FullNameAr ?? "")
+                                    .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
+                                    .Replace("ى", "ي").Replace("ة", "ه")
+                                    .Replace("ؤ", "و").Replace("ئ", "ي")
+                                    .Replace("*", "").Replace(" ", "")
+                                    .StartsWith(inputArNoSp)
                             ) : (
                                 (doc.FullName ?? "").ToUpper().Replace(" ", "").StartsWith(inputEnNoSp)
                                 || (doc.NickName ?? "").ToUpper().Replace(" ", "").StartsWith(inputEnNoSp)
+                                || (useTerminalY && (doc.NickName ?? "").ToUpper().StartsWith(rawUpperTerminalY))
+                                || (useTerminalY && (doc.FullName ?? "").ToUpper().Replace("*","").Replace(" ","").StartsWith(rawUpperTerminalY))
+                                || (useTerminalI && (doc.NickName ?? "").ToUpper().StartsWith(rawUpperTerminalI))
+                                || (useTerminalI && (doc.FullName ?? "").ToUpper().Replace("*","").Replace(" ","").StartsWith(rawUpperTerminalI))
+                                || (usePhoneticKeepA && (doc.FullName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                    .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                    .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                    .Replace("KH","K").Replace("WH","W")
+                                    .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                    .Replace("E","").Replace("I","")
+                                    .Replace("O","").Replace("U","")
+                                    .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                    .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                    .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                    .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                    .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                    .StartsWith(inputSkelKeepA))
+                                || (usePhoneticKeepA && (doc.NickName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                    .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                    .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                    .Replace("KH","K").Replace("WH","W")
+                                    .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                    .Replace("E","").Replace("I","")
+                                    .Replace("O","").Replace("U","")
+                                    .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                    .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                    .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                    .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                    .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                    .StartsWith(inputSkelKeepA))
+                                || (usePhonetic2 && !(doc.NickName ?? "").Contains(" ")
+                                    && (doc.NickName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                        .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                        .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                        .Replace("KH","K").Replace("WH","W")
+                                        .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                        .Replace("A","").Replace("E","").Replace("I","")
+                                        .Replace("O","").Replace("U","").Replace("Y","")
+                                        .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                        .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                        .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                        .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                        .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                        .StartsWith(inputNoVowelsDeduped)
+                                    && (doc.NickName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                        .Replace("PH","F").Replace("DH","D").Replace("CK","K")
+                                        .Replace("GH","G").Replace("TH","T").Replace("SH","S")
+                                        .Replace("KH","K").Replace("WH","W")
+                                        .Replace("Q","K").Replace("C","K").Replace("V","B")
+                                        .Replace("A","").Replace("E","").Replace("I","")
+                                        .Replace("O","").Replace("U","").Replace("Y","")
+                                        .Replace("BB","B").Replace("CC","C").Replace("DD","D")
+                                        .Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                        .Replace("KK","K").Replace("LL","L").Replace("MM","M")
+                                        .Replace("NN","N").Replace("PP","P").Replace("RR","R")
+                                        .Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                        .Length > 2)
                                 || (doc.FullNameAr ?? "")
                                     .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
                                     .Replace("ى", "ي").Replace("ة", "ه")
@@ -1923,14 +2165,11 @@ namespace SalamTech.BLL
                                     .Replace(" ", "").Replace("*", "")
                                     .StartsWith(inputArNoSp)
                                 || doc.FullNameAr == cleanedName
-                                || doc.FullNameAr.Contains(cleanedName)
+                                || doc.FullNameAr.StartsWith(cleanedName)
                                 || doc.NickNameAr.StartsWith(cleanedName)
                                 || doc.NickNameAr == cleanedName
-                                || doc.NickNameAr.Contains(cleanedName)
-                                || doc.NickNameAr.Contains(inputArStar)
                                 || doc.NickNameAr.StartsWith(inputArStar)
                                 || doc.NickNameAr.StartsWith(raw)
-                                || doc.NickNameAr.Contains(raw)
                                 || doc.NickNameAr == raw
                                 || (doc.NickNameAr ?? "")
                                     .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا")
@@ -1962,17 +2201,14 @@ namespace SalamTech.BLL
                         && (!input.MedicalExaminationTypeId.HasValue
                             || _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
                                 .Any(m => m.DoctorId == doc.Id
-                                       && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId))
+                                       && m.MedicalExaminationTypeId == input.MedicalExaminationTypeId
+                                       && m.DoctorWorkingDays.Any(wd =>
+                                           wd.DoctorMedicalExaminationTypeId == m.Id
+                                           && wd.DoctorWorkingDayTimes.Any())))
                         && (effectiveCityId == null || (
-                                input.AreaId.HasValue
-                                    ? (hasOverrides
-                                                     ? (h.HealthEntity.AreaId.HasValue
-                                                         && overrideAreaIds.Contains(h.HealthEntity.AreaId ?? 0))
-                                                     : (h.HealthEntity.AreaId.HasValue
-                                                         && cityAreaIds.Contains(h.HealthEntity.AreaId ?? 0)))
-                                    : ((effectiveCityId == 1 || effectiveCityId == 2)
-                                        ? (h.HealthEntity.CityId == 1 || h.HealthEntity.CityId == 2)
-                                        : h.HealthEntity.CityId == effectiveCityId)
+                                (effectiveCityId == 1 || effectiveCityId == 2)
+                                    ? (h.HealthEntity.CityId == 1 || h.HealthEntity.CityId == 2)
+                                    : h.HealthEntity.CityId == effectiveCityId
                             ))
                     select new
                     {
@@ -2062,9 +2298,7 @@ namespace SalamTech.BLL
                     return response;
                 }
 
-               
-
-             
+                   
                 var  filteredQ =
                         from item in mainQ
                         join fee in feeAggQ
@@ -2099,7 +2333,7 @@ namespace SalamTech.BLL
                             MaxFee = (decimal?)fee.MaxFee ?? 0m,
                             HasFeeMatch = true
                         };
-               
+
 
                 var specialistIdFilter = input.SpecialistId;
 
@@ -2113,12 +2347,43 @@ namespace SalamTech.BLL
                                    || ((x.NickNameAr ?? "").Replace("*", " ").StartsWith(raw)))
                                 : (((x.FullName ?? "").Replace("*", " ").ToUpper().StartsWith(rawUpper))
                                    || ((x.NickName ?? "").Replace("*", " ").ToUpper().StartsWith(rawUpper))))
+                        .ThenByDescending(x => !isArabic && (usePhoneticKeepA || usePhonetic2) && (
+                                ((x.FullName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                    .Replace("PH","F").Replace("DH","D").Replace("CK","K").Replace("GH","G").Replace("TH","T")
+                                    .Replace("SH","S").Replace("KH","K").Replace("WH","W").Replace("Q","K").Replace("C","K")
+                                    .Replace("V","B").Replace("E","").Replace("I","").Replace("O","").Replace("U","").Replace("Y","")
+                                    .Replace("BB","B").Replace("CC","C").Replace("DD","D").Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                    .Replace("KK","K").Replace("LL","L").Replace("MM","M").Replace("NN","N").Replace("PP","P")
+                                    .Replace("RR","R").Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                    .StartsWith(usePhoneticKeepA ? inputSkelKeepA : inputNoVowelsDeduped)
+                                    && (!usePhonetic2 || (x.FullName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                        .Replace("PH","F").Replace("DH","D").Replace("CK","K").Replace("GH","G").Replace("TH","T")
+                                        .Replace("SH","S").Replace("KH","K").Replace("WH","W").Replace("Q","K").Replace("C","K")
+                                        .Replace("V","B").Replace("A","").Replace("E","").Replace("I","").Replace("O","").Replace("U","").Replace("Y","")
+                                        .Replace("BB","B").Replace("CC","C").Replace("DD","D").Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                        .Replace("KK","K").Replace("LL","L").Replace("MM","M").Replace("NN","N").Replace("PP","P")
+                                        .Replace("RR","R").Replace("SS","S").Replace("TT","T").Replace("ZZ","Z").Length > 2))
+                                || ((x.NickName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                    .Replace("PH","F").Replace("DH","D").Replace("CK","K").Replace("GH","G").Replace("TH","T")
+                                    .Replace("SH","S").Replace("KH","K").Replace("WH","W").Replace("Q","K").Replace("C","K")
+                                    .Replace("V","B").Replace("E","").Replace("I","").Replace("O","").Replace("U","").Replace("Y","")
+                                    .Replace("BB","B").Replace("CC","C").Replace("DD","D").Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                    .Replace("KK","K").Replace("LL","L").Replace("MM","M").Replace("NN","N").Replace("PP","P")
+                                    .Replace("RR","R").Replace("SS","S").Replace("TT","T").Replace("ZZ","Z")
+                                    .StartsWith(usePhoneticKeepA ? inputSkelKeepA : inputNoVowelsDeduped)
+                                    && (!usePhonetic2 || (x.NickName ?? "").ToUpper().Replace("*","").Replace(" ","")
+                                        .Replace("PH","F").Replace("DH","D").Replace("CK","K").Replace("GH","G").Replace("TH","T")
+                                        .Replace("SH","S").Replace("KH","K").Replace("WH","W").Replace("Q","K").Replace("C","K")
+                                        .Replace("V","B").Replace("A","").Replace("E","").Replace("I","").Replace("O","").Replace("U","").Replace("Y","")
+                                        .Replace("BB","B").Replace("CC","C").Replace("DD","D").Replace("FF","F").Replace("GG","G").Replace("HH","H")
+                                        .Replace("KK","K").Replace("LL","L").Replace("MM","M").Replace("NN","N").Replace("PP","P")
+                                        .Replace("RR","R").Replace("SS","S").Replace("TT","T").Replace("ZZ","Z").Length > 2))))
                         .ThenByDescending(x =>
                             isArabic
-                                ? (((x.FullNameAr ?? "").Replace("*", " ").Contains(raw))
-                                   || ((x.NickNameAr ?? "").Replace("*", " ").Contains(raw)))
-                                : (((x.FullName ?? "").Replace("*", " ").ToUpper().Contains(rawUpper))
-                                   || ((x.NickName ?? "").Replace("*", " ").ToUpper().Contains(rawUpper))))
+                                ? (((x.FullNameAr ?? "").ToUpper().Contains("*" + raw))
+                                   || ((x.NickNameAr ?? "").ToUpper().Contains("*" + raw)))
+                                : (((x.FullName ?? "").ToUpper().Contains("*" + rawUpper))
+                                   || ((x.NickName ?? "").ToUpper().Contains("*" + rawUpper))))
                         .ThenBy(x =>
                             Math.Abs(
                                 ((isArabic ? x.FullNameAr : x.FullName) ?? "")
@@ -2130,9 +2395,8 @@ namespace SalamTech.BLL
                             specialistIdFilter.HasValue && x.SpecialistId == specialistIdFilter)
                         .ThenBy(x => x.SeniorityOrder ?? 999)
                         .ThenBy(x => x.AreaRank)
+                        .ThenBy(x => x.AreaId ?? 0)
                         .ThenBy(x => x.DoctorName ?? x.FullName ?? x.FullNameAr);
-
-
 
                 var page = await orderedQ
                     .Skip(input.SkipCount)
@@ -2182,7 +2446,11 @@ namespace SalamTech.BLL
                     .ToListAsync();
 
                 var medTypes = await _doctorMedicalExaminationTypeRepository.GetAllAsNoTracking()
-                    .Where(m => drIdSet.Contains(m.DoctorId) && m.MedicalExaminationType != null)
+                    .Where(m => drIdSet.Contains(m.DoctorId)
+                        && m.MedicalExaminationType != null
+                        && m.DoctorWorkingDays.Any(wd =>
+                            wd.DoctorMedicalExaminationTypeId == m.Id
+                            && wd.DoctorWorkingDayTimes.Any()))
                     .Select(m => new
                     {
                         m.DoctorId,
@@ -2238,7 +2506,18 @@ namespace SalamTech.BLL
                         maxFee = workingFees.Max;
                     }
 
-                    var subSpecs = subSpecsMap[drId].Select(x => x.Sub).ToList();
+                    var allSubSpecs = subSpecsMap[drId].Select(x => x.Sub).ToList();
+                    List<Sub_SpecialistList> subSpecs;
+                    if (input.SubSpecialistId != null && input.SubSpecialistId.Any())
+                    {
+                        var selected = allSubSpecs.Where(x => input.SubSpecialistId.Contains(x.Id)).ToList();
+                        var others   = allSubSpecs.Where(x => !input.SubSpecialistId.Contains(x.Id)).Take(1).ToList();
+                        subSpecs = selected.Concat(others).ToList();
+                    }
+                    else
+                    {
+                        subSpecs = allSubSpecs;
+                    }
 
                     var nickNameRaw = lang == "en" ? item.NickName : item.NickNameAr;
                     var fullNameRaw = lang == "en" ? item.FullName : item.FullNameAr;
@@ -2259,7 +2538,7 @@ namespace SalamTech.BLL
                         FeesTo = maxFee,
                         Rate = ratingsMap.TryGetValue(drId, out var r)
                             ? Convert.ToDecimal(r.Avg)
-                            : 5m,
+                            : 4,
                         IsFullyBooked = false,
                         MedicalExamationTypes = medTypesMap[drId]
                             .Select(x => new MedicalExamationTypeDto
@@ -2290,9 +2569,14 @@ namespace SalamTech.BLL
                     };
                 }).ToList();
 
+                var userTypeId = await GetCurrentUserTypeIdAsync();
+                var items = (userTypeId == 1)
+                    ? FlattenForCS(finalList)
+                    : finalList;
+
                 response.Data = new PagedResultDto<DoctorSearchOutputDto>
                 {
-                    Items = finalList,
+                    Items = items,
                     TotalCount = totalCount
                 };
             }
@@ -2303,6 +2587,50 @@ namespace SalamTech.BLL
             }
 
             return response;
+        }
+
+        private static List<DoctorSearchOutputDto> FlattenForCS(List<DoctorSearchOutputDto> doctors)
+        {
+            var result = new List<DoctorSearchOutputDto>();
+            foreach (var doc in doctors)
+            {
+                var subSpecs = doc.Sub_SpecialistList?.Count > 0
+                    ? doc.Sub_SpecialistList
+                    : new List<Sub_SpecialistList> { null };
+
+                foreach (var sub in subSpecs)
+                {
+                    result.Add(new DoctorSearchOutputDto
+                    {
+                        DoctorId           = doc.DoctorId,
+                        GenderID           = doc.GenderID,
+                        DoctorName         = doc.DoctorName,
+                        NickName           = doc.NickName,
+                        SpecialityId       = doc.SpecialityId,
+                        SpecialistName     = doc.SpecialistName,
+                        SeniortyLevelName  = doc.SeniortyLevelName,
+                        ClinicId           = doc.ClinicId,
+                        ClinicName         = doc.ClinicName,
+                        Image              = doc.Image,
+                        FeesFrom           = doc.FeesFrom,
+                        FeesTo             = doc.FeesTo,
+                        Rate               = doc.Rate,
+                        RateCount          = doc.RateCount,
+                        NumVisites         = doc.NumVisites,
+                        SumRate            = doc.SumRate,
+                        WaitingTime        = doc.WaitingTime,
+                        AvailableFrom      = doc.AvailableFrom,
+                        IsFullyBooked      = doc.IsFullyBooked,
+                        RemainBooked       = doc.RemainBooked,
+                        MedicalExamationTypes = doc.MedicalExamationTypes,
+                        HealthEntities     = doc.HealthEntities,
+                        clinicDto          = doc.clinicDto,
+                        Sub_SpecialistList = sub != null ? new List<Sub_SpecialistList> { sub } : new List<Sub_SpecialistList>(),
+                        SubSpecialistName  = sub != null ? new List<string> { sub.Name ?? "" } : new List<string>(),
+                    });
+                }
+            }
+            return result;
         }
 
         private string NormalizeName(string name, bool keepSpaces = false)
@@ -2426,7 +2754,6 @@ namespace SalamTech.BLL
                     doctorSearchInputDto.MedicalExaminationTypeId = 1;
 
                 var Search2 = from d in _doctorRepository.Where(doc => doc.StatusId == 1)
-                                  // && spec .Contains(doc.SpecialistId.Value))
                               join spec in _related_SpecRepository.
                               Where(a => a.MainSpecID == doctorSearchInputDto.SpecialistId
                               )
@@ -2437,11 +2764,8 @@ namespace SalamTech.BLL
                               join hd in _healthEntityDoctorRepository.GetAll()
                               on d.Id equals hd.DoctorId
                               join h in _healthEntityrepository.GetAll().Where(a => a.IsApproved != false)
-
-
-
                                .Where(a => a.CityId == doctorSearchInputDto.CityId)
-                          //   
+
 
 
 
@@ -2502,7 +2826,14 @@ namespace SalamTech.BLL
                     //   output.AreaOrder = relatedAreas.Where(a=>a.SubAreaID== item.h. AreaId.Value).FirstOrDefault().SubAreaOrder;
 
                     List<MedicalExamationTypeDto> medicalExamationTypeDtos = new List<MedicalExamationTypeDto>();
-                    var meds = _doctorMedicalExaminationTypeRepository.Where(a => a.DoctorId == item.d.Id).GroupBy(a => new { id = a.MedicalExaminationTypeId, name = lang == "en" ? a.MedicalExaminationType.Name : a.MedicalExaminationType.NameAr, image = a.MedicalExaminationType.Image }).Select(a => new MedicalExamationTypeDto { Id = a.Key.id, Name = a.Key.name, Image = a.Key.image }).ToList();
+                    var meds = _doctorMedicalExaminationTypeRepository
+                        .Where(a => a.DoctorId == item.d.Id
+                            && a.DoctorWorkingDays.Any(wd =>
+                                wd.DoctorMedicalExaminationTypeId == a.Id
+                                && wd.DoctorWorkingDayTimes.Any()))
+                        .GroupBy(a => new { id = a.MedicalExaminationTypeId, name = lang == "en" ? a.MedicalExaminationType.Name : a.MedicalExaminationType.NameAr, image = a.MedicalExaminationType.Image })
+                        .Select(a => new MedicalExamationTypeDto { Id = a.Key.id, Name = a.Key.name, Image = a.Key.image })
+                        .ToList();
                     meds.ForEach(m => m.Image = SalamTech.BLL.Extensions.ImagePathHelper.ToBlobImageUrl(m.Image));
                     output.SubSpecialistName =
                          lang == "en" ?

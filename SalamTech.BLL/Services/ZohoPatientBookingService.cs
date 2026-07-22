@@ -779,6 +779,7 @@ namespace SalamTech.BLL.Services
         private async Task<HttpClient> GetAuthenticatedHttpClientAsync()
         {
             var client = _httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromMinutes(3);
             var token = await GetAccessTokenAsync();
             client.DefaultRequestHeaders.Authorization =
                 new AuthenticationHeaderValue("Zoho-oauthtoken", token);

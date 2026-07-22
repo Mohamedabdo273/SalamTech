@@ -6,6 +6,7 @@ using SalamTech.BLL.Interfaces;
 using SalamTech.DTO.ZohoCRM;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -270,8 +271,6 @@ namespace SalamTech.API.Controllers
         /// No need to call sync-clinics + sync-schedules separately.
         /// </summary>
         [HttpPost("sync-clinic-schedules")]
-        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<Response<object>>> SyncClinicSchedules(
             [FromQuery] int skip = 0,
             [FromQuery] int take = 50)
@@ -1585,8 +1584,51 @@ namespace SalamTech.API.Controllers
                 return Ok(new { success = false, message = "Error processing webhook" });
             }
         }
+        [HttpGet("doctors/duplicates")]
+        public async Task<ActionResult> GetZohoDuplicates()
+        {
+            try
+            {
+                var allDoctors = await _zohoCrmService.GetDoctorsLightAsync();
+                if (allDoctors == null || !allDoctors.Any())
+                    return Ok(new { TotalDuplicateGroups = 0, Groups = new List<object>() });
+
+                var duplicates = allDoctors
+                    .Where(d => !string.IsNullOrWhiteSpace(d.DoctorCode))
+                    .GroupBy(d => d.DoctorCode.Trim())
+                    .Where(g => g.Count() > 1)
+                    .Select(g => new
+                    {
+                        Code    = g.Key,
+                        Count   = g.Count(),
+                        Records = g.Select(d => new
+                        {
+                            ZohoId   = d.Id,
+                            FullName = d.FullName,
+                            Phone    = d.Mobile ?? d.PhoneNumber,
+                            Email    = d.Email,
+                            Stage    = d.DoctorStage
+                        }).ToList()
+                    })
+                    .OrderByDescending(g => g.Count)
+                    .ToList();
+
+                return Ok(new
+                {
+                    TotalRecords          = allDoctors.Count,
+                    TotalDuplicateGroups  = duplicates.Count,
+                    TotalDuplicateRecords = duplicates.Sum(g => g.Count),
+                    Groups                = duplicates
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error fetching Zoho duplicates");
+                return StatusCode(500, new { Success = false, Message = ex.Message });
+            }
+        }
     }
 
-  
+
 }
 

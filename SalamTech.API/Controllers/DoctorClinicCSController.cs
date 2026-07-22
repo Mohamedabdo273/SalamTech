@@ -17,6 +17,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 
 namespace SalamTech.API.Controllers
 {
@@ -28,17 +29,17 @@ namespace SalamTech.API.Controllers
         public readonly IDoctorBLL _doctorBLL;
         private readonly IDoctorWebhookService _doctorWebhookService;
         private readonly IConfiguration _configuration;
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="doctorBLL"></param>
-        /// <param name="doctorWebhookService"></param>
-        public DoctorClinicCSController(IDoctorBLL doctorBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration)
+        private readonly IZohoRegistrationService _zohoRegistrationService;
+        private readonly ILogger<DoctorClinicCSController> _logger;
+
+        public DoctorClinicCSController(IDoctorBLL doctorBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration, IZohoRegistrationService zohoRegistrationService, ILogger<DoctorClinicCSController> logger)
         {
 
             _doctorBLL = doctorBLL;
             _doctorWebhookService = doctorWebhookService;
             _configuration = configuration;
+            _zohoRegistrationService = zohoRegistrationService;
+            _logger = logger;
 
         }
         /// <summary>
@@ -86,6 +87,12 @@ namespace SalamTech.API.Controllers
                             if (response.Data?.ClinicId > 0)
                             {
                                 await _doctorWebhookService.OnHealthEntityCreatedAsync(response.Data.ClinicId);
+
+                                _ = Task.Run(async () =>
+                                {
+                                    try { await _zohoRegistrationService.PushClinicToZohoAsync(response.Data.ClinicId); }
+                                    catch (Exception ex) { _logger.LogError(ex, "Zoho clinic push failed for clinicId={Id}", response.Data.ClinicId); }
+                                });
                             }
                             return Ok(response);
                         }
@@ -198,6 +205,11 @@ namespace SalamTech.API.Controllers
             {
                 if (response.Success)
                 {
+                    _ = Task.Run(async () =>
+                    {
+                        try { await _zohoRegistrationService.PushClinicSchedulesToZohoAsync(createDoctorClinicWorkingSchedualDto.ClinicId); }
+                        catch (Exception ex) { _logger.LogError(ex, "Zoho schedule push failed for clinicId={Id}", createDoctorClinicWorkingSchedualDto.ClinicId); }
+                    });
                     return Ok(response);
                 }
                 else
@@ -236,6 +248,11 @@ namespace SalamTech.API.Controllers
             {
                 if (response.Success)
                 {
+                    _ = Task.Run(async () =>
+                    {
+                        try { await _zohoRegistrationService.PushClinicSchedulesToZohoAsync(createDoctorClinicWorkingSchedualDto.ClinicId); }
+                        catch (Exception ex) { _logger.LogError(ex, "Zoho schedule push failed for clinicId={Id}", createDoctorClinicWorkingSchedualDto.ClinicId); }
+                    });
                     return Ok(response);
                 }
                 else

@@ -85,7 +85,9 @@ namespace SalamTech.BLL.Mapping
             CreateMap<CreateDoctorDocumentDto, DoctorDocument>();
             CreateMap<updateDoctorDocumentDto, DoctorDocument>();
             CreateMap<DoctorSubSpecialistDto, DoctorSubSpecialist>();
-            CreateMap<UpdateDoctorCSProfileDto, Doctor>();
+            CreateMap<UpdateDoctorCSProfileDto, Doctor>()
+                .ForMember(d => d.SpecialistId, opt => opt.Condition((src, dest, srcMember) => srcMember != null))
+                .ForMember(d => d.SeniorityLevelId, opt => opt.Condition((src, dest, srcMember) => srcMember != null));
 
 
             #endregion

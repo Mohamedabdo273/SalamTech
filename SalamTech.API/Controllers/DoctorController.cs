@@ -29,7 +29,8 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using static System.Net.WebRequestMethods;
-
+using SalamTech.DTO.ZohoCRM;
+using Microsoft.Extensions.Logging;
 
 namespace SalamTech.API.Controllers
 {
@@ -44,13 +45,10 @@ namespace SalamTech.API.Controllers
         public readonly IDoctorWebhookService _doctorWebhookService;
         private readonly IUserBLL _userBLL;
         private readonly IConfiguration _configuration;
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="doctorBLL"></param>
-        /// <param name="lookUpBLL"></param>
-        /// <param name="doctorWebhookService"></param>
-        public DoctorController(IDoctorBLL doctorBLL, ILookUpBLL lookUpBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration, IUserBLL userBLL)
+        private readonly IZohoRegistrationService _zohoRegistrationService;
+        private readonly ILogger<DoctorController> _logger;
+
+        public DoctorController(IDoctorBLL doctorBLL, ILookUpBLL lookUpBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration, IUserBLL userBLL, IZohoRegistrationService zohoRegistrationService, ILogger<DoctorController> logger)
         {
 
             _doctorBLL = doctorBLL;
@@ -58,6 +56,8 @@ namespace SalamTech.API.Controllers
             _doctorWebhookService = doctorWebhookService;
             _configuration = configuration;
             _userBLL = userBLL;
+            _zohoRegistrationService = zohoRegistrationService;
+            _logger = logger;
 
         }
         #region Admin panel APIs
@@ -528,6 +528,16 @@ namespace SalamTech.API.Controllers
             {
                 if (response.Success)
                 {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            var profile = await _doctorBLL.GetDoctorProfile(int.Parse(userId), "en");
+                            if (profile?.Success == true && profile.Data?.Id > 0)
+                                await _zohoRegistrationService.SyncDoctorsToZohoAsyncId(profile.Data.Id);
+                        }
+                        catch (Exception ex) { _logger.LogError(ex, "Zoho push failed after CreateExtraInfo for userId={Id}", userId); }
+                    });
                     return Ok(response);
                 }
                 else
@@ -629,6 +639,16 @@ namespace SalamTech.API.Controllers
 
                     if (response.Success)
                     {
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                var prof = await _doctorBLL.GetDoctorProfile(int.Parse(userId), "en");
+                                if (prof?.Success == true && prof.Data?.Id > 0)
+                                    await _zohoRegistrationService.PushDoctorCertificatesToZohoAsync(prof.Data.Id);
+                            }
+                            catch (Exception ex) { _logger.LogError(ex, "Zoho push failed after CreateDoctorCertificate for userId={Id}", userId); }
+                        });
                         return Ok(response);
                     }
                     else
@@ -656,6 +676,16 @@ namespace SalamTech.API.Controllers
 
                 if (response.Success)
                 {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                            {
+                                var prof = await _doctorBLL.GetDoctorProfile(int.Parse(userId), "en");
+                                if (prof?.Success == true && prof.Data?.Id > 0)
+                                    await _zohoRegistrationService.PushDoctorCertificatesToZohoAsync(prof.Data.Id);
+                            }
+                        catch (Exception ex) { _logger.LogError(ex, "Zoho push failed after CreateDoctorCertificate (no image) for userId={Id}", userId); }
+                    });
                     return Ok(response);
                 }
                 else
@@ -1143,6 +1173,16 @@ namespace SalamTech.API.Controllers
 
                     if (response.Success)
                     {
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                var profile = await _doctorBLL.GetDoctorProfile(int.Parse(userId), "en");
+                                if (profile?.Success == true && !string.IsNullOrEmpty(profile.Data?.Code))
+                                    await _zohoRegistrationService.PushDocumentImageToZohoAsync(profile.Data.Code, imageUrl, "Document_Photo");
+                            }
+                            catch (Exception ex) { _logger.LogError(ex, "Zoho push failed after CreateDoctorDocuments for userId={Id}", userId); }
+                        });
                         return Ok(response);
                     }
                     else
@@ -1228,13 +1268,13 @@ namespace SalamTech.API.Controllers
                             switch (doctorDocumentDto.LegalDocumentTypeId)
                             {
                                 case 1: // National ID
-                                        _ = _doctorWebhookService.OnDoctorNationalIdPhoto1CreatedAsync(doctorDoc);                                  
+                                        _ = _doctorWebhookService.OnDoctorNationalIdPhoto1CreatedAsync(doctorDoc);
                                     break;
                                 case 2: // Syndicate
                                     _ = _doctorWebhookService.OnDoctorSyndicateIdPhotoCreatedAsync(doctorDoc);
                                     break;
                                 case 3: // Medical License
-                                        _ = _doctorWebhookService.OnDoctorMedicalLicensePhoto1CreatedAsync(doctorDoc);                                 
+                                        _ = _doctorWebhookService.OnDoctorMedicalLicensePhoto1CreatedAsync(doctorDoc);
                                     break;
                                 case 5: // Form
                                     _ = _doctorWebhookService.OnDoctorFormCreatedAsync(doctorDoc);
@@ -1243,6 +1283,26 @@ namespace SalamTech.API.Controllers
                                     _ = _doctorWebhookService.OnDoctorApprovalCreatedAsync(doctorDoc);
                                     break;
                             }
+
+                            // Push to Zoho CustomModule22 using doctor Code
+                            _ = Task.Run(async () =>
+                            {
+                                try
+                                {
+                                    var doctorProfile = await _doctorBLL.GetDoctorProfileByDoctorId(doctorDocumentDto.DoctorID, 0, "en");
+                                    if (doctorProfile?.Success == true && !string.IsNullOrEmpty(doctorProfile.Data?.Code))
+                                    {
+                                        await _zohoRegistrationService.UpsertDoctorAsync(new ZohoRegistrationDoctorDto
+                                        {
+                                            Code = doctorProfile.Data.Code
+                                        });
+                                    }
+                                }
+                                catch (Exception zohoEx)
+                                {
+                                    _logger.LogError(zohoEx, "Zoho push failed after CreateDoctorDocumentsPolyClinic for doctorId={DoctorId}", doctorDocumentDto.DoctorID);
+                                }
+                            });
                         }
                         return Ok(response);
                     }
@@ -1912,8 +1972,21 @@ namespace SalamTech.API.Controllers
             }
         }
 
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> ImportDoctorsFromExcel(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+                return BadRequest(new { Success = false, Message = "No file uploaded" });
 
+            var ext = Path.GetExtension(file.FileName).ToLower();
+            if (ext != ".xlsx" && ext != ".xls")
+                return BadRequest(new { Success = false, Message = "File must be .xlsx or .xls" });
 
+            using var stream = file.OpenReadStream();
+            var result = await _doctorBLL.ImportDoctorsFromExcelAsync(stream);
+            return Ok(result);
+        }
 
     }
 }

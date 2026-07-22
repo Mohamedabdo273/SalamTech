@@ -7,6 +7,7 @@ using SalamTech.DTO.HealthEntityDto;
 using SalamTech.DTO.Offers;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 
 namespace SalamTech.BLL
@@ -118,7 +119,6 @@ namespace SalamTech.BLL
         Task<IResponse<List<DoctorShortDTO>>> GetAllDoctors_ShortData(string lang);
         Task<IResponse<List<DoctorClinicsShortDTO>>> GetDoctorClinics_ShortData(int DoctorID);
         Task<IResponse<PagedResultDto<DoctorCompleteProfileDto>>> GetDoctorsCompleteProfile(DoctorCompleteProfileSearchDto searchDto, string lang);
-
-
+        Task<IResponse<object>> ImportDoctorsFromExcelAsync(Stream excelStream);
     }
 }

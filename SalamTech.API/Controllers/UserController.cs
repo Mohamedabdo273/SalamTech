@@ -28,6 +28,8 @@ using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using SalamTech.DTO.WhatsAppRequest;
 using SalamTech.DTO.OTP;
+using SalamTech.BLL.Interfaces;
+using SalamTech.DTO.ZohoCRM;
 namespace SalamTech.API.Controllers
 {
 
@@ -41,14 +43,16 @@ namespace SalamTech.API.Controllers
         private readonly ISMSService _sMSService;
         private readonly IWhatsAppService _whatsAppService;
         private readonly ILogger<UserController> _logger;
-        
+        private readonly IZohoRegistrationService _zohoRegistrationService;
+
         public UserController(
-            IUserBLL userBLL, 
-            IConfiguration config, 
-            IMailService mailService, 
+            IUserBLL userBLL,
+            IConfiguration config,
+            IMailService mailService,
             ISMSService sMSService,
             IWhatsAppService whatsAppService,
-            ILogger<UserController> logger)
+            ILogger<UserController> logger,
+            IZohoRegistrationService zohoRegistrationService)
         {
             _userBLL = userBLL;
             _config = config;
@@ -56,6 +60,7 @@ namespace SalamTech.API.Controllers
             _sMSService = sMSService;
             _whatsAppService = whatsAppService;
             _logger = logger;
+            _zohoRegistrationService = zohoRegistrationService;
         }
         /// <summary>
         /// To create new doctor user set UserTypeId=2;To create patient set UserTypeId=3;To create CS user set UserTypeId=1
@@ -74,6 +79,27 @@ namespace SalamTech.API.Controllers
                 if (user.Success)
                 {
                     user.Data.Token = GenerateJsonWebToken(user.Data.Phone, user.Data.Id.ToString());
+
+                    if (userDto.UserTypeId == 2)
+                    {
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await _zohoRegistrationService.UpsertDoctorAsync(new ZohoRegistrationDoctorDto
+                                {
+                                    FullName = userDto.Name,
+                                    Mobile = userDto.Phone,
+                                    Code = user.Data.Id.ToString()
+                                });
+                            }
+                            catch (Exception zohoEx)
+                            {
+                                _logger.LogError(zohoEx, "Zoho push failed for new doctor userId={UserId}", user.Data.Id);
+                            }
+                        });
+                    }
+
                     return Ok(user);
                 }
 
@@ -206,9 +232,27 @@ namespace SalamTech.API.Controllers
 
             var user = await _userBLL.CreateUserByCs(createUserByCSDto);
 
-
             if (user.Success)
             {
+                if (createUserByCSDto.UserTypeId == 2)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await _zohoRegistrationService.UpsertDoctorAsync(new ZohoRegistrationDoctorDto
+                            {
+                                FullName = createUserByCSDto.Name,
+                                Mobile = createUserByCSDto.Phone,
+                                Code = user.Data.Id.ToString()
+                            });
+                        }
+                        catch (Exception zohoEx)
+                        {
+                            _logger.LogError(zohoEx, "Zoho push failed for new doctor userId={UserId}", user.Data.Id);
+                        }
+                    });
+                }
 
                 // user.Data.Token = GenerateJsonWebToken(user.Data.Phone, user.Data.Id.ToString());
                 return Ok(user);
@@ -1019,34 +1063,34 @@ namespace SalamTech.API.Controllers
         [Route("[action]")]
         public async Task<ActionResult<string>> TrySendSMS(string Phone, string message)
         {
-            using (var client = new HttpClient())
+            var handler = new HttpClientHandler();
+            handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+            handler.SslProtocols = System.Security.Authentication.SslProtocols.Tls
+                                 | System.Security.Authentication.SslProtocols.Tls11
+                                 | System.Security.Authentication.SslProtocols.Tls12
+                                 | System.Security.Authentication.SslProtocols.Tls13;
+            using (var client = new HttpClient(handler))
             {
+                client.Timeout = TimeSpan.FromMinutes(2);
+                Phone = Phone.Trim();
+                if (Phone.StartsWith("0")) Phone = "2" + Phone;
+                else if (!Phone.StartsWith("20")) Phone = "20" + Phone;
                 string ww = "AccountId=550080028&Password=Vodafone.1&SenderName=salamtak&ReceiverMSISDN=" + Phone + "&SMSText=" + message;
-                string hmacValue = Sha256HmacService.GetHash(ww); // Replace with actual key
+                string hmacValue = Sha256HmacService.GetHash(ww);
 
                 string input = "<SubmitSMSRequest xmlns=\"http://www.edafa.com/web2sms/sms/model/\"><AccountId>550080028</AccountId><Password>Vodafone.1</Password><SecureHash>" + hmacValue + "</SecureHash><SMSList><SenderName>salamtak</SenderName><ReceiverMSISDN>" + Phone + "</ReceiverMSISDN><SMSText>" + message + "</SMSText></SMSList></SubmitSMSRequest>";
-                // Set endpoint URL, authentication header, and content type
-                client.BaseAddress = new Uri("https://e3len.vodafone.com.eg/web2sms/sms/submit/");
+
+                var url = new Uri("https://e3len.vodafone.com.eg/web2sms/sms/submit/");
                 client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
-                //XmlDocument xDoc = new XmlDocument();   
-                //xDoc.LoadXml(input);
-                // Calculate HMAC (placeholder)
 
-                // Add HMAC header if required
-
-                // Create XML content
                 var content = new StringContent(input, Encoding.UTF8, "application/xml");
-                var post = await client.PostAsync(client.BaseAddress, content);
+                var post = await client.PostAsync(url, content);
                 if (post != null && post.IsSuccessStatusCode)
                 {
-
                     var res = await post.Content.ReadAsStringAsync();
-                    //var str = res.Result;
                     return res.ToString();
-
                 }
                 return null;
-
             }
         }
         public class Sha256HmacService
