@@ -29,6 +29,7 @@ namespace SalamTech.DTO.HealthEntityDto
         public string? Street { get; set; }
         public int? SubAreaID { get; set; }
         public int? Poly_infoID { get; set; }
+        public int? Hospital_InfoID { get; set; }
         public int? FollowUp_Period { get; set; }
         public Guid Code { get; set; }
         public string? ZohoRecordId { get; set; }
@@ -335,7 +336,7 @@ namespace SalamTech.DTO.HealthEntityDto
         public string searchByName { get; set; } 
         public string searchedByAddress { get; set; }  
     }
-    public class PolyClinicSearchDTO 
+    public class PolyClinicSearchDTO : PagedResultRequestDto 
     {
         public int? SpecID { get; set; }
         public int? CityId { get; set; }
@@ -343,6 +344,7 @@ namespace SalamTech.DTO.HealthEntityDto
         public string searchByName { get; set; }
         public string InsuranceID { get; set; }
         public string searchedByAddress { get; set; }
+        public string searchByDoctor { get; set; }
     }
     public class GetDoctorClinicIdDto
     {
@@ -420,6 +422,8 @@ namespace SalamTech.DTO.HealthEntityDto
     {
         public int Id { get; set; }
         public string Name { get; set; }
+        public decimal ServicePrice { get; set; }
+        public int Type { get; set; }
     }
     public class LabServiceInputDto
     {
@@ -563,7 +567,9 @@ namespace SalamTech.DTO.HealthEntityDto
         public int TotalAppointmentCount { get; set; }
         public int UpComingAppointmentCount { get; set; }
         public int TodayAppointmentCount { get; set; }
-        public List<BranchStatsDto> Branches { get; set; } = new List<BranchStatsDto>();
+        public int BranchId { get; set; }
+        public string BranchName { get; set; }
+        public string BranchAddress { get; set; }
     }
 
 
@@ -660,12 +666,66 @@ namespace SalamTech.DTO.HealthEntityDto
     }
     public class EditLabAvailabilityDto
     {
-        public int Id { get; set; }          
-        public int LabId { get; set; }  
-        public int DayId { get; set; }       
-        public string StartTime { get; set; } 
-        public string EndTime { get; set; } 
+        public int Id { get; set; }
+        public int LabId { get; set; }
+        public int DayId { get; set; }
+        public string StartTime { get; set; }
+        public string EndTime { get; set; }
     }
+
+    // ── Lab Registration DTOs ─────────────────────────────────────
+
+    public class CreateLabOwnerDto
+    {
+        public int UserId { get; set; }
+        public string Name { get; set; }
+        public string NameAr { get; set; }
+        public string IdNumber { get; set; }
+        public string Email { get; set; }
+        public string Phone { get; set; }
+        public string Mobile1 { get; set; }
+        public string Mobile2 { get; set; }
+    }
+
+    public class LabOwnerIdDto
+    {
+        public int LabOwnerId { get; set; }
+        public int UserId { get; set; }
+        public int ProfileStatus { get; set; }
+    }
+
+    public class CreateLabInfoDto
+    {
+        public string Name { get; set; }
+        public string NameAr { get; set; }
+        public int Type { get; set; } = 1; // 1=Lab, 2=Radiology
+        public int OwnerId { get; set; }
+        public int CityId { get; set; }
+        public int AreaId { get; set; }
+        public string BranchAddress { get; set; }
+    }
+
+
+    public class LabInfoIdDto
+    {
+        public int LabId { get; set; }
+        public int BranchId { get; set; }
+        public int ProfileStatus { get; set; }
+    }
+
+    public class GetLabInfoDto
+    {
+        public int LabId { get; set; }
+        public int BranchId { get; set; }
+        public string Name { get; set; }
+        public string NameAr { get; set; }
+        public string Image { get; set; }
+        public int Type { get; set; }
+        public string BranchAddress { get; set; }
+        public string CityName { get; set; }
+        public string AreaName { get; set; }
+    }
+
 
 
 

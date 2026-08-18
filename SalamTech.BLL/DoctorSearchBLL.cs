@@ -2538,7 +2538,7 @@ namespace SalamTech.BLL
                         FeesTo = maxFee,
                         Rate = ratingsMap.TryGetValue(drId, out var r)
                             ? Convert.ToDecimal(r.Avg)
-                            : 4,
+                            : Convert.ToDecimal(8.0),
                         IsFullyBooked = false,
                         MedicalExamationTypes = medTypesMap[drId]
                             .Select(x => new MedicalExamationTypeDto

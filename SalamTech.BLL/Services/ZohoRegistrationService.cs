@@ -123,10 +123,7 @@ namespace SalamTech.BLL.Services
         private const string ScheduleRegistrationEndpoint = "CustomModule7";
         private const string UpsertAction = "/upsert";
 
-        private string _accessToken;
-        private DateTime _tokenExpiryTime;
-        private DateTime _tokenRefreshBlockedUntilUtc;
-        private readonly SemaphoreSlim _tokenLock = new SemaphoreSlim(1, 1);
+        private readonly IZohoTokenService _zohoTokenService;
         public ZohoRegistrationService(
                 ILogger<ZohoCrmService> logger,
                 IHttpClientFactory httpClientFactory,
@@ -160,10 +157,12 @@ namespace SalamTech.BLL.Services
                 IRepository<MedicalExaminationType> medicalExaminationTypeRepository,
                 IRepository<DoctorMedicalExaminationType> doctorMedicalExaminationTypeRepository,
                 IDoctorBLL doctorBLL,
-                IUserBLL userBLL)
+                IUserBLL userBLL,
+                IZohoTokenService zohoTokenService)
             {
                 _logger = logger;
                 _httpClientFactory = httpClientFactory;
+                _zohoTokenService = zohoTokenService;
                 _configuration = configuration;
                 _zohoSettings = zohoOptions?.Value ?? new SalamTech.DTO.ZohoCRM.ZohoSettings();
                 this.unitOfWork = unitOfWork;
@@ -714,133 +713,13 @@ namespace SalamTech.BLL.Services
             // ===================== Auth =====================
             private async Task<string> GetAccessTokenAsync()
             {
-                if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(5))
-                    return _accessToken;
-
-                await _tokenLock.WaitAsync();
-                try
-                {
-                    if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(5))
-                        return _accessToken;
-
-                    if (_tokenRefreshBlockedUntilUtc > DateTime.UtcNow)
-                    {
-                        var waitSeconds = Math.Max(1, (int)Math.Ceiling((_tokenRefreshBlockedUntilUtc - DateTime.UtcNow).TotalSeconds));
-                        throw new ApplicationException($"Zoho token refresh is temporarily rate-limited. Retry after {waitSeconds} seconds.");
-                    }
-
-                    ValidateZohoAuthSettings();
-                    var authUrl = GetEffectiveAuthUrl();
-                    _logger.LogInformation("Refreshing Zoho CRM access token from {AuthUrl}...", authUrl);
-
-                    // Retry logic with exponential backoff for rate limiting
-                    int maxRetries = 3;
-                    int retryDelaySeconds = 5;
-
-                    for (int attempt = 1; attempt <= maxRetries; attempt++)
-                    {
-                        try
-                        {
-                            var client = _httpClientFactory.CreateClient();
-                            client.Timeout = TimeSpan.FromSeconds(30);
-                            var request = new HttpRequestMessage(HttpMethod.Post, authUrl);
-
-                            var formData = new Dictionary<string, string>
-                        {
-                            { "grant_type", "refresh_token" },
-                            { "client_id", _zohoSettings.ClientId },
-                            { "client_secret", _zohoSettings.ClientSecret },
-                            { "refresh_token", _zohoSettings.RefreshToken }
-                        };
-
-                            request.Content = new FormUrlEncodedContent(formData);
-
-                            var response = await client.SendAsync(request);
-                            var responseContent = await response.Content.ReadAsStringAsync();
-
-                            if (!response.IsSuccessStatusCode)
-                            {
-                                // Check if it's a rate limit error
-                                if (response.StatusCode == System.Net.HttpStatusCode.BadRequest &&
-                                    IsZohoTokenRateLimit(responseContent))
-                                {
-                                    var waitTime = TryGetRetryAfterSeconds(response) ?? Math.Max(retryDelaySeconds * attempt, 30);
-                                    _tokenRefreshBlockedUntilUtc = DateTime.UtcNow.AddSeconds(waitTime);
-
-                                    if (attempt < maxRetries)
-                                    {
-                                        _logger.LogWarning("?? Rate limit on token refresh (attempt {Attempt}/{Max}), waiting {Wait}s...",
-                                            attempt, maxRetries, waitTime);
-                                        await Task.Delay(TimeSpan.FromSeconds(waitTime));
-                                        continue;
-                                    }
-
-                                    throw new ApplicationException($"Zoho auth rate-limited: {ExtractZohoErrorSummary(responseContent)}. Retry after {waitTime} seconds.");
-                                }
-
-                                var zohoError = ExtractZohoErrorSummary(responseContent);
-                                _logger.LogError("Zoho Auth Error - Status: {StatusCode}, Error: {ZohoError}", response.StatusCode, zohoError);
-                                throw new HttpRequestException($"Zoho auth failed with status {(int)response.StatusCode}: {zohoError}");
-                            }
-
-                            var tokenResponse = JsonSerializer.Deserialize<ZohoTokenResponse>(responseContent);
-                            if (string.IsNullOrEmpty(tokenResponse?.AccessToken))
-                                throw new InvalidOperationException($"Failed to retrieve access token from Zoho. Raw: {responseContent}");
-
-                            _accessToken = tokenResponse.AccessToken;
-                            _tokenExpiryTime = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn - 300);
-                            _tokenRefreshBlockedUntilUtc = DateTime.MinValue;
-
-                            _logger.LogInformation("? Successfully refreshed Zoho CRM access token. Expires at: {ExpiryTime}", _tokenExpiryTime);
-                            return _accessToken;
-                        }
-                        catch (HttpRequestException ex) when (ex.Message.Contains("too many requests") && attempt < maxRetries)
-                        {
-                            int waitTime = retryDelaySeconds * attempt;
-                            _logger.LogWarning(ex, "?? Rate limit on token refresh (attempt {Attempt}/{Max}), waiting {Wait}s...",
-                                attempt, maxRetries, waitTime);
-                            await Task.Delay(TimeSpan.FromSeconds(waitTime));
-                        }
-                        catch (TaskCanceledException ex) when (attempt < maxRetries)
-                        {
-                            int waitTime = retryDelaySeconds * attempt;
-                            _logger.LogWarning(ex, "? Timeout refreshing Zoho token (attempt {Attempt}/{Max}), retrying after {Wait}s...",
-                                attempt, maxRetries, waitTime);
-                            await Task.Delay(TimeSpan.FromSeconds(waitTime));
-                        }
-                    }
-
-                    throw new ApplicationException("Failed to refresh Zoho CRM access token after all retries");
-                }
-                catch (ApplicationException)
-                {
-                    throw;
-                }
-                catch (HttpRequestException httpEx)
-                {
-                    _logger.LogError(httpEx, "Network error while refreshing Zoho CRM access token from {AuthUrl}", GetEffectiveAuthUrl());
-                    throw new ApplicationException("Failed to connect to Zoho authentication service. Check internet/firewall and Zoho auth URL.", httpEx);
-                }
-                catch (TaskCanceledException timeoutEx)
-                {
-                    _logger.LogError(timeoutEx, "Timeout while refreshing Zoho CRM access token from {AuthUrl}", GetEffectiveAuthUrl());
-                    throw new ApplicationException("Timeout while refreshing Zoho CRM access token.", timeoutEx);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Error refreshing Zoho CRM access token");
-                    throw new ApplicationException("Failed to refresh Zoho CRM access token", ex);
-                }
-                finally
-                {
-                    _tokenLock.Release();
-                }
+                return await _zohoTokenService.GetAccessTokenAsync();
             }
 
             private async Task<HttpClient> GetAuthenticatedHttpClientAsync()
             {
                 var client = _httpClientFactory.CreateClient();
-                var token = await GetAccessTokenAsync();
+                var token = await _zohoTokenService.GetAccessTokenAsync();
                 client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Zoho-oauthtoken", token);
                 return client;
             }
@@ -6601,55 +6480,7 @@ namespace SalamTech.BLL.Services
 
             public async Task<string> RefreshAccessTokenAsync()
             {
-                await _tokenLock.WaitAsync();
-                try
-                {
-                    ValidateZohoAuthSettings();
-                    var authUrl = GetEffectiveAuthUrl();
-                    _logger.LogInformation("Force refreshing Zoho CRM access token from {AuthUrl}...", authUrl);
-
-                    var client = _httpClientFactory.CreateClient();
-                    client.Timeout = TimeSpan.FromSeconds(30);
-                    var request = new HttpRequestMessage(HttpMethod.Post, authUrl);
-
-                    var formData = new Dictionary<string, string>
-                {
-                    { "grant_type", "refresh_token" },
-                    { "client_id", _zohoSettings.ClientId },
-                    { "client_secret", _zohoSettings.ClientSecret },
-                    { "refresh_token", _zohoSettings.RefreshToken }
-                };
-
-                    request.Content = new FormUrlEncodedContent(formData);
-
-                    var response = await client.SendAsync(request);
-                    var responseContent = await response.Content.ReadAsStringAsync();
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        var zohoError = ExtractZohoErrorSummary(responseContent);
-                        _logger.LogError("Zoho Auth Error - Status: {StatusCode}, Error: {ZohoError}", response.StatusCode, zohoError);
-                        throw new HttpRequestException($"Zoho auth failed with status {(int)response.StatusCode}: {zohoError}");
-                    }
-
-                    var tokenResponse = JsonSerializer.Deserialize<ZohoTokenResponse>(responseContent);
-                    if (string.IsNullOrEmpty(tokenResponse?.AccessToken))
-                        throw new InvalidOperationException($"Failed to retrieve access token from Zoho. Raw: {responseContent}");
-
-                    _accessToken = tokenResponse.AccessToken;
-                    _tokenExpiryTime = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn - 300);
-
-                    _logger.LogInformation("Successfully refreshed Zoho CRM access token. Expires at: {ExpiryTime}", _tokenExpiryTime);
-                    return _accessToken;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Error refreshing Zoho CRM access token");
-                    throw new ApplicationException("Failed to refresh Zoho CRM access token", ex);
-                }
-                finally
-                {
-                    _tokenLock.Release();
-                }
+                return await _zohoTokenService.ForceRefreshAsync();
             }
 
             // ===================== Doctor Image Upload (Public) =====================
@@ -7507,7 +7338,8 @@ namespace SalamTech.BLL.Services
                 client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
                 var query = _healthEntityRepository.GetAllAsNoTracking()
-                    .Where(h => h.HealthEntityTypeId == 1);
+                    .Where(h => h.HealthEntityTypeId == 1 &&
+                                h.HealthEntityDoctors.Any(d => d.Doctor.StatusId == 1));
 
                 var total = await query.CountAsync();
                 _logger.LogInformation("SyncClinicsToZoho — total={Total}, skip={Skip}, take={Take}", total, skip, take);
@@ -7523,7 +7355,6 @@ namespace SalamTech.BLL.Services
                         .ThenInclude(f => f.Feature)
                     .Include(h => h.HealthEntityDoctors)
                         .ThenInclude(d => d.Doctor)
-                    .Where(x=>x.HealthEntityTypeId ==1)
                     .OrderBy(h => h.Id)
                     .Skip(skip).Take(take)
                     .ToListAsync();
@@ -7541,10 +7372,36 @@ namespace SalamTech.BLL.Services
                     .ToListAsync();
                 var allInsuranceCompanies = _insuranceCompaniesRepository.GetAll().ToList();
 
+                var doctorZohoIdCache = new Dictionary<int, string>();
+
                 foreach (var clinic in clinics)
                 {
                     try
                     {
+                        // Resolve Doctor ZohoId if missing
+                        var primaryDoctor = clinic.HealthEntityDoctors?.FirstOrDefault(d => !d.Inactive)?.Doctor;
+                        if (primaryDoctor != null && string.IsNullOrWhiteSpace(primaryDoctor.ZohoId))
+                        {
+                            if (!doctorZohoIdCache.TryGetValue(primaryDoctor.Id, out var resolvedZohoId))
+                            {
+                                resolvedZohoId = await SearchZohoIdByCodeAsync(client, DoctorsEndpoint, primaryDoctor.Code);
+                                doctorZohoIdCache[primaryDoctor.Id] = resolvedZohoId ?? "";
+
+                                if (!string.IsNullOrWhiteSpace(resolvedZohoId))
+                                {
+                                    var trackedDoctor = await _doctorRepository.Where(d => d.Id == primaryDoctor.Id).FirstOrDefaultAsync();
+                                    if (trackedDoctor != null && trackedDoctor.ZohoId != resolvedZohoId)
+                                    {
+                                        trackedDoctor.ZohoId = resolvedZohoId;
+                                        unitOfWork.Commit();
+                                    }
+                                    primaryDoctor.ZohoId = resolvedZohoId;
+                                }
+                            }
+                            else if (!string.IsNullOrWhiteSpace(resolvedZohoId))
+                                primaryDoctor.ZohoId = resolvedZohoId;
+                        }
+
                         var record = BuildClinicRecord(clinic, insuranceLinks, allInsuranceCompanies);
                         var zohoId = await PushOneRecordAsync(client, ClinicRegistrationEndpoint, record,
                             new[] { "field1" }); // field1 = علامة مميزة (Unique)
@@ -7647,7 +7504,6 @@ namespace SalamTech.BLL.Services
                 ["field11"]              = areaBilingual,                // المحافظة (Pick List)
                 ["City"]                 = cityBilingual,                // City (Pick List)
                 ["field10"]              = cityBilingual,                // المدينة (Pick List)
-                ["Land_Mark"]            = clinic.Address,               // Land Mark
                 ["FixedFee"]             = clinic.FixedFee?.ToString("G"), // FixedFee
                 ["field2"]               = clinic.FixedFee?.ToString("G"), // سعر الكشف
                 ["Tag"]                  = null,                         // Tag (no DB field)
@@ -7875,13 +7731,72 @@ namespace SalamTech.BLL.Services
                     return true;
                 }
 
+                // Cache to avoid repeated Zoho lookups for the same clinic/doctor
+                var clinicZohoIdCache = new Dictionary<int, string>();
+                var doctorZohoIdCache = new Dictionary<int, string>();
+
                 int success = 0, fail = 0;
                 foreach (var time in times)
                 {
                     try
                     {
-                        var record = BuildScheduleRecord(time);
+                        var hed    = time.DoctorWorkingDay?.HealthEntityDoctor;
+                        var clinic = hed?.HealthEntity;
+                        var doctor = hed?.Doctor;
+
+                        // Resolve Clinic ZohoId from CustomModule6 if not stored
+                        string clinicZohoId = clinic?.ZohoRecordId;
+                        if (string.IsNullOrWhiteSpace(clinicZohoId) && clinic != null)
+                        {
+                            if (!clinicZohoIdCache.TryGetValue(clinic.Id, out clinicZohoId))
+                            {
+                                var code = clinic.Code.ToString();
+                                clinicZohoId = await SearchZohoIdByCodeAsync(client, ClinicRegistrationEndpoint, code);
+                                clinicZohoIdCache[clinic.Id] = clinicZohoId ?? "";
+
+                                // Save back to DB
+                                if (!string.IsNullOrWhiteSpace(clinicZohoId))
+                                {
+                                    var trackedClinic = await _healthEntityRepository.Where(h => h.Id == clinic.Id).FirstOrDefaultAsync();
+                                    if (trackedClinic != null && trackedClinic.ZohoRecordId != clinicZohoId)
+                                    {
+                                        trackedClinic.ZohoRecordId = clinicZohoId;
+                                        unitOfWork.Commit();
+                                    }
+                                }
+                            }
+                        }
+
+                        // Resolve Doctor ZohoId from CustomModule22 if not stored
+                        string doctorZohoId = doctor?.ZohoId;
+                        if (string.IsNullOrWhiteSpace(doctorZohoId) && doctor != null)
+                        {
+                            if (!doctorZohoIdCache.TryGetValue(doctor.Id, out doctorZohoId))
+                            {
+                                var code = doctor.Code?.ToString();
+                                if (!string.IsNullOrWhiteSpace(code))
+                                    doctorZohoId = await SearchZohoIdByCodeAsync(client, DoctorsEndpoint, code);
+                                doctorZohoIdCache[doctor.Id] = doctorZohoId ?? "";
+
+                                // Save back to DB
+                                if (!string.IsNullOrWhiteSpace(doctorZohoId))
+                                {
+                                    var trackedDoctor = await _doctorRepository.Where(d => d.Id == doctor.Id).FirstOrDefaultAsync();
+                                    if (trackedDoctor != null && trackedDoctor.ZohoId != doctorZohoId)
+                                    {
+                                        trackedDoctor.ZohoId = doctorZohoId;
+                                        unitOfWork.Commit();
+                                    }
+                                }
+                            }
+                        }
+
+                        var record = BuildScheduleRecord(time, clinicZohoId, clinic?.Name);
                         if (record == null) { fail++; continue; }
+
+                        // Inject resolved doctor ZohoId if available
+                        if (!string.IsNullOrWhiteSpace(doctorZohoId) && doctor != null)
+                            record["Doctor"] = new { id = doctorZohoId, name = doctor.FullName ?? string.Empty };
 
                         var zohoId = await PushOneRecordAsync(client, ScheduleRegistrationEndpoint, record, new[] { "Name" });
                         if (!string.IsNullOrWhiteSpace(zohoId))
@@ -8146,6 +8061,30 @@ namespace SalamTech.BLL.Services
         }
 
         // Shared upsert helper — returns the Zoho record ID or null on failure
+        private async Task<string> SearchZohoIdByCodeAsync(HttpClient client, string module, string code)
+        {
+            try
+            {
+                var criteria = Uri.EscapeDataString($"(Code:equals:{code})");
+                var url = BuildApiUrl($"{module}/search?criteria={criteria}&fields=id");
+                var response = await client.GetAsync(url);
+                if (!response.IsSuccessStatusCode) return null;
+                var body = await response.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("data", out var dataArr) && dataArr.GetArrayLength() > 0)
+                {
+                    var first = dataArr[0];
+                    if (first.TryGetProperty("id", out var idProp))
+                        return idProp.GetString();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "SearchZohoIdByCode failed — module={Module}, code={Code}", module, code);
+            }
+            return null;
+        }
+
         private async Task<string> PushOneRecordAsync(
             HttpClient client,
             string endpoint,

@@ -393,6 +393,96 @@ namespace SalamTech.BLL
             return response;
         }
 
+        public async Task<IResponse<GetDoctorDashboardDto>> GetHospitalDashboard(int HospitalInfoID, int? DoctorID, DateTime DateFrom, DateTime DateTo, int? clinicID, string lang)
+        {
+            var response = new Response<GetDoctorDashboardDto>();
+
+            var medicalExaminationTypes = _medicalExaminationTypeRepository.GetAll();
+            var ret = new GetDoctorDashboardDto();
+
+            var App = from app in _patientAppointmentRepository.Where(sa => sa.AppointmentDate.Date >= DateFrom.Date && sa.AppointmentDate.Date <= DateTo.Date)
+                      join doc in _doctorRepository.GetAll() on app.DoctorId equals doc.Id
+                      join hd in _healthEntityDoctorRepository.GetAll() on doc.Id equals hd.DoctorId
+                      join h in _HealthEntityRepository.Where(a => a.Hospital_InfoID == HospitalInfoID)
+                      on hd.HealthEntityId equals h.Id
+                      select new { app, doc, h, hd };
+
+            if (clinicID.HasValue)
+                App = App.Where(a => a.h.Id == clinicID.Value);
+            if (DoctorID.HasValue)
+                App = App.Where(a => a.doc.Id == DoctorID.Value);
+
+            ret.TodayAppointmentCount = App.Where(a => a.app.AppointmentDate.Date >= DateFrom && a.app.AppointmentDate.Date <= DateTo).Count();
+            ret.TotalAppointmentCount = App.Where(s => s.app.AppointmentDate.Date >= DateFrom && s.app.AppointmentDate.Date <= DateTo
+                && (s.app.IsCancel == true || s.app.IsNoShow.Value == true || s.app.IsCompleted.Value == true)).Count();
+            ret.UpComingAppointmentCount = Convert.ToInt32(ret.TodayAppointmentCount - ret.TotalAppointmentCount);
+
+            if (lang == "ar")
+            {
+                ret.getMedicalEximationListDtos = App.Where(s => s.app.AppointmentDate.Date >= DateFrom && s.app.AppointmentDate.Date <= DateTo)
+                    .GroupBy(r => new
+                    {
+                        r.app.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.NameAr,
+                        r.app.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Id,
+                        r.app.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Image
+                    })
+                    .Select(r => new GetMedicalEximationListDto
+                    {
+                        MedicalTypeName = r.Key.NameAr,
+                        MedicalTypeId = r.Key.Id,
+                        MedicalTypeCount = r.Count(),
+                        Image = UpdateImagePath(r.Key.Image)
+                    }).ToList();
+            }
+            else
+            {
+                ret.getMedicalEximationListDtos = App.Where(s => s.app.AppointmentDate.Date >= DateFrom && s.app.AppointmentDate.Date <= DateTo)
+                    .GroupBy(r => new
+                    {
+                        r.app.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Name,
+                        r.app.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Id,
+                        r.app.DoctorWorkingDayTime.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Image
+                    })
+                    .Select(r => new GetMedicalEximationListDto
+                    {
+                        MedicalTypeName = r.Key.Name,
+                        MedicalTypeId = r.Key.Id,
+                        MedicalTypeCount = r.Count(),
+                        Image = r.Key.Image
+                    }).ToList();
+            }
+
+            if (ret.getMedicalEximationListDtos == null)
+                ret.getMedicalEximationListDtos = new List<GetMedicalEximationListDto>();
+
+            foreach (var item in medicalExaminationTypes)
+            {
+                if (!ret.getMedicalEximationListDtos.Any(a => a.MedicalTypeId == item.Id))
+                {
+                    ret.getMedicalEximationListDtos.Add(new GetMedicalEximationListDto
+                    {
+                        MedicalTypeId = item.Id,
+                        MedicalTypeCount = 0,
+                        MedicalTypeName = lang == "ar" ? item.NameAr : item.Name,
+                        Image = UpdateImagePath(item.Image)
+                    });
+                }
+            }
+
+            ret.getMedicalEximationListDtos = ret.getMedicalEximationListDtos.OrderBy(a => a.MedicalTypeId).ToList();
+
+            var clinics = await _HealthEntityRepository
+                .Where(h => h.Hospital_InfoID == HospitalInfoID)
+                .Include(h => h.HealthEntityPhones)
+                .ToListAsync();
+
+            ret.ClinicsCount = clinics.Count;
+            ret.Clinics = null;
+
+            response.Data = ret;
+            return response;
+        }
+
         public async Task<IResponse<GetDoctorDashboardDtoo>> GetDashboard(int userId, DateTime DateFrom, DateTime DateTo, string lang)
         {
             var response = new Response<GetDoctorDashboardDtoo>();

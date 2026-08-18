@@ -289,6 +289,7 @@ namespace SalamTech.DTO
         public string FullName { get; set; }
         public string FullNameAr { get; set; }
         public string GenderName { get; set; }
+        public int? SpecialistId { get; set; }
         public string SpecialistName { get; set; }
         public List<string> SubSpecialistName { get; set; }
         public string SeniorityLevelName { get; set; }
@@ -312,6 +313,8 @@ namespace SalamTech.DTO
         public string? NickNameAr { get; set; }
         public string? AreaName { get; set; }
         public string? CityName { get; set; }
+        public string? HealthEntityName { get; set; }
+        public string? HealthEntityNameAr { get; set; }
         public List<MedicalExamationTypeDto> MedicalExamationTypes { get; set; }
     }
     public class GetDoctorExportDto

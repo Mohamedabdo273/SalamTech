@@ -1173,7 +1173,6 @@ namespace SalamTech.API.Controllers
                 return BadRequest(
                   new BaseResponse()
                   {
-
                       MessageCode = StatusCodes.Status204NoContent,
                   });
             }

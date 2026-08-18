@@ -15,6 +15,7 @@ namespace SalamTech.BLL
         Task<IResponse<GetDoctorClinicIdDto>> CreateDoctorHealthEntity(CreateHealthEntityDoctorDto createHealthEntityDoctorDto, HealthEntityTypeEnum healthEntityTypeEnum, string clinicLogo,int UserID=0);
         Task<IResponse<List<GetHealthEntityDoctorDto>>> GetHealthEntity(HealthEntitySearchDto healthEntitySearchDto);
         Task<IResponse<PagedResultDto<GetHealthEntityDoctorDto>>> GetAllHealthEntity(HealthEntityRatePagedList pagedResultRequestDto, string lang, string searchByName, string searchedByAddress);
+        Task<IResponse<PagedResultDto<GetDoctorDto>>> SearchDoctorInHealthEntity(string searchByDoctor, int? healthEntityTypeId, int? specialistId, int skipCount, int maxResultCount, string lang);
         Task<IResponse<PagedResultDto<GetHealthEntityDoctorDto>>> GetNewHealthEntity(HealthEntitySearchedResult pagedResultRequestDto, string lang);
         Task<IResponse<OwnerIdDto>> CreatePolyClinicOwner(OwnerDTO ownerDTO, string ID_Front);
         Task<IResponse<OwnerDTO>> UpdatePolyClinicOwner(OwnerDTO ownerDTO, string ID_Front);
@@ -32,6 +33,7 @@ namespace SalamTech.BLL
         Task<IResponse<OperationStatues>> ChangeStatusPolyClinic(int PolyInfoID,int StatusID);
         Task<IResponse<List<InfoDto>>> GetPolyInfoList();
         Task<IResponse<List<GetServiceTestsDto>>> GetServicesByType(int typeId, string lang);
+        Task<IResponse<List<LabBranchDto>>> GetAllLabs(int typeId, string lang, string labName = null, int? cityId = null, int? areaId = null, List<int> serviceIds = null);
         Task<IResponse<List<LabDto>>> GetLabsByTypeId(int typeId, string lang, string labName = null);
         Task<IResponse<List<LabBranchDto>>> GetLabsByServicesAndLocation(List<int> serviceIds, int typeId, string lang, int? cityId = null, int? areaId = null,string labName = null);
         Task<IResponse<List<LabBranchDto>>> GetLabBranchesByServicesAndLocation(int labId, List<int> serviceIds, int? cityId, int? areaId, int typeId, string lang);
@@ -44,6 +46,7 @@ namespace SalamTech.BLL
         Task<IResponse<List<AppointmentDto>>> GetAppointmentsByPatientIdAsync(int userId,string lang);
         Task<IResponse<List<BranchDto>>> GetBranches(int userId, string lang);
         Task<IResponse<BranchDetailsDto>> GetBranchDetails(int branchId, string lang);
+        Task<IResponse<List<GetServiceTestsDto>>> GetLabServices(int labId, string lang);
         Task<IResponse<OperationStatues>> AddLabService(AddLabServiceDto service);
         Task<IResponse<OperationStatues>> UpdateLabService(UpdateLabServiceDto service);
         Task<IResponse<OperationStatues>> DeleteLabService(int labId, int serviceId);
@@ -51,8 +54,15 @@ namespace SalamTech.BLL
         Task<IResponse<OperationStatues>> EditLabAvailability(EditLabAvailabilityDto editLabAvailabilityDto);
         Task<IResponse<OperationStatues>> DeleteLabAvailability(int id);
         Task<IResponse<OperationStatues>> CreateHealthEntityFromImport(HealthEntity healthEntity);
+
+        // Lab Registration
+        Task<IResponse<LabOwnerIdDto>> CreateLabOwner(CreateLabOwnerDto dto, string idFrontImagePath, string idBackImagePath);
+        Task<IResponse<LabInfoIdDto>> CreateLabInfo(CreateLabInfoDto dto, string logoPath);
+        Task<IResponse<LabInfoIdDto>> UploadLabLogo(int labId, string logoPath);
+        Task<IResponse<GetLabInfoDto>> GetLabInfo(int userId);
         Task<IResponse<UpdateHealthEntityAddressExcelResultDto>> UpdateHealthEntityAddressFromExcel(List<UpdateHealthEntityAddressDto> addressUpdates);
         Task<IResponse<UpdateDoctorHealthEntityAddressExcelResultDto>> UpdateDoctorHealthEntityAddressFromExcel(List<UpdateDoctorHealthEntityAddressDto> addressUpdates);
         Task<IResponse<UpdateHealthEntityNameExcelResultDto>> UpdateHealthEntityNameFromExcel(List<UpdateHealthEntityNameDto> nameUpdates);
+        Task<IResponse<UpdateHealthEntityCityAreaExcelResultDto>> UpdateHealthEntityCityAreaFromExcel(List<UpdateHealthEntityCityAreaDto> cityAreaUpdates);
     }
 }

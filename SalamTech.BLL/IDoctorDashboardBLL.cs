@@ -14,6 +14,7 @@ namespace SalamTech.BLL
         Task<IResponse<GetDoctorDashboardDtoo>>GetDashboard(int userId, DateTime DateFrom, DateTime DateTo, string lang);
         Task<IResponse<OperationStatues>>  UpdateSeen(int userId);
         Task<IResponse<GetDoctorDashboardDto>> GetPolyClinicDashboard(int PolyInfoID, int? DoctorID, DateTime DateFrom, DateTime DateTo, int? clinicID, string lang);
+        Task<IResponse<GetDoctorDashboardDto>> GetHospitalDashboard(int HospitalInfoID, int? DoctorID, DateTime DateFrom, DateTime DateTo, int? clinicID, string lang);
 
 
     }

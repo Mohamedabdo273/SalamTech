@@ -48,9 +48,7 @@ namespace SalamTech.BLL.Services
         private const string DoctorCertificatesEndpoint = "CustomModule11";
         private const string UpsertAction = "/upsert";
 
-        private string _accessToken;
-        private DateTime _tokenExpiryTime;
-        private readonly SemaphoreSlim _tokenLock = new SemaphoreSlim(1, 1);
+        private readonly IZohoTokenService _zohoTokenService;
 
         public ZohoCrmService(
             ILogger<ZohoCrmService> logger,
@@ -66,7 +64,8 @@ namespace SalamTech.BLL.Services
             IRepository<SeniorityLevel> seniorityLevelRepository,
             IRepository<DoctorSubSpecialist> doctorSubSpecialistRepository,
             IDoctorBLL doctorBLL,
-            IUserBLL userBLL)
+            IUserBLL userBLL,
+            IZohoTokenService zohoTokenService)
         {
             _logger = logger;
             _httpClientFactory = httpClientFactory;
@@ -82,6 +81,7 @@ namespace SalamTech.BLL.Services
             _doctorBLL = doctorBLL;
             _doctorSubSpecialistRepository = doctorSubSpecialistRepository;
             _userBLL = userBLL;
+            _zohoTokenService = zohoTokenService;
         }
 
         // ===== DoctorDocument helpers (download & save from Zoho fields) =====
@@ -513,112 +513,7 @@ namespace SalamTech.BLL.Services
         // ===================== Auth =====================
         private async Task<string> GetAccessTokenAsync()
         {
-            if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(5))
-                return _accessToken;
-
-            await _tokenLock.WaitAsync();
-            try
-            {
-                if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(5))
-                    return _accessToken;
-
-                ValidateZohoAuthSettings();
-                var authUrl = GetEffectiveAuthUrl();
-                _logger.LogInformation("Refreshing Zoho CRM access token from {AuthUrl}...", authUrl);
-
-                // Retry logic with exponential backoff for rate limiting
-                int maxRetries = 3;
-                int retryDelaySeconds = 5;
-
-                for (int attempt = 1; attempt <= maxRetries; attempt++)
-                {
-                    try
-                    {
-                        var client = _httpClientFactory.CreateClient();
-                        client.Timeout = TimeSpan.FromSeconds(30);
-                        var request = new HttpRequestMessage(HttpMethod.Post, authUrl);
-
-                        var formData = new Dictionary<string, string>
-                        {
-                            { "grant_type", "refresh_token" },
-                            { "client_id", _zohoSettings.ClientId },
-                            { "client_secret", _zohoSettings.ClientSecret },
-                            { "refresh_token", _zohoSettings.RefreshToken }
-                        };
-
-                        request.Content = new FormUrlEncodedContent(formData);
-
-                        var response = await client.SendAsync(request);
-                        var responseContent = await response.Content.ReadAsStringAsync();
-                        
-                        if (!response.IsSuccessStatusCode)
-                        {
-                            // Check if it's a rate limit error
-                            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest && 
-                                IsZohoTokenRateLimit(responseContent))
-                            {
-                                if (attempt < maxRetries)
-                                {
-                                    int waitTime = retryDelaySeconds * attempt;
-                                    _logger.LogWarning("⏸️ Rate limit on token refresh (attempt {Attempt}/{Max}), waiting {Wait}s...", 
-                                        attempt, maxRetries, waitTime);
-                                    await Task.Delay(TimeSpan.FromSeconds(waitTime));
-                                    continue;
-                                }
-                            }
-
-                            var zohoError = ExtractZohoErrorSummary(responseContent);
-                            _logger.LogError("Zoho Auth Error - Status: {StatusCode}, Error: {ZohoError}", response.StatusCode, zohoError);
-                            throw new HttpRequestException($"Zoho auth failed with status {(int)response.StatusCode}: {zohoError}");
-                        }
-
-                        var tokenResponse = JsonSerializer.Deserialize<ZohoTokenResponse>(responseContent);
-                        if (string.IsNullOrEmpty(tokenResponse?.AccessToken))
-                            throw new InvalidOperationException($"Failed to retrieve access token from Zoho. Raw: {responseContent}");
-
-                        _accessToken = tokenResponse.AccessToken;
-                        _tokenExpiryTime = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn - 300);
-
-                        _logger.LogInformation("✅ Successfully refreshed Zoho CRM access token. Expires at: {ExpiryTime}", _tokenExpiryTime);
-                        return _accessToken;
-                    }
-                    catch (HttpRequestException ex) when (ex.Message.Contains("too many requests") && attempt < maxRetries)
-                    {
-                        int waitTime = retryDelaySeconds * attempt;
-                        _logger.LogWarning(ex, "⏸️ Rate limit on token refresh (attempt {Attempt}/{Max}), waiting {Wait}s...", 
-                            attempt, maxRetries, waitTime);
-                        await Task.Delay(TimeSpan.FromSeconds(waitTime));
-                    }
-                    catch (TaskCanceledException ex) when (attempt < maxRetries)
-                    {
-                        int waitTime = retryDelaySeconds * attempt;
-                        _logger.LogWarning(ex, "⏳ Timeout refreshing Zoho token (attempt {Attempt}/{Max}), retrying after {Wait}s...",
-                            attempt, maxRetries, waitTime);
-                        await Task.Delay(TimeSpan.FromSeconds(waitTime));
-                    }
-                }
-
-                throw new ApplicationException("Failed to refresh Zoho CRM access token after all retries");
-            }
-            catch (HttpRequestException httpEx)
-            {
-                _logger.LogError(httpEx, "Network error while refreshing Zoho CRM access token from {AuthUrl}", GetEffectiveAuthUrl());
-                throw new ApplicationException("Failed to connect to Zoho authentication service. Check internet/firewall and Zoho auth URL.", httpEx);
-            }
-            catch (TaskCanceledException timeoutEx)
-            {
-                _logger.LogError(timeoutEx, "Timeout while refreshing Zoho CRM access token from {AuthUrl}", GetEffectiveAuthUrl());
-                throw new ApplicationException("Timeout while refreshing Zoho CRM access token.", timeoutEx);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error refreshing Zoho CRM access token");
-                throw new ApplicationException("Failed to refresh Zoho CRM access token", ex);
-            }
-            finally
-            {
-                _tokenLock.Release();
-            }
+            return await _zohoTokenService.GetAccessTokenAsync();
         }
 
         private async Task<HttpClient> GetAuthenticatedHttpClientAsync()
@@ -4454,55 +4349,7 @@ namespace SalamTech.BLL.Services
 
         public async Task<string> RefreshAccessTokenAsync()
         {
-            await _tokenLock.WaitAsync();
-            try
-            {
-                ValidateZohoAuthSettings();
-                var authUrl = GetEffectiveAuthUrl();
-                _logger.LogInformation("Force refreshing Zoho CRM access token from {AuthUrl}...", authUrl);
-
-                var client = _httpClientFactory.CreateClient();
-                client.Timeout = TimeSpan.FromSeconds(30);
-                var request = new HttpRequestMessage(HttpMethod.Post, authUrl);
-
-                var formData = new Dictionary<string, string>
-                {
-                    { "grant_type", "refresh_token" },
-                    { "client_id", _zohoSettings.ClientId },
-                    { "client_secret", _zohoSettings.ClientSecret },
-                    { "refresh_token", _zohoSettings.RefreshToken }
-                };
-
-                request.Content = new FormUrlEncodedContent(formData);
-
-                var response = await client.SendAsync(request);
-                var responseContent = await response.Content.ReadAsStringAsync();
-                if (!response.IsSuccessStatusCode)
-                {
-                    var zohoError = ExtractZohoErrorSummary(responseContent);
-                    _logger.LogError("Zoho Auth Error - Status: {StatusCode}, Error: {ZohoError}", response.StatusCode, zohoError);
-                    throw new HttpRequestException($"Zoho auth failed with status {(int)response.StatusCode}: {zohoError}");
-                }
-
-                var tokenResponse = JsonSerializer.Deserialize<ZohoTokenResponse>(responseContent);
-                if (string.IsNullOrEmpty(tokenResponse?.AccessToken))
-                    throw new InvalidOperationException($"Failed to retrieve access token from Zoho. Raw: {responseContent}");
-
-                _accessToken = tokenResponse.AccessToken;
-                _tokenExpiryTime = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn - 300);
-
-                _logger.LogInformation("Successfully refreshed Zoho CRM access token. Expires at: {ExpiryTime}", _tokenExpiryTime);
-                return _accessToken;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error refreshing Zoho CRM access token");
-                throw new ApplicationException("Failed to refresh Zoho CRM access token", ex);
-            }
-            finally
-            {
-                _tokenLock.Release();
-            }
+            return await _zohoTokenService.ForceRefreshAsync();
         }
 
         // ===================== Image Upload Methods =====================

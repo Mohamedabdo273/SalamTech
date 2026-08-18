@@ -76,4 +76,26 @@ namespace SalamTech.DTO.HealthEntityDto
         public int SuccessCount { get; set; }
         public int FailedCount { get; set; }
     }
+
+    public class UpdateHealthEntityCityAreaDto
+    {
+        public long Id { get; set; }
+        public int? CityId { get; set; }
+        public int? AreaId { get; set; }
+    }
+
+    public class UpdateHealthEntityCityAreaResultDto
+    {
+        public long Id { get; set; }
+        public bool IsUpdated { get; set; }
+        public string Message { get; set; }
+    }
+
+    public class UpdateHealthEntityCityAreaExcelResultDto
+    {
+        public List<UpdateHealthEntityCityAreaResultDto> Results { get; set; } = new List<UpdateHealthEntityCityAreaResultDto>();
+        public int TotalProcessed { get; set; }
+        public int SuccessCount { get; set; }
+        public int FailedCount { get; set; }
+    }
 }

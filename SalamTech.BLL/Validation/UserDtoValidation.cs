@@ -17,10 +17,10 @@ namespace SalamTech.BLL.Validation
             RuleFor(r => r.Phone).NotEmpty();       
             RuleFor(x => x.Phone).Length(11, 11).Must(x => int.TryParse(x, out i));
             RuleFor(r => r.Name).NotEmpty();
-            RuleFor(r => r.UserTypeId).NotEmpty().InclusiveBetween(1,4);
+            RuleFor(r => r.UserTypeId).NotEmpty().InclusiveBetween(1, 8);
 
         }
-        
+
     }
     internal class CreateUserByCSDtoValidation : DtoValidationAbstractBase<CreateUserByCSDto>
     {
@@ -32,7 +32,7 @@ namespace SalamTech.BLL.Validation
             RuleFor(r => r.Phone).NotEmpty();
             RuleFor(x => x.Phone).Length(11, 11).Must(x => int.TryParse(x, out i));
             RuleFor(r => r.Name).NotEmpty();
-            RuleFor(r => r.UserTypeId).NotEmpty().InclusiveBetween(1, 4);
+            RuleFor(r => r.UserTypeId).NotEmpty().InclusiveBetween(1, 8);
 
         }
 

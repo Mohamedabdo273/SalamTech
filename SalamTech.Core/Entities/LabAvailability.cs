@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
 
 #nullable disable
 
 namespace SalamTech.Core.Entities
 {
+    [Table("LabAvailability")]
     public partial class LabAvailability : EntityBase
     {
         public int Id { get; set; }

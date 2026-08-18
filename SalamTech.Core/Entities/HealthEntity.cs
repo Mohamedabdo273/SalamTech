@@ -43,10 +43,13 @@ namespace SalamTech.Core.Entities
         public decimal?  FixedFee { get; set; }
         public bool? Inactive { get; set; }
         public bool? IsApproved { get; set; }
+        public int? StatusId { get; set; }
+        public virtual Status Status { get; set; }
         public DateTime? CreatedDate { get; set; }
         public string? Street { get; set; }
         public int? SubAreaID { get; set; }
         public int? Poly_infoID { get; set; }
+        public int? Hospital_InfoID { get; set; }
         public int? FollowUp_Period { get; set; }
         public Guid Code { get; set; }
         public string? ZohoRecordId { get; set; }

@@ -309,20 +309,24 @@ namespace SalamTech.API.Controllers
         /// <returns></returns>
         [Route("[action]")]
         [HttpGet]
-        public async Task<ActionResult<GetDoctorClinicIdDto>> GetHealthEntityPagedList([FromQuery] HealthEntityRatePagedList clinicRatePagedList, string searchByName = "", string searchedByAddress = "")
+        public async Task<ActionResult> GetHealthEntityPagedList([FromQuery] HealthEntityRatePagedList clinicRatePagedList, int? specId,string searchByName = "", string searchedByAddress = "", string searchByDoctor = "")
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
+
+            if (!string.IsNullOrWhiteSpace(searchByDoctor))
+            {
+                var doctorResponse = await _healthEntityBLL.SearchDoctorInHealthEntity(searchByDoctor, null, specId, clinicRatePagedList.SkipCount, clinicRatePagedList.MaxResultCount, lang);
+                if (doctorResponse.Success)
+                    return Ok(doctorResponse);
+                else
+                    return BadRequest(doctorResponse);
+            }
+
             var response = await _healthEntityBLL.GetAllHealthEntity(clinicRatePagedList, lang, searchByName, searchedByAddress);
-
             if (response.Success)
-            {
                 return Ok(response);
-            }
             else
-            {
                 return BadRequest(response);
-            }
-
         }
 
 
@@ -367,9 +371,18 @@ namespace SalamTech.API.Controllers
         public async Task<ActionResult<List<GetDoctorClinicDto>>> GetFilteredPolyClinics(PolyClinicSearchDTO pagedResultRequestDto)
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
+            int  HealthEntity = 6;
+            if (!string.IsNullOrWhiteSpace(pagedResultRequestDto.searchByDoctor))
+            {
+                var doctorResponse = await _healthEntityBLL.SearchDoctorInHealthEntity(pagedResultRequestDto.searchByDoctor, HealthEntity , pagedResultRequestDto.SpecID, pagedResultRequestDto.SkipCount,pagedResultRequestDto.MaxResultCount, lang);
+                if (doctorResponse.Success)
+                    return Ok(doctorResponse);
+                else
+                    return BadRequest(doctorResponse);
+            }
             var response = await _doctorBLL.GetFilteredPolyClinics(pagedResultRequestDto, lang);
             if (response != null)
-            {
+            { 
                 if (response.Success)
                 {
                     return Ok(response);
@@ -1319,34 +1332,6 @@ namespace SalamTech.API.Controllers
             }
         }
 
-        //[Route("[action]")]
-        //[HttpGet]
-        //[ProducesResponseType(typeof(ProblemDetails), (int)System.Net.HttpStatusCode.Unauthorized)]
-        //public async Task<ActionResult<GetLabDashboardDto>> GetLabDashboard(DateTime? dateFrom = null, DateTime? dateTo = null)
-        //{
-        //    var userId = GetUserIdFromToken();  
-        //    var lang = Request.Path.ToUriComponent().Split('/')[2];
-
-        //    if (dateTo == null)
-        //        dateTo = DateTime.Now.Date;
-
-        //    if (dateFrom == null)
-        //        dateFrom = DateTime.Now.Date;
-
-        //    var response = await _healthEntityBLL.GetLabDashboard(int.Parse(userId), lang, dateFrom.Value, dateTo.Value);
-
-        //    if (response.Success)
-        //    {
-        //        return Ok(response);
-        //    }
-        //    else
-        //    {
-        //        return Unauthorized(new { message = "Unauthorized", messageCode = 401, success = false, Data = "" });
-        //    }
-        //}
-
-
-
         [Route("[action]")]
         [HttpGet]
         public async Task<IActionResult> GetPatientAppointments()
@@ -1669,6 +1654,114 @@ namespace SalamTech.API.Controllers
             catch (Exception ex)
             {
                 return StatusCode(StatusCodes.Status500InternalServerError, new Response<UpdateHealthEntityAddressExcelResultDto>
+                {
+                    Success = false,
+                    Message = $"An error occurred while processing the file: {ex.Message}",
+                    MessageCode = StatusCodes.Status500InternalServerError
+                });
+            }
+        }
+
+        /// <summary>
+        /// Update HealthEntity CityId/AreaId from Excel file (Id, CityId, AreaId columns), restricted to HealthEntityTypeId = 1
+        /// </summary>
+        /// <param name="excelFile">Excel file with Id, CityId, AreaId columns</param>
+        /// <returns>Update result summary</returns>
+        [HttpPost("UpdateCityAreaFromExcel")]
+        public async Task<IActionResult> UpdateCityAreaFromExcel(
+      IFormFile excelFile)
+        {
+            try
+            {
+                if (excelFile == null || excelFile.Length == 0)
+                {
+                    return BadRequest(new Response<UpdateHealthEntityCityAreaExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "Please upload a valid Excel file",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var fileExtension = Path.GetExtension(excelFile.FileName).ToLower();
+                if (fileExtension != ".xlsx" && fileExtension != ".xls")
+                {
+                    return BadRequest(new Response<UpdateHealthEntityCityAreaExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "Only Excel files (.xlsx, .xls) are allowed",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var cityAreaUpdates = new List<UpdateHealthEntityCityAreaDto>();
+
+                using (var stream = new MemoryStream())
+                {
+                    await excelFile.CopyToAsync(stream);
+                    stream.Position = 0;
+
+                    using (var package = new ExcelPackage(stream))
+                    {
+                        var workSheet = package.Workbook.Worksheets[0];
+                        int rowCount = workSheet.Dimension?.Rows ?? 0;
+
+                        if (rowCount == 0)
+                        {
+                            return BadRequest(new Response<UpdateHealthEntityCityAreaExcelResultDto>
+                            {
+                                Success = false,
+                                Message = "Excel file is empty",
+                                MessageCode = StatusCodes.Status400BadRequest
+                            });
+                        }
+
+                        for (int row = 2; row <= rowCount; row++)
+                        {
+                            var idCell = workSheet.Cells[row, 1]?.Value?.ToString()?.Trim();
+                            var cityIdCell = workSheet.Cells[row, 2]?.Value?.ToString()?.Trim();
+                            var areaIdCell = workSheet.Cells[row, 3]?.Value?.ToString()?.Trim();
+
+                            if (long.TryParse(idCell, out var id) && id > 0)
+                            {
+                                int? cityId = int.TryParse(cityIdCell, out var cityIdValue) ? cityIdValue : (int?)null;
+                                int? areaId = int.TryParse(areaIdCell, out var areaIdValue) ? areaIdValue : (int?)null;
+
+                                cityAreaUpdates.Add(new UpdateHealthEntityCityAreaDto
+                                {
+                                    Id = id,
+                                    CityId = cityId,
+                                    AreaId = areaId
+                                });
+                            }
+                        }
+                    }
+                }
+
+                if (cityAreaUpdates.Count == 0)
+                {
+                    return BadRequest(new Response<UpdateHealthEntityCityAreaExcelResultDto>
+                    {
+                        Success = false,
+                        Message = "No valid data found in Excel file",
+                        MessageCode = StatusCodes.Status400BadRequest
+                    });
+                }
+
+                var response = await _healthEntityBLL.UpdateHealthEntityCityAreaFromExcel(cityAreaUpdates);
+
+                if (response.Success)
+                {
+                    return Ok(response);
+                }
+                else
+                {
+                    return BadRequest(response);
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<UpdateHealthEntityCityAreaExcelResultDto>
                 {
                     Success = false,
                     Message = $"An error occurred while processing the file: {ex.Message}",

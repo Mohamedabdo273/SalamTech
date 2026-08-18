@@ -43,6 +43,7 @@ namespace SalamTech.BLL
         private IRepository<LabOwner> _labOwnerRepository;
         private IRepository<LabServices> _labServicesRepository;
         private IRepository<Day> _dayRepository;
+        private readonly IUserBLL _userBLL;
         private readonly INotificationService _notificationSrv;
 
 
@@ -55,7 +56,7 @@ namespace SalamTech.BLL
             IRepository<Services_Tests> services_TestsRepository, IRepository<Labs> labsRepository, IRepository<LabBranches> labBranchesRepository
             , IRepository<LabServicePrice> labServicePriceRepository, IRepository<LabAvailability> labAvailabilityRepository
             , IRepository<Appointments> appointmentRepository, IRepository<AppointmentDetails> appointmentDetailsRepository, IRepository<LabOwner> labOwnerRepository, INotificationService notificationSrv
-           , IRepository<Patient> patientRepository, IRepository<Day> dayRepository, IRepository<LabServices> labServicesRepository) : base(mapper)
+           , IRepository<Patient> patientRepository, IRepository<Day> dayRepository, IRepository<LabServices> labServicesRepository, IUserBLL userBLL) : base(mapper)
         {
             _mapper = mapper;
             this._healthEntityDoctorRepository = healthEntityDoctorRepository;
@@ -77,7 +78,7 @@ namespace SalamTech.BLL
             _notificationSrv = notificationSrv;
             _dayRepository = dayRepository;
             _labServicesRepository = labServicesRepository;
-
+            _userBLL = userBLL;
         }
 
         public async Task<IResponse<GetDoctorClinicIdDto>> CreateDoctorHealthEntity(CreateHealthEntityDoctorDto createHealthEntityDoctorDto, HealthEntityTypeEnum healthEntityTypeEnum, string clinicLogo, int UserID)
@@ -226,7 +227,8 @@ namespace SalamTech.BLL
                     .ThenInclude(f => f.Feature)
                 .Where(x => x.IsApproved == true && x.HealthEntityTypeId == pagedResultRequestDto.HealthEntityTypeId)
                 .Where(x => pagedResultRequestDto.CityId == null || pagedResultRequestDto.CityId == 0 || x.CityId == pagedResultRequestDto.CityId)
-                .Where(x => pagedResultRequestDto.AreaId == null || pagedResultRequestDto.AreaId == 0 || x.AreaId == pagedResultRequestDto.AreaId);
+                .Where(x => pagedResultRequestDto.AreaId == null || pagedResultRequestDto.AreaId == 0 || x.AreaId == pagedResultRequestDto.AreaId)
+                .Where(x => string.IsNullOrEmpty(searchName) || x.Name.Contains(searchName) || x.NameAr.Contains(searchName));
 
             if (pagedResultRequestDto.HealthEntityTypeId == 6)
             {
@@ -342,6 +344,111 @@ namespace SalamTech.BLL
 
         }
 
+
+        public async Task<IResponse<PagedResultDto<GetDoctorDto>>> SearchDoctorInHealthEntity(string searchByDoctor, int? healthEntityTypeId,int? specialistId, int skipCount, int maxResultCount, string lang)
+        {
+            var response = new Response<PagedResultDto<GetDoctorDto>>();
+            var search = searchByDoctor?.Trim() ?? string.Empty;
+
+            var polyInfoIds = _poly_infoRepository.GetAllAsNoTracking()
+                .Where(x => x.Status == 1)
+                .Select(x => x.Id)
+                .ToList();
+
+            var doctorQuery = _healthEntityDoctorRepository.GetAllAsNoTracking()
+                .Include(x => x.Doctor)
+                    .ThenInclude(d => d.Specialist)
+                .Include(x => x.Doctor)
+                    .ThenInclude(d => d.SeniorityLevel)
+                .Include(x => x.Doctor)
+                    .ThenInclude(d => d.Gender)
+                .Include(x => x.Doctor)
+                    .ThenInclude(d => d.User)
+                .Include(x => x.Doctor)
+                    .ThenInclude(d => d.DoctorSubSpecialists)
+                        .ThenInclude(s => s.SubSpecialist)
+                .Include(x => x.Doctor)
+                    .ThenInclude(d => d.DoctorRates)
+                .Include(x => x.Doctor)
+                    .ThenInclude(d => d.DoctorMedicalExaminationTypes)
+                        .ThenInclude(m => m.MedicalExaminationType)
+                .Include(x => x.DoctorWorkingDays)
+                    .ThenInclude(d => d.DoctorWorkingDayTimes)
+                .Include(x => x.HealthEntity)
+                    .ThenInclude(h => h.City)
+                .Include(x => x.HealthEntity)
+                    .ThenInclude(h => h.Area)
+                .Where(x => x.Doctor.StatusId == 1)
+                .Where(x => !specialistId.HasValue || x.Doctor.SpecialistId == specialistId)
+                .Where(x => !healthEntityTypeId.HasValue || x.HealthEntity.HealthEntityTypeId == healthEntityTypeId.Value)
+                .Where(x => !healthEntityTypeId.HasValue || healthEntityTypeId.Value != 6 ||
+                    (x.HealthEntity.Poly_infoID.HasValue && polyInfoIds.Contains(x.HealthEntity.Poly_infoID.Value)))
+                .Where(x =>
+                    (x.Doctor.FullName ?? "").Replace("*", " ").ToLower().Contains(search.ToLower()) ||
+                    (x.Doctor.FullNameAr ?? "").Replace("*", " ").ToLower().Contains(search.ToLower()));
+
+            var allItems = await doctorQuery.ToListAsync(); 
+
+         
+
+            var totalCount = allItems.Count;
+
+            var items = allItems
+                .OrderByDescending(x => x.DoctorId)
+                .Skip(skipCount)
+                .Take(maxResultCount)
+                .ToList();
+
+            var result = items.Select(x =>
+            {
+                var doc = x.Doctor;
+                var clinic = x.HealthEntity;
+                double rate = 5;
+                try { rate = doc.DoctorRates.Any() ? doc.DoctorRates.Average(r => r.Rate) : 5; } catch { }
+
+                return new GetDoctorDto
+                {
+                    Id = doc.Id,
+                    FullName = (lang == "ar" ? doc.FullNameAr.Replace("*", " ") : doc.FullName.Replace("*", " ")) ?? string.Empty,
+                    GenderName = (lang == "ar" ? doc.Gender?.NameAr : doc.Gender?.Name) ?? string.Empty,
+                    SpecialistId = doc.SpecialistId,
+                    SpecialistName = lang == "ar" ? doc.Specialist?.NameAr ?? string.Empty : doc.Specialist?.Name ?? string.Empty,
+                    SubSpecialistName = lang == "ar"
+                        ? doc.DoctorSubSpecialists?.Select(s => s.SubSpecialist?.NameAr ?? string.Empty).ToList()
+                        : doc.DoctorSubSpecialists?.Select(s => s.SubSpecialist?.Name ?? string.Empty).ToList(),
+                    SeniorityLevelName = lang == "ar" ? doc.SeniorityLevel?.NameAr ?? string.Empty : doc.SeniorityLevel?.Name ?? string.Empty,
+                    Image = ImagePathHelper.ToBlobImageUrl(doc.Image),
+                    Phone = doc.User?.Phone ?? string.Empty,
+                    Email = doc.User?.Email ?? string.Empty,
+                    Birthday = doc.Birthday ?? DateTime.MinValue,
+                    UserId = doc.UserId,
+                    ClinicID = clinic?.Id,
+                    Rate = rate,
+                    RateCount = doc.DoctorRates?.Count() ?? 0,
+                    StatusId = doc.StatusId,
+                    Fees = x.DoctorWorkingDays
+                        .SelectMany(d => d.DoctorWorkingDayTimes)
+                        .Where(t => t.Fees > 0)
+                        .Select(t => (decimal?)t.Fees)
+                        .Min() ?? clinic?.FixedFee,
+                    StatusName = doc.StatusId == 1 ? "Approved" : "Pending",
+                    AreaName = lang == "ar" ? clinic?.Area?.NameAr ?? string.Empty : clinic?.Area?.Name ?? string.Empty,
+                    CityName = lang == "ar" ? clinic?.City?.NameAr ?? string.Empty : clinic?.City?.Name ?? string.Empty,
+                    HealthEntityName = (lang == "ar" ? clinic.NameAr : clinic.Name) ?? string.Empty,
+                    MedicalExamationTypes = doc.DoctorMedicalExaminationTypes?
+                        .GroupBy(m => new { m.MedicalExaminationTypeId, m.MedicalExaminationType.Name, m.MedicalExaminationType.NameAr, m.MedicalExaminationType.Image })
+                        .Select(g => new SalamTech.DTO.DoctorSearchOutput.MedicalExamationTypeDto
+                        {
+                            Id = g.Key.MedicalExaminationTypeId,
+                            Name = lang == "ar" ? g.Key.NameAr : g.Key.Name,
+                            Image = g.Key.Image
+                        }).ToList() ?? new List<SalamTech.DTO.DoctorSearchOutput.MedicalExamationTypeDto>()
+                };
+            }).ToList();
+
+            response.Data = new PagedResultDto<GetDoctorDto> { Items = result, TotalCount = totalCount };
+            return response;
+        }
 
         public async Task<IResponse<PagedResultDto<GetHealthEntityDoctorDto>>> GetNewHealthEntity(HealthEntitySearchedResult pagedResultRequestDto, string lang)
         {
@@ -858,6 +965,62 @@ namespace SalamTech.BLL
             return response;
         }
 
+        public async Task<IResponse<List<LabBranchDto>>> GetAllLabs(int typeId, string lang, string labName = null, int? cityId = null, int? areaId = null, List<int> serviceIds = null)
+        {
+            var response = new Response<List<LabBranchDto>>();
+
+            var labsQuery = _labsRepository.Where(l => l.Type == typeId);
+
+            if (!string.IsNullOrWhiteSpace(labName))
+                labsQuery = labsQuery.Where(l => (l.Name ?? "").Contains(labName) || (l.NameAr ?? "").Contains(labName));
+
+            if (serviceIds != null && serviceIds.Any())
+                labsQuery = labsQuery.Where(l => l.LabServices.Any(ls => serviceIds.Contains(ls.ServiceId)));
+
+            var labs = await labsQuery.ToListAsync();
+            var result = new List<LabBranchDto>();
+
+            foreach (var lab in labs)
+            {
+                var branchQuery = _labBranchesRepository.Where(b => b.LabId == lab.Id);
+
+                if (cityId.HasValue)
+                    branchQuery = branchQuery.Where(b => b.CityId == cityId.Value);
+                if (areaId.HasValue)
+                    branchQuery = branchQuery.Where(b => b.AreaId == areaId.Value);
+
+                var branches = await branchQuery.ToListAsync();
+
+                foreach (var branch in branches)
+                {
+                    var availableServices = await _labServicePriceRepository
+                        .Where(lsp => lsp.LabId == lab.Id)
+                        .Select(lsp => new ServiceAvailabilityDto
+                        {
+                            ServiceId = lsp.ServiceId,
+                            ServiceName = lang == "ar" ? lsp.Service.NameAr : lsp.Service.Name,
+                            ServicePrice = lsp.ServicePrice
+                        }).ToListAsync();
+
+                    result.Add(new LabBranchDto
+                    {
+                        BranchId = branch.Id,
+                        BranchAddress = branch.BranchAddress,
+                        CityName = lang == "ar" ? branch.City?.NameAr : branch.City?.Name,
+                        AreaName = lang == "ar" ? branch.Area?.NameAr : branch.Area?.Name,
+                        LabId = lab.Id,
+                        LabName = lang == "ar" ? lab.NameAr : lab.Name,
+                        LabImage = ImagePathHelper.ToBlobImageUrl(lab.Image),
+                        AvailableServices = availableServices
+                    });
+                }
+            }
+
+            response.Data = result;
+            response.Success = true;
+            return response;
+        }
+
         public async Task<IResponse<List<LabDto>>> GetLabsByTypeId(int typeId, string lang, string labName = null)
         {
             var response = new Response<List<LabDto>>();
@@ -1178,6 +1341,26 @@ namespace SalamTech.BLL
                     await _notificationSrv.Sendreminder(title, Patbody.ToString(), Patfcm, patient.User.Id);
                 }
 
+                // Notify lab owner
+                var labOwner = _labOwnerRepository.Where(o => o.BranchId == branchId).FirstOrDefault();
+                if (labOwner != null)
+                {
+                    var labOwnerUser = await _userRepository.GetAsync(u => u.Id == labOwner.UserId);
+                    if (labOwner != null && !string.IsNullOrEmpty(labOwnerUser?.FCM) && labOwnerUser.FCM.Length > 10)
+                    {
+                        var selectedServicesAr = await _services_TestsRepository.GetAll()
+                            .Where(s => serviceIds.Contains(s.Id)).Select(s => s.NameAr).ToListAsync();
+                        var arabicCulture2 = new CultureInfo("ar-EG");
+                        arabicCulture2.DateTimeFormat.Calendar = new GregorianCalendar();
+                        var formattedDate2 = appointment.AppointmentDate.ToString("dddd، dd MMMM yyyy", arabicCulture2);
+                        var labBody = new StringBuilder();
+                        labBody.Append("حجز موعد جديد في معملك.").AppendLine();
+                        labBody.Append("تاريخ الموعد: ").Append(formattedDate2).AppendLine();
+                        labBody.Append("الخدمات: ").Append(string.Join(", ", selectedServicesAr)).AppendLine();
+                        await _notificationSrv.Sendreminder("حجز جديد", labBody.ToString(), labOwnerUser.FCM, labOwnerUser.Id);
+                    }
+                }
+
                 response.Data = appointmentDto;
                 response.Success = true;
                 response.Message = "Appointment created successfully.";
@@ -1226,19 +1409,13 @@ namespace SalamTech.BLL
                         UpcomingAppointments = _appointmentRepository.GetAll().Count(a => a.BranchId == branch.Id && a.AppointmentDate > DateTime.Today)
                     }).ToListAsync();
 
-                result.TotalAppointmentCount = branches.Sum(b => b.TotalAppointments);
-                result.TodayAppointmentCount = branches.Sum(b => b.TodayAppointments);
-                result.UpComingAppointmentCount = branches.Sum(b => b.UpcomingAppointments);
-
-                result.Branches = branches.Select(b => new BranchStatsDto
-                {
-                    BranchId = b.Id,
-                    BranchName = b.BranchName,
-                    BranchAddress = b.BranchAddress,
-                    TotalAppointments = b.TotalAppointments,
-                    TodayAppointments = b.TodayAppointments,
-                    UpcomingAppointments = b.UpcomingAppointments
-                }).ToList();
+                var singleBranch = branches.FirstOrDefault();
+                result.TotalAppointmentCount = singleBranch?.TotalAppointments ?? 0;
+                result.TodayAppointmentCount = singleBranch?.TodayAppointments ?? 0;
+                result.UpComingAppointmentCount = singleBranch?.UpcomingAppointments ?? 0;
+                result.BranchId = singleBranch?.Id ?? 0;
+                result.BranchName = singleBranch?.BranchName;
+                result.BranchAddress = singleBranch?.BranchAddress;
             }
             else if (roleId == 2)
             {
@@ -1260,19 +1437,9 @@ namespace SalamTech.BLL
                     result.TotalAppointmentCount = branch.TotalAppointments;
                     result.TodayAppointmentCount = branch.TodayAppointments;
                     result.UpComingAppointmentCount = branch.UpcomingAppointments;
-
-                    result.Branches = new List<BranchStatsDto>
-            {
-                new BranchStatsDto
-                {
-                    BranchId = branch.Id,
-                    BranchName = branch.BranchName,
-                    BranchAddress = branch.BranchAddress,
-                    TotalAppointments = branch.TotalAppointments,
-                    TodayAppointments = branch.TodayAppointments,
-                    UpcomingAppointments = branch.UpcomingAppointments
-                }
-            };
+                    result.BranchId = branch.Id;
+                    result.BranchName = branch.BranchName;
+                    result.BranchAddress = branch.BranchAddress;
                 }
             }
             else
@@ -1312,7 +1479,8 @@ namespace SalamTech.BLL
                                     join patient in _patientRepository.GetAll() on appointment.PatientId equals patient.Id
                                     join branch in _labBranchesRepository.GetAll() on appointment.BranchId equals branch.Id
                                     join lab in _labsRepository.GetAll() on branch.LabId equals lab.Id
-                                    where (string.IsNullOrEmpty(patientName) ||
+                                    where branch.LabId == labOwner.LabId &&
+                                          (string.IsNullOrEmpty(patientName) ||
                                           (lang == "ar" ? patient.FullNameAr.Contains(patientName) : patient.FullName.Contains(patientName))) &&
                                           (!dateFrom.HasValue || appointment.AppointmentDate >= dateFrom) &&
                                           (!dateTo.HasValue || appointment.AppointmentDate <= dateTo)
@@ -1684,6 +1852,26 @@ namespace SalamTech.BLL
         }
 
 
+
+        public async Task<IResponse<List<GetServiceTestsDto>>> GetLabServices(int labId, string lang)
+        {
+            var response = new Response<List<GetServiceTestsDto>>();
+            var services = await _labServicesRepository
+                .Where(ls => ls.LabId == labId)
+                .Include(ls => ls.Service)
+                .ToListAsync();
+
+            response.Data = services.Select(ls => new GetServiceTestsDto
+            {
+                Id = ls.ServiceId,
+                Name = lang == "ar" ? ls.Service?.NameAr : ls.Service?.Name,
+                ServicePrice = ls.Service?.ServicePrice ?? 0,
+                Type = ls.Service?.Type ?? 0
+            }).ToList();
+
+            response.Success = true;
+            return response;
+        }
 
         public async Task<IResponse<OperationStatues>> AddLabService(AddLabServiceDto service)
         {
@@ -2157,6 +2345,87 @@ namespace SalamTech.BLL
             return response;
         }
 
+        /// <summary>
+        /// Update HealthEntity CityId/AreaId from Excel data based on Id, restricted to HealthEntityTypeId = 1
+        /// </summary>
+        public async Task<IResponse<UpdateHealthEntityCityAreaExcelResultDto>>
+        UpdateHealthEntityCityAreaFromExcel(List<UpdateHealthEntityCityAreaDto> cityAreaUpdates)
+        {
+            var response = new Response<UpdateHealthEntityCityAreaExcelResultDto>();
+            var resultData = new UpdateHealthEntityCityAreaExcelResultDto();
+
+            try
+            {
+                if (cityAreaUpdates == null || cityAreaUpdates.Count == 0)
+                {
+                    response.Success = false;
+                    response.Message = "No data provided to update";
+                    return response;
+                }
+
+                foreach (var item in cityAreaUpdates)
+                {
+                    var result = new UpdateHealthEntityCityAreaResultDto
+                    {
+                        Id = item.Id
+                    };
+                    try
+                    {
+                        if (item.Id <= 0)
+                        {
+                            result.IsUpdated = false;
+                            result.Message = "Id is required";
+                            resultData.Results.Add(result);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        var healthEntity = await _healthEntityRepository.GetAsync(he => he.Id == item.Id && he.HealthEntityTypeId == 1);
+
+                        if (healthEntity == null)
+                        {
+                            result.IsUpdated = false;
+                            result.Message = $"HealthEntity not found with Id: {item.Id} and HealthEntityTypeId: 1";
+                            resultData.Results.Add(result);
+                            resultData.FailedCount++;
+                            continue;
+                        }
+
+                        healthEntity.CityId = item.CityId;
+                        healthEntity.AreaId = item.AreaId;
+
+                        _healthEntityRepository.Update(healthEntity);
+
+                        result.IsUpdated = true;
+                        result.Message = "CityId/AreaId updated successfully";
+                        resultData.Results.Add(result);
+                        resultData.SuccessCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        result.IsUpdated = false;
+                        result.Message = $"Error: {ex.Message}";
+                        resultData.Results.Add(result);
+                        resultData.FailedCount++;
+                    }
+                }
+
+                _unitOfWork.Commit();
+
+                resultData.TotalProcessed = cityAreaUpdates.Count;
+                response.Data = resultData;
+                response.Success = resultData.FailedCount == 0;
+                response.Message = $"Processing completed. Success: {resultData.SuccessCount}, Failed: {resultData.FailedCount}";
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.Message = $"Error processing Excel data: {ex.Message}";
+            }
+
+            return response;
+        }
+
         public async Task<IResponse<UpdateDoctorHealthEntityAddressExcelResultDto>> UpdateDoctorHealthEntityAddressFromExcel(List<UpdateDoctorHealthEntityAddressDto> addressUpdates)
         {
             var response = new Response<UpdateDoctorHealthEntityAddressExcelResultDto>();
@@ -2459,6 +2728,226 @@ namespace SalamTech.BLL
                 response.Message = $"Error processing Excel data: {ex.Message}";
             }
 
+            return response;
+        }
+
+        // ── Lab Registration ──────────────────────────────────────────────────────────
+
+        public async Task<IResponse<LabOwnerIdDto>> CreateLabOwner(CreateLabOwnerDto dto, string idFrontImagePath, string idBackImagePath)
+        {
+            var response = new Response<LabOwnerIdDto>();
+            try
+            {
+                var userId = dto.UserId;
+
+                // Check if owner already exists for this user
+                var existing = _labOwnerRepository.Where(o => o.UserId == userId).FirstOrDefault();
+                if (existing != null)
+                {
+                    response.Data = new LabOwnerIdDto { LabOwnerId = existing.Id, UserId = userId, ProfileStatus = 1 };
+                    response.Success = true;
+                    response.MessageCode = 200;
+                    return response;
+                }
+
+                var owner = new LabOwner
+                {
+                    Name = dto.Name,
+                    NameAr = dto.NameAr,
+                    IdNumber = dto.IdNumber,
+                    Email = dto.Email,
+                    Phone = dto.Phone,
+                    Mobile1 = dto.Mobile1,
+                    Mobile2 = dto.Mobile2,
+                    UserId = userId,
+                    RoleId = 1,
+                    IdImageFront = ImagePathHelper.ToBlobImageUrl(idFrontImagePath),
+                    IdImageBack = ImagePathHelper.ToBlobImageUrl(idBackImagePath),
+                    LabId = 0,
+                    BranchId = 0
+                };
+
+                await _labOwnerRepository.AddAsync(owner);
+                _unitOfWork.Commit();
+
+                response.Data = new LabOwnerIdDto { LabOwnerId = owner.Id, UserId = userId, ProfileStatus = 1 };
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ex.Message;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<LabOwnerIdDto>> CreateLabOwnerBackImg(int labOwnerId, string idBackImagePath)
+        {
+            var response = new Response<LabOwnerIdDto>();
+            try
+            {
+                var owner = await _labOwnerRepository.GetByIdAsync(labOwnerId);
+                if (owner == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.DataNotFound;
+                    return response;
+                }
+
+                owner.IdImageBack = ImagePathHelper.ToBlobImageUrl(idBackImagePath);
+                _unitOfWork.Commit();
+
+                response.Data = new LabOwnerIdDto { LabOwnerId = owner.Id, UserId = owner.UserId, ProfileStatus = 2 };
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ex.Message;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<LabInfoIdDto>> CreateLabInfo(CreateLabInfoDto dto, string logoPath)
+        {
+            var response = new Response<LabInfoIdDto>();
+            try
+            {
+                var owner = await _labOwnerRepository.GetByIdAsync(dto.OwnerId);
+                if (owner == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Lab owner not found";
+                    return response;
+                }
+
+                var lab = new Labs
+                {
+                    Name = dto.Name,
+                    NameAr = dto.NameAr,
+                    Type = dto.Type,
+                    Image = ImagePathHelper.ToBlobImageUrl(logoPath)
+                };
+
+                await _labsRepository.AddAsync(lab);
+                _unitOfWork.Commit();
+
+                var branch = new LabBranches
+                {
+                    LabId = lab.Id,
+                    CityId = dto.CityId,
+                    AreaId = dto.AreaId,
+                    BranchAddress = dto.BranchAddress
+                };
+
+                await _labBranchesRepository.AddAsync(branch);
+
+                // Link owner to lab and branch
+                owner.LabId = lab.Id;
+                owner.BranchId = branch.Id;
+                _unitOfWork.Commit();
+
+                response.Data = new LabInfoIdDto { LabId = lab.Id, BranchId = branch.Id, ProfileStatus = 3 };
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ex.Message;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<LabInfoIdDto>> UploadLabLogo(int labId, string logoPath)
+        {
+            var response = new Response<LabInfoIdDto>();
+            try
+            {
+                var lab = await _labsRepository.GetByIdAsync(labId);
+                if (lab == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Lab not found";
+                    return response;
+                }
+
+                lab.Image = ImagePathHelper.ToBlobImageUrl(logoPath);
+                _unitOfWork.Commit();
+
+                response.Data = new LabInfoIdDto { LabId = labId, ProfileStatus = 3 };
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ex.Message;
+            }
+            return response;
+        }
+
+        public async Task<IResponse<GetLabInfoDto>> GetLabInfo(int userId)
+        {
+            var response = new Response<GetLabInfoDto>();
+            try
+            {
+                var owner = _labOwnerRepository.Where(o => o.UserId == userId).FirstOrDefault();
+                if (owner == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Lab owner not found for this user";
+                    return response;
+                }
+
+                var lab = await _labsRepository.GetByIdAsync(owner.LabId);
+                if (lab == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Lab not found";
+                    return response;
+                }
+
+                var branch = _labBranchesRepository.Where(b => b.LabId == lab.Id)
+                    .Include(b => b.City).Include(b => b.Area).FirstOrDefault();
+
+                response.Data = new GetLabInfoDto
+                {
+                    LabId = lab.Id,
+                    BranchId = branch?.Id ?? 0,
+                    Name = lab.Name,
+                    NameAr = lab.NameAr,
+                    Image = ImagePathHelper.ToBlobImageUrl(lab.Image),
+                    Type = lab.Type,
+                    BranchAddress = branch?.BranchAddress,
+                    CityName = branch?.City?.Name,
+                    AreaName = branch?.Area?.Name
+                };
+
+                response.Success = true;
+                response.MessageCode = 200;
+            }
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ex.Message;
+            }
             return response;
         }
 

@@ -73,6 +73,8 @@ namespace SalamTech.BLL
         private IRepository<Doctor_Videos> _doctor_VideosRepository;
         private IRepository<LabOwner> _labOwnerRepository;
         private readonly IZohoPatientService _zohoPatientService;
+        private IRepository<Hospital_Owner> _hospitalOwnerRepository;
+        private IRepository<Hospital_Info> _hospitalInfoRepository;
         /// <summary>
         /// End Change Log
         /// </summary>
@@ -116,8 +118,10 @@ namespace SalamTech.BLL
              IRepository<Patient> patRepository,
             IPasswordHasher passwordHasher,
             IRepository<Notifications> notificationsRepository,
-            IRepository<LabOwner>labOwnerRepository,
+            IRepository<LabOwner> labOwnerRepository,
             IDoctorBLL doctorBLL,
+            IRepository<Hospital_Owner> hospitalOwnerRepository,
+            IRepository<Hospital_Info> hospitalInfoRepository,
             IZohoPatientService zohoPatientService = null) : base(mapper)
         {
             ///Change Log
@@ -162,6 +166,8 @@ namespace SalamTech.BLL
             _doctor_VideosRepository = doctor_VideosRepository;
             _userTypesRepository = userTypesRepository;
             _labOwnerRepository = labOwnerRepository;
+            _hospitalOwnerRepository = hospitalOwnerRepository;
+            _hospitalInfoRepository = hospitalInfoRepository;
             _zohoPatientService = zohoPatientService;
         }
 
@@ -234,7 +240,28 @@ namespace SalamTech.BLL
                                 }
                             }
                         }
-                        else if (userLoginDto.UserTypeId == 5) 
+                        else if (userLoginDto.UserTypeId == 7)
+                        {
+                            var owner = await _hospitalOwnerRepository.GetAsync(a => a.UserID == existUser.Id);
+                            if (owner != null)
+                            {
+                                response.Data.OwnerID = owner.Id;
+                                var info = await _hospitalInfoRepository.GetAsync(a => a.OwnerID == owner.Id);
+                                if (info != null)
+                                {
+                                    response.Data.InfoID = info.Id;
+                                    response.Data.ProfileStatus = 2;
+                                    response.Data.Name = info.Name;
+                                    response.Data.NameAR = info.NameAr;
+                                    response.Data.Email = existUser.Email;
+                                }
+                                else
+                                {
+                                    response.Data.ProfileStatus = 1;
+                                }
+                            }
+                        }
+                        else if (userLoginDto.UserTypeId == 5)
                         {
                              var labOwner = await _labOwnerRepository.GetAsync(lo => lo.UserId == existUser.Id);
                             if (labOwner != null)

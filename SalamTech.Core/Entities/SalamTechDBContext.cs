@@ -47,6 +47,7 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<HealthEntityType> HealthEntityTypes { get; set; }
         public virtual DbSet<HealthEntityWorkingDay> HealthEntityWorkingDays { get; set; }
         public virtual DbSet<HealthEntityWorkingDayTime> HealthEntityWorkingDayTimes { get; set; }
+        public virtual DbSet<HospitalDepartment> HospitalDepartments { get; set; }
         public virtual DbSet<LegalDocumentType> LegalDocumentTypes { get; set; }
         public virtual DbSet<MaritalStatue> MaritalStatues { get; set; }
         public virtual DbSet<MedicalExaminationType> MedicalExaminationTypes { get; set; }
@@ -90,6 +91,17 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<MonitoringDeviceRequest> MonitoringDeviceRequests { get; set; }
         public virtual DbSet<MonitoringDeviceConfirmation> MonitoringDeviceConfirmations { get; set; }
         public virtual DbSet<DailyInformation> DailyInformation { get; set; }
+        public virtual DbSet<Hospital_Owner> Hospital_Owners { get; set; }
+        public virtual DbSet<Hospital_Info> Hospital_Infos { get; set; }
+        public virtual DbSet<Labs> Labs { get; set; }
+        public virtual DbSet<LabOwner> LabOwners { get; set; }
+        public virtual DbSet<LabBranches> LabBranches { get; set; }
+        public virtual DbSet<LabServices> LabServices { get; set; }
+        public virtual DbSet<LabServicePrice> LabServicePrices { get; set; }
+        public virtual DbSet<LabAvailability> LabAvailabilities { get; set; }
+        public virtual DbSet<Services_Tests> Services_Tests { get; set; }
+        public virtual DbSet<Appointments> Appointments { get; set; }
+        public virtual DbSet<AppointmentDetails> AppointmentDetails { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -1726,6 +1738,31 @@ namespace SalamTech.Core.Entities
                 entity.Property(e => e.UserTypeNmae)
                     .IsRequired()
                     .HasMaxLength(50);
+            });
+
+            modelBuilder.Entity<HospitalDepartment>(entity =>
+            {
+                entity.ToTable("HospitalDepartment");
+            });
+
+            modelBuilder.Entity<Hospital_Owner>(entity =>
+            {
+                entity.ToTable("Hospital_Owner");
+            });
+
+            modelBuilder.Entity<Hospital_Info>(entity =>
+            {
+                entity.ToTable("Hospital_Info");
+
+                entity.HasOne(h => h.Owner)
+                      .WithMany()
+                      .HasForeignKey(h => h.OwnerID)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(h => h.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(h => h.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
             });
 
             OnModelCreatingPartial(modelBuilder);

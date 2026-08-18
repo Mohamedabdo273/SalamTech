@@ -1441,14 +1441,18 @@ namespace SalamTech.BLL
                 var data = _mapper.Map<List<GetQandADto>>(AllQandA, opts => opts.Items["Lang"] = lang);
                 foreach (var item in data)
                 {
+                    var specialist = _specialistRepository.GetById(item.SpecialistID);
+                    item.SpecialityName = lang == "en"
+                        ? (specialist?.Name ?? string.Empty)
+                        : (specialist?.NameAr ?? string.Empty);
+
                     var answers = _qandA_AnswersRepository.Where(a => a.QandAID == item.id).ToList();
                     var answersDto = _mapper.Map<List<getAnswerQandADto>>(answers, opts => opts.Items["Lang"] = lang);
 
                     foreach (var ans in answersDto)
                     {
                         var doc = _doctorRepository.GetById(ans.DoctorID);
-                        // اختر الاسم حسب اللغة المطلوبة
-                        ans.DoctorName = lang == "en" 
+                        ans.DoctorName = lang == "en"
                             ? (doc?.FullName ?? string.Empty).Replace("*", " ")
                             : (doc?.FullNameAr ?? string.Empty).Replace("*", " ");
                     }
@@ -1518,7 +1522,7 @@ namespace SalamTech.BLL
             var response = new Response<List<GetQandADto>>();
             try
             {
-                var doctor = await _doctorRepository.GetAsync(d => d.UserId == userId && d.StatusId == 1);
+                var doctor = await _doctorRepository.GetAsync(d => d.UserId == userId);
                 if (doctor == null)
                 {
                     response.Success = false;

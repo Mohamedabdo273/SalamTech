@@ -190,6 +190,21 @@ namespace SalamTech.BLL
             _doctor_VideosRepository = doctor_VideosRepository;
         }
 
+        private void FireAndForgetPushClinicToZoho(int healthEntityId)
+        {
+            if (healthEntityId <= 0 || _serviceScopeFactory == null) return;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    using var scope = _serviceScopeFactory.CreateScope();
+                    var svc = scope.ServiceProvider.GetRequiredService<IZohoRegistrationService>();
+                    await svc.PushClinicToZohoAsync(healthEntityId);
+                }
+                catch { }
+            });
+        }
+
         private void FireAndForgetPushQandAToZoho(int qandAId)
         {
             if (qandAId <= 0 || _serviceScopeFactory == null) return;
@@ -660,9 +675,25 @@ namespace SalamTech.BLL
                 }
                 else
                 {
-                    response.Success = false;
-                    response.MessageCode = 400;
-                    response.Message = ErrorMessage.CreateDoctorProfileFirst;
+                    // مش دكتور — نرجع بيانات الـ User الأساسية
+                    var user = await _userRepository.GetByIdAsync(userId);
+                    if (user != null)
+                    {
+                        response.Data = new GetDoctorProfileDto
+                        {
+                            UserId = user.Id,
+                            Phone = user.Phone,
+                            Email = user.Email
+                        };
+                        response.Success = true;
+                        response.MessageCode = 200;
+                    }
+                    else
+                    {
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = ErrorMessage.CreateDoctorProfileFirst;
+                    }
                 }
             }
             catch (Exception ex)
@@ -5548,19 +5579,16 @@ namespace SalamTech.BLL
                     doctors = doctors.Where(a => a.StatusId == 1).ToList();
                 if (specID.HasValue)
                 {
-                    var SpecDoctors = doctors.Where(a => a.SpecialistId == specID.Value).ToList();
-                    doctors = doctors.Where(a => a.SpecialistId != specID.Value).ToList();
-                    for (int i = 0; i < SpecDoctors.Count(); i++)
-                    {
-                        doctors.Insert(i, SpecDoctors[i]);
-                    }
-
-
+                    doctors = doctors
+                        .OrderByDescending(a => a.SpecialistId == specID.Value)
+                        .ToList();
                 }
                 var data = _mapper.Map<List<GetDoctorDto>>(doctors, opts => opts.Items["Lang"] = lang);
                 foreach (var item in data)
                 {
                     item.ClinicID = clinicId;
+                    var doc0 = _doctorRepository.GetById(item.Id);
+                    item.SpecialistId = doc0?.SpecialistId;
                     var c = _healthEntityRepository.GetById(clinicId);
                     var clinicDto = _mapper.Map<GetDoctorClinicDto>(c, opts => opts.Items["Lang"] = lang);
                     item.AreaName = clinicDto.AreaName;
@@ -5583,7 +5611,7 @@ namespace SalamTech.BLL
                     catch (Exception ex)
                     {
 
-                        item.Rate = 5;
+                        item.Rate = 8;
                     }
 
                     try
@@ -6451,6 +6479,7 @@ namespace SalamTech.BLL
 
                             }
                             _unitOfWork.Commit();
+                            FireAndForgetPushClinicToZoho(updateHealthEntityDoctorDto.ClinicId);
                             response.Data = _mapper.Map<GetDoctorClinicIdDto>(healthEntity);
                             response.Success = true;
                             response.MessageCode = 200;
@@ -6533,6 +6562,7 @@ namespace SalamTech.BLL
 
                             }
                             _unitOfWork.Commit();
+                            FireAndForgetPushClinicToZoho(updateHealthEntityDoctorDto.ClinicId);
                             response.Data = _mapper.Map<GetDoctorClinicIdDto>(healthEntity);
                             response.Success = true;
                             response.MessageCode = 200;
@@ -6715,16 +6745,11 @@ namespace SalamTech.BLL
         //    //}
         //    //return response;
 
-
-
-
         //    //  response.Data.TotalCount = list.Count();
         //    return doctorPopularDtos.ToList();
-
-
-
-
         //}
+
+
         public async Task<IResponse<List<GetDoctorPopularDto>>> DoctorPopularAsync(DoctorPopularFilterDto filter, string lang)
         {
             if (filter.SpecialityId == 0) filter.SpecialityId = null;
@@ -6845,7 +6870,7 @@ namespace SalamTech.BLL
                         DoctorImage = d.Image ?? "",
                         FeesFrom = fees?.MinFee ?? 0,
                         FeesTo = fees?.MaxFee ?? 0,
-                        Rate = 4,
+                        Rate = 8,
                         IsFullyBooked = false,
                         MedicalExamationTypes = allMedTypes.Where(m => m.DoctorId == d.DoctorId).Select(m => m.Type).ToList(),
                         Sub_SpecialistList = allSubSpecs.Where(s => s.DoctorId == d.DoctorId).Select(s => s.Sub).ToList(),
@@ -7432,6 +7457,18 @@ namespace SalamTech.BLL
                     clinicsLINQ = clinicsLINQ.Where(a => a.h.CityId == polyClinic.CityId);
                 if (polyClinic.SpecID.HasValue)
                     clinicsLINQ = clinicsLINQ.Where(a => a.d.SpecialistId == polyClinic.SpecID);
+                if (!string.IsNullOrWhiteSpace(polyClinic.searchByDoctor))
+                {
+                    var search = polyClinic.searchByDoctor.Trim().ToLower();
+                    var matchingDoctorIds = _doctorRepository.GetAll()
+                        .ToList()
+                        .Where(d =>
+                            (d.FullName ?? "").Replace("*", " ").ToLower().Contains(search) ||
+                            (d.FullNameAr ?? "").Replace("*", " ").ToLower().Contains(search))
+                        .Select(d => d.Id)
+                        .ToList();
+                    clinicsLINQ = clinicsLINQ.Where(a => matchingDoctorIds.Contains(a.d.Id));
+                }
                 var clinics = clinicsLINQ.Select(a => a.h).ToList().Distinct();
                 var health = _mapper.Map<List<GetDoctorClinicDto>>(clinics, opts => opts.Items["Lang"] = lang);
                 foreach (var item in health)

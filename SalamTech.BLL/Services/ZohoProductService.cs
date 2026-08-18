@@ -60,7 +60,7 @@ namespace SalamTech.BLL.Services
         private readonly SemaphoreSlim _tokenRefreshSemaphore = new SemaphoreSlim(1, 1);
         private DateTime _lastTokenRefreshTime = DateTime.MinValue;
 
-        private const string ProductsEndpoint = "Products";
+        private const string ProductsEndpoint = "CustomModule6";
         private readonly string _clinicScheduleModule;
 
         public ZohoProductService(

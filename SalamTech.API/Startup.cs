@@ -135,6 +135,7 @@ namespace SalamTech.API
             services.AddScoped<IDoctorSearchBLL, DoctorSearchBLL>();
             services.AddScoped<IPhase2, Phase2>();
             services.AddScoped<IHealthEntityBLL, HealthEntityBLL>();
+            services.AddScoped<IHospitalBLL, HospitalBLL>();
             services.AddScoped<IDoctorRateBLL, DoctorRateBLL>();
             services.AddScoped<IDoctorDashboardBLL, DoctorDashboardBLL>();
             services.AddScoped<IValidationBLL, ValidationBLL>();

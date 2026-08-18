@@ -14,8 +14,9 @@ namespace SalamTech.DTO.DoctorDashboard
         public int ClinicId { get; set; }
         public List<GetMedicalEximationListDto> getMedicalEximationListDtos { get; set; }
         public List<HealthEntityDto.GetDoctorClinicDto> Clinics { get; set; }
-        public int StatusId { get; set; }   
-        public int Notification_Count { get; set; }   
+        public int ClinicsCount { get; set; }
+        public int StatusId { get; set; }
+        public int Notification_Count { get; set; }
     }
 
     public class GetMedicalEximationListDto
