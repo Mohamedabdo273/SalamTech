@@ -1059,10 +1059,12 @@ namespace SalamTech.BLL
 
         private async Task<GetHospitalDepartmentDto> BuildDepartmentDtoAsync(HospitalDepartment d, string lang)
         {
-            var doctors = await _healthEntityDoctorRepo
-                .Where(h => h.DepartmentId == d.Id && !h.Inactive)
+            var doctors = (await _healthEntityDoctorRepo
+                .Where(h => h.DepartmentId == d.Id)
                 .Include(h => h.Doctor).ThenInclude(doc => doc.Specialist)
-                .ToListAsync();
+                .ToListAsync())
+                .Where(h => !h.Inactive)
+                .ToList();
 
             return new GetHospitalDepartmentDto
             {

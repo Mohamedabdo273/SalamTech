@@ -384,9 +384,12 @@ namespace SalamTech.BLL
                 .Where(x => !healthEntityTypeId.HasValue || healthEntityTypeId.Value != 6 ||
                     (x.HealthEntity.Poly_infoID.HasValue && polyInfoIds.Contains(x.HealthEntity.Poly_infoID.Value)))
                 .Where(x =>
-                    (x.Doctor.FullName ?? "").Replace("*", " ").ToLower().Contains(search.ToLower()) ||
-                    (x.Doctor.FullNameAr ?? "").Replace("*", " ").ToLower().Contains(search.ToLower()));
+                    (x.Doctor.FullName ?? "").Replace("*", " ").ToLower().StartsWith(search.ToLower()) ||
+                    (x.Doctor.FullNameAr ?? "").Replace("*", " ").ToLower().StartsWith(search.ToLower()));
 
+
+
+         
             var allItems = await doctorQuery.ToListAsync(); 
 
          

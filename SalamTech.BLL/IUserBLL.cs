@@ -69,5 +69,7 @@ namespace SalamTech.BLL
         Task<IResponse<VerificationCodeDto>> SendOTPByWhatsApp(string phone);
 
         Task<IResponse<bool>> VerifyOTP(string phone, string otp);
+
+        Task<IResponse<OperationStatues>> RemoveUserByPhone(string phone, int userTypeId);
     }
 }

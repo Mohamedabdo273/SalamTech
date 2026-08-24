@@ -854,6 +854,32 @@ namespace SalamTech.BLL
             return await DeleteUser(userId);
         }
 
+        public async Task<IResponse<OperationStatues>> RemoveUserByPhone(string phone, int userTypeId)
+        {
+            var response = new Response<OperationStatues>();
+            try
+            {
+                var user = _userRepository.Where(u => u.Phone == phone && u.UserTypeId == userTypeId).FirstOrDefault();
+                if (user == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = ErrorMessage.DataNotFound;
+                    return response;
+                }
+
+                return await DeleteUser(user.Id);
+            }
+            catch (Exception)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ErrorMessage.InternalServerError;
+            }
+            return response;
+        }
+
         public async Task<IResponse<OperationStatues>> DoctorStatus(DoctorStatus doctorStatus, int userId)
         {
             var response = new Response<OperationStatues>();

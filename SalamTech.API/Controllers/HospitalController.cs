@@ -24,12 +24,14 @@ namespace SalamTech.API.Controllers
         private readonly IHospitalBLL _hospitalBLL;
         private readonly IDoctorDashboardBLL _dashboardBLL;
         private readonly IConfiguration _configuration;
+        private readonly IUserBLL _userBLL;
 
-        public HospitalController(IHospitalBLL hospitalBLL, IDoctorDashboardBLL dashboardBLL, IConfiguration configuration)
+        public HospitalController(IHospitalBLL hospitalBLL, IDoctorDashboardBLL dashboardBLL, IConfiguration configuration, IUserBLL userBLL)
         {
             _hospitalBLL = hospitalBLL;
             _dashboardBLL = dashboardBLL;
             _configuration = configuration;
+            _userBLL = userBLL;
         }
 
         // ══════════════════════════════════════════════════════════════
@@ -372,26 +374,53 @@ namespace SalamTech.API.Controllers
         //    return Ok(result);
         //}
 
-        //[HttpPost("CreateDepartment")]
-        //public async Task<IActionResult> CreateDepartment([FromRoute] string culture, [FromBody] CreateHospitalDepartmentDto dto) { ... }
+        // ── Department Management ──────────────────────────────────────────────────────
 
-        //[HttpPut("UpdateDepartment")]
-        //public async Task<IActionResult> UpdateDepartment([FromRoute] string culture, [FromBody] UpdateHospitalDepartmentDto dto) { ... }
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> CreateHospitalDepartment([FromBody] CreateHospitalDepartmentDto dto)
+        {
+            var result = await _hospitalBLL.CreateDepartmentAsync(dto);
+            if (result.Success) return Ok(result);
+            return BadRequest(result);
+        }
 
-        //[HttpGet("GetDepartmentsByHospital/{hospitalId}")]
-        //public async Task<IActionResult> GetDepartmentsByHospital([FromRoute] string culture, int hospitalId) { ... }
+        [Route("[action]")]
+        [HttpPut]
+        public async Task<IActionResult> UpdateHospitalDepartment([FromBody] UpdateHospitalDepartmentDto dto)
+        {
+            var result = await _hospitalBLL.UpdateDepartmentAsync(dto);
+            if (result.Success) return Ok(result);
+            return BadRequest(result);
+        }
 
-        //[HttpDelete("DeleteDepartment/{departmentId}")]
-        //public async Task<IActionResult> DeleteDepartment([FromRoute] string culture, int departmentId) { ... }
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetHospitalDepartmentList(int hospitalId)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _hospitalBLL.GetDepartmentsByHospitalAsync(hospitalId, lang);
+            if (result.Success) return Ok(result);
+            return BadRequest(result);
+        }
 
-        //[HttpPost("AddDoctorToDepartment")]
-        //public async Task<IActionResult> AddDoctorToDepartment([FromRoute] string culture, [FromBody] AddDoctorToDepartmentDto dto) { ... }
+        [Route("[action]")]
+        [HttpDelete]
+        public async Task<IActionResult> DeleteHospitalDepartment(int departmentId)
+        {
+            var result = await _hospitalBLL.DeleteDepartmentAsync(departmentId);
+            if (result.Success) return Ok(result);
+            return BadRequest(result);
+        }
 
-        //[HttpDelete("RemoveDoctorFromDepartment/{healthEntityDoctorId}")]
-        //public async Task<IActionResult> RemoveDoctorFromDepartment([FromRoute] string culture, int healthEntityDoctorId) { ... }
-
-        //[HttpGet("GetDoctorsByDepartment/{departmentId}")]
-        //public async Task<IActionResult> GetDoctorsByDepartment([FromRoute] string culture, int departmentId) { ... }
+        [Route("[action]")]
+        [HttpDelete]
+        public async Task<IActionResult> RemoveHospitalUserByPhone(string phone)
+        {
+            var result = await _userBLL.RemoveUserByPhone(phone, 7);
+            if (result.Success) return Ok(result);
+            return BadRequest(result);
+        }
 
         // ══════════════════════════════════════════════════════════════
         // Helper
