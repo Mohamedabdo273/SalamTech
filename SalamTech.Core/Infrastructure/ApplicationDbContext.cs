@@ -49,6 +49,7 @@ namespace SalamTech.Core.Infrastructure
             modelBuilder.Entity<Area>().HasQueryFilter(p => !p.Inactive);
             modelBuilder.Entity<City>().HasQueryFilter(p => !p.Inactive);
             modelBuilder.Entity<Contract>().HasQueryFilter(p => !p.Inactive);
+            modelBuilder.Entity<Contract>().Ignore(s => s.IsDeleted);
             modelBuilder.Entity<ContractDurationType>().HasQueryFilter(p => !p.Inactive);
             modelBuilder.Entity<Specialist>().HasQueryFilter(p => !p.Inactive);
             modelBuilder.Entity<SeniorityLevel>().HasQueryFilter(p => !p.Inactive);
@@ -216,6 +217,7 @@ namespace SalamTech.Core.Infrastructure
             modelBuilder.Entity<DoctorResponses>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<Labs>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<LabBranches>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<HospitalBranch>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<Services_Tests>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<LabServices>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<LabAvailability>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
@@ -225,6 +227,28 @@ namespace SalamTech.Core.Infrastructure
             modelBuilder.Entity<UserTypes>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<LabOwner>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
             modelBuilder.Entity<HomeService>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<PatientQueueTicket>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<Supplier>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<InventoryItem>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<StockBalance>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<PurchaseOrder>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<PurchaseOrderItem>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<StockMovement>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<SupplierInvoice>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<SupplierPayment>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<Employee>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<Attendance>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<LeaveRequest>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<PayrollSlip>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<ExpenseTransaction>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<ClinicServicePrice>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<CashReceipt>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<GoodsReceiptItem>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<GoodsReceipt>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<SupplierQuotationItem>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<SupplierQuotation>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<PurchaseRequestItem>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
+            modelBuilder.Entity<PurchaseRequest>().Ignore(s => s.IsDeleted).Ignore(s => s.Inactive);
 
             #endregion
 

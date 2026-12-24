@@ -83,10 +83,12 @@ namespace SalamTech.API.Controllers
                     {
                         if (response.Success)
                         {
-                            // Trigger webhook to sync health entity to Zoho
-                            if (response.Data?.ClinicId > 0)
+                            // Trigger webhook to sync health entity to Zoho (not for a repeated request: the first one already did)
+                            if (response.Data?.ClinicId > 0 && !response.Data.AlreadyCreated)
                             {
-                                await _doctorWebhookService.OnHealthEntityCreatedAsync(response.Data.ClinicId);
+                                // The clinic is already saved: a Zoho failure must not turn this into a 500 (retry → duplicate clinic).
+                                try { await _doctorWebhookService.OnHealthEntityCreatedAsync(response.Data.ClinicId); }
+                                catch (Exception ex) { _logger.LogError(ex, "Zoho Products sync failed for clinicId={Id}", response.Data.ClinicId); }
 
                                 _ = Task.Run(async () =>
                                 {

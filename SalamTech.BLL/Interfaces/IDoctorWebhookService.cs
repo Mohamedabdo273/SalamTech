@@ -21,6 +21,14 @@ namespace SalamTech.BLL.Interfaces
         Task<bool> OnDoctorEditAsync(int Id);
 
         /// <summary>
+        /// Runs after a doctor's profile is updated. A doctor with no ZohoId (not in the CRM yet)
+        /// is pushed the same way as a new doctor (OnDoctorCreatedAsync); one with a ZohoId is
+        /// updated (OnDoctorEditAsync). Runs in its own DI scope so callers can fire it without
+        /// awaiting. Never throws: failures are logged and reported as false.
+        /// </summary>
+        Task<bool> OnDoctorProfileUpdatedAsync(int Id);
+
+        /// <summary>
         /// Triggers when a new health entity (clinic/hospital) is created
         /// Uploads health entity to Zoho Products module
         /// </summary>

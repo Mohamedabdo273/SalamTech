@@ -4,6 +4,7 @@ using System.IO;
 using Localization;
 using Localization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Org.BouncyCastle.Asn1.Cmp;
 using SalamTech.BLL.BaseReponse;
 using SalamTech.BLL.Enums;
@@ -52,6 +53,7 @@ namespace SalamTech.BLL
         private IRepository<DoctorMedicalExaminationType> _doctorMedicalExaminationTypeRepository;
         private IRepository<HealthEntityDoctor> _healthEntityDoctorRepository;
         DoctorWorkingDay HealthEntityDoctorWorkingDay;
+        private readonly Microsoft.Extensions.Logging.ILogger<DoctorBLL> _logger;
         private IRepository<Day> _dayRepository;
         private IRepository<DoctorWorkingDayTime> _doctorWorkingDayTimeRepository;
         private IRepository<LegalDocumentType> _legalDocumentTypeRepository;
@@ -83,6 +85,9 @@ namespace SalamTech.BLL
         private IRepository<QandA_Answers> _qandaAnswersRepository;
         private readonly IRepository<Related_Spec> _related_SpecRepository;
         private IRepository<QandA> _qandaRepository;
+        private IRepository<DoctorRate> _doctorRateRepository;
+        private IRepository<Contract> _contractRepository;
+        private IRepository<PatientQueueTicket> _patientQueueTicketRepository;
         private IZohoChangeLogService _zohoChangeLogService;
 
         private IRepository<Related_Areas> _related_AreasRepository;
@@ -131,15 +136,20 @@ namespace SalamTech.BLL
          IRepository<HealthEntityVideos> healthEntityVideosRepository,
          IRepository<Doctor_Videos> doctor_VideosRepository,
             IRepository<QandA_Answers> qandaAnswersRepository,
-            IRepository<Related_Spec> related_SpecRepository
+            IRepository<Related_Spec> related_SpecRepository,
+            IRepository<DoctorRate> doctorRateRepository,
+            IRepository<Contract> contractRepository,
+            IRepository<PatientQueueTicket> patientQueueTicketRepository
 
 
             , INotificationService notificationSrv
             , SalamTech.BLL.Interfaces.IZohoQandAService zohoQandAService = null
             , IServiceScopeFactory serviceScopeFactory = null
             , IZohoChangeLogService zohoChangeLogService = null
+            , Microsoft.Extensions.Logging.ILogger<DoctorBLL> logger = null
             ) : base(mapper)
         {
+            _logger = logger;
             _zohoChangeLogService = zohoChangeLogService;
             _zohoQandAService = zohoQandAService;
             _serviceScopeFactory = serviceScopeFactory;
@@ -188,6 +198,9 @@ namespace SalamTech.BLL
             _healthEntityFeaturesRepository = healthEntityFeaturesRepository;
             _featuresRepository = featuresRepository;
             _doctor_VideosRepository = doctor_VideosRepository;
+            _doctorRateRepository = doctorRateRepository;
+            _contractRepository = contractRepository;
+            _patientQueueTicketRepository = patientQueueTicketRepository;
         }
 
         private void FireAndForgetPushClinicToZoho(int healthEntityId)
@@ -200,6 +213,21 @@ namespace SalamTech.BLL
                     using var scope = _serviceScopeFactory.CreateScope();
                     var svc = scope.ServiceProvider.GetRequiredService<IZohoRegistrationService>();
                     await svc.PushClinicToZohoAsync(healthEntityId);
+                }
+                catch { }
+            });
+        }
+
+        private void FireAndForgetUploadHealthEntityToZoho(int healthEntityId)
+        {
+            if (healthEntityId <= 0 || _serviceScopeFactory == null) return;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    using var scope = _serviceScopeFactory.CreateScope();
+                    var svc = scope.ServiceProvider.GetRequiredService<IZohoProductService>();
+                    await svc.UploadHealthEntityToZohoAsync(healthEntityId);
                 }
                 catch { }
             });
@@ -633,6 +661,54 @@ namespace SalamTech.BLL
         /// </summary>
         /// <param name="userId"></param>
         /// <returns></returns>
+        /// <summary>
+        /// Sub-specialty names exist more than once in Specialist (same name, different Id / ParentId), and a doctor can be
+        /// linked to a copy that is not under his own specialty — then the app can't find it in GetSubSpecialist(specialListId).
+        /// Returns each id swapped for the same-named sub-specialty under <paramref name="specialistId"/> (the list the app shows);
+        /// ids that are already under it, or have no same-named match, are returned unchanged. Read only — no data is changed.
+        /// </summary>
+        private List<int> MapSubSpecialistsToSpecialty(List<int> subSpecialistIds, int? specialistId)
+        {
+            if (subSpecialistIds == null || subSpecialistIds.Count == 0 || !specialistId.HasValue)
+                return subSpecialistIds ?? new List<int>();
+
+            try
+            {
+                var linked = _SpecialistRepository.GetAllAsNoTracking()
+                    .Where(s => subSpecialistIds.Contains(s.Id))
+                    .Select(s => new { s.Id, s.Name, s.ParentId })
+                    .ToList();
+
+                // same rule as GetSubSpecialistBySpecial for doctors: ParentId == specialty
+                var underSpecialty = _SpecialistRepository.GetAllAsNoTracking()
+                    .Where(s => s.ParentId == specialistId.Value)
+                    .Select(s => new { s.Id, s.Name })
+                    .ToList();
+
+                var result = new List<int>();
+                foreach (var id in subSpecialistIds)
+                {
+                    var current = linked.FirstOrDefault(s => s.Id == id);
+                    var mappedId = id;
+                    if (current != null && current.ParentId != specialistId && !string.IsNullOrWhiteSpace(current.Name))
+                    {
+                        var match = underSpecialty.FirstOrDefault(s =>
+                            string.Equals(s.Name?.Trim(), current.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (match != null)
+                            mappedId = match.Id;
+                    }
+
+                    if (!result.Contains(mappedId))
+                        result.Add(mappedId);
+                }
+                return result;
+            }
+            catch
+            {
+                return subSpecialistIds;
+            }
+        }
+
         public async Task<IResponse<GetDoctorProfileDto>> GetDoctorProfile(int userId, string lang)
         {
             var response = new Response<GetDoctorProfileDto>();
@@ -661,14 +737,9 @@ namespace SalamTech.BLL
                         response.Data.LastNameAr = doctorFullNameAr[2];
                     if (outputEntity.DoctorSubSpecialists != null)
                     {
-                        response.Data.DoctorSubSpecialist = new List<int>();
-                        if (outputEntity.DoctorSubSpecialists.Count > 0)
-                        {
-                            for (int i = 0; i < outputEntity.DoctorSubSpecialists.Count; i++)
-                            {
-                                response.Data.DoctorSubSpecialist.Add(outputEntity.DoctorSubSpecialists.ElementAt(i).SubSpecialistId);
-                            }
-                        }
+                        response.Data.DoctorSubSpecialist = MapSubSpecialistsToSpecialty(
+                            outputEntity.DoctorSubSpecialists.Select(ds => ds.SubSpecialistId).ToList(),
+                            outputEntity.SpecialistId);
                     }
                     response.Success = true;
                     response.MessageCode = 200;
@@ -746,6 +817,8 @@ namespace SalamTech.BLL
                     .Where(a => a.Id == doctorId)
                     .Include("HealthEntityDoctors")
                     .Include("HealthEntityDoctors.HealthEntity")
+                    .Include("DoctorRates")
+                    .Include("DoctorSubSpecialists")
                     .FirstOrDefault();
 
                 if (outputEntity == null)
@@ -756,10 +829,12 @@ namespace SalamTech.BLL
                     return response;
                 }
 
-                // 3) عيادات الطبيب (المعتمَدة)
+                // 3) عيادات الطبيب (المعتمَدة) — المستشفيات مستبعدة، دي قايمة العيادات بس
                 var clinics = _mapper.Map<List<GetDoctorClinicDto>>(
                     outputEntity.HealthEntityDoctors
-                        .Where(a => a.HealthEntity != null && a.HealthEntity.IsApproved != false)
+                        .Where(a => a.HealthEntity != null
+                            && a.HealthEntity.IsApproved != false
+                            && a.HealthEntity.HealthEntityTypeId != (int)HealthEntityTypeEnum.Hospital)
                         .Select(a => a.HealthEntity),
                     opts => opts.Items["Lang"] = lang
                 );
@@ -889,18 +964,10 @@ namespace SalamTech.BLL
                 docdto.MedicalExamationTypes = meds;
 
                 // Rate
-                var doctorWithRates = _doctorRepository
-                    .Where(d => d.Id == doctorId)
-                    .Include("DoctorRates")
-                    .FirstOrDefault();
-                if (doctorWithRates?.DoctorRates != null && doctorWithRates.DoctorRates.Count > 0)
-                {
-                    docdto.Rate = doctorWithRates.DoctorRates.Average(r => (double?)r.Rate) ?? 0;
-                }
+                if (outputEntity.DoctorRates != null && outputEntity.DoctorRates.Count > 0)
+                    docdto.Rate = outputEntity.DoctorRates.Average(r => (double?)r.Rate) ?? 0;
                 else
-                {
                     docdto.Rate = 4;
-                }
 
                 // 10) Get Doctor Features
                 var doctorFeatures = await _healthEntityFeaturesRepository.GetAllAsNoTracking()
@@ -959,7 +1026,7 @@ namespace SalamTech.BLL
                 }
                 var outputEntity = _doctorRepository.Where(a => a.Id == doctorId).Include("HealthEntityDoctors").Include("HealthEntityDoctors.HealthEntity").FirstOrDefault();
                 // var doctorClinics = await _healthEntityDoctorRepository.Where(doc => doc.Doctor.UserId == userId).Select(doc => doc.HealthEntity).ToListAsync();
-                var clinics = _mapper.Map<List<GetDoctorClinicDto>>(outputEntity.HealthEntityDoctors.Where(a => a.HealthEntity.IsApproved != false).Select(a => a.HealthEntity), opts => opts.Items["Lang"] = lang);
+                var clinics = _mapper.Map<List<GetDoctorClinicDto>>(outputEntity.HealthEntityDoctors.Where(a => a.HealthEntity.IsApproved != false && a.HealthEntity.HealthEntityTypeId != (int)HealthEntityTypeEnum.Hospital).Select(a => a.HealthEntity), opts => opts.Items["Lang"] = lang);
                 var docdto = _mapper.Map<GetDoctorProfileAndClinicDto>(outputEntity, opts => opts.Items["Lang"] = lang);
                 docdto.clinicDtos = new List<GetDoctorClinicDto>();
                 clinics = clinics.Where(a => a.ClinicId != ClinicID).ToList();
@@ -1053,6 +1120,13 @@ namespace SalamTech.BLL
 
 
         }
+        private void CompleteProfileIfDocumentsUploaded(Doctor doctor)
+        {
+            DoctorProfileStatusRules.CompleteIfDocumentsUploaded(doctor,
+                _legalDocumentTypeRepository.Where(t => !t.Csdocumnet).ToList(),
+                _doctorDocumentRepository.Where(d => d.DoctorId == doctor.Id).ToList());
+        }
+
         //Added Chnge log
         public async Task<IResponse<GetDoctorDocumentDto>> CreateDoctorDocument(CreateDoctorDocumentDto doctorDocumentDto, int userId, string documentUrl, bool IsCSUser = false)
         {
@@ -1076,24 +1150,7 @@ namespace SalamTech.BLL
                             doctorDocument.DocumentUrl = _docUrl;
                             var outputEntity = await _doctorDocumentRepository.AddAsync(doctorDocument);
                             _unitOfWork.Commit();
-                            var legalDocumentTypes = _legalDocumentTypeRepository.Where(sa => sa.Csdocumnet == IsCSUser).AsQueryable();
-                            var DocDocum = _doctorDocumentRepository.Where(a => a.DoctorId == doctor.Id);
-                            var uploaded = true;
-                            foreach (var item in legalDocumentTypes)
-                            {
-                                var required = item.RequiredImages ?? 1;
-                                var uplaodeDoc = DocDocum.Where(a => a.LegalDocumentTypeId == item.Id).ToList();
-                                if (uplaodeDoc.Count() < required)
-                                {
-                                    uploaded = false;
-                                    break;
-                                }
-                            }
-                            if (doctor.ProfileStatus <= 3 && uploaded)
-                            {
-                                doctor.ProfileStatus = 4;
-                            }
-
+                            CompleteProfileIfDocumentsUploaded(doctor);
                             _unitOfWork.Commit();
 
                             var data = _mapper.Map<GetDoctorDocumentDto>(outputEntity.Entity);
@@ -1174,24 +1231,7 @@ namespace SalamTech.BLL
                     doctorDocument.DocumentUrl = _docUrl;
                     var outputEntity = await _doctorDocumentRepository.AddAsync(doctorDocument);
                     _unitOfWork.Commit();
-                    var legalDocumentTypes = _legalDocumentTypeRepository.Where(sa => sa.Csdocumnet == false).AsQueryable();
-                    var DocDocum = _doctorDocumentRepository.Where(a => a.DoctorId == doctor.Id);
-                    var uploaded = true;
-                    foreach (var item in legalDocumentTypes)
-                    {
-                        var required = item.RequiredImages ?? 1;
-                        var uplaodeDoc = DocDocum.Where(a => a.LegalDocumentTypeId == item.Id).ToList();
-                        if (uplaodeDoc.Count() < required)
-                        {
-                            uploaded = false;
-                            break;
-                        }
-                    }
-                    if (doctor.ProfileStatus <= 3 && uploaded)
-                    {
-                        doctor.ProfileStatus = 4;
-                    }
-
+                    CompleteProfileIfDocumentsUploaded(doctor);
                     _unitOfWork.Commit();
 
                     var data = _mapper.Map<GetDoctorDocumentDto>(outputEntity.Entity);
@@ -2418,7 +2458,54 @@ namespace SalamTech.BLL
 
 
         }
+        // One clinic creation at a time per doctor: the app can fire the same CreateDoctorClinic several times in the same second.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, System.Threading.SemaphoreSlim> _createClinicLocks = new();
+        private static readonly TimeSpan DuplicateClinicWindow = TimeSpan.FromMinutes(2);
+
         public async Task<IResponse<GetDoctorClinicIdDto>> CreateDoctorHealthEntity(CreateHealthEntityDoctorDto createHealthEntityDoctorDto, int userId, string clinicLogo, HealthEntityTypeEnum healthEntityTypeEnum, bool IsCSUser)
+        {
+            var doctorForLock = await _doctorRepository.GetAsync(doc => doc.UserId == userId);
+            if (doctorForLock == null)
+                return await CreateDoctorHealthEntityCore(createHealthEntityDoctorDto, userId, clinicLogo, healthEntityTypeEnum, IsCSUser);
+
+            var gate = _createClinicLocks.GetOrAdd(doctorForLock.Id, _ => new System.Threading.SemaphoreSlim(1, 1));
+            await gate.WaitAsync();
+            try
+            {
+                // Same doctor, same clinic (type + name + address) created a moment ago → this is a repeat of that request.
+                var name = createHealthEntityDoctorDto?.Name?.Trim();
+                var address = createHealthEntityDoctorDto?.Address?.Trim();
+                var since = DateTime.Now - DuplicateClinicWindow;
+                var existingId = await _healthEntityDoctorRepository.GetAll()
+                    // (Inactive is not a DB column on HealthEntity / HealthEntityDoctor — EF ignores it — so it can't be filtered here.)
+                    .Where(hd => hd.DoctorId == doctorForLock.Id
+                                 && hd.HealthEntity.HealthEntityTypeId == (int)healthEntityTypeEnum
+                                 && hd.HealthEntity.CreatedDate != null && hd.HealthEntity.CreatedDate >= since
+                                 && (hd.HealthEntity.Name ?? "").Trim() == (name ?? "")
+                                 && (hd.HealthEntity.Address ?? "").Trim() == (address ?? ""))
+                    .OrderByDescending(hd => hd.HealthEntityId)
+                    .Select(hd => (int?)hd.HealthEntityId)
+                    .FirstOrDefaultAsync();
+
+                if (existingId.HasValue)
+                {
+                    return new Response<GetDoctorClinicIdDto>
+                    {
+                        Success = true,
+                        MessageCode = doctorForLock.StatusId == (int)DoctorStatus.InReview || IsCSUser ? 200 : 201,
+                        Data = new GetDoctorClinicIdDto { ClinicId = existingId.Value, AlreadyCreated = true },
+                    };
+                }
+
+                return await CreateDoctorHealthEntityCore(createHealthEntityDoctorDto, userId, clinicLogo, healthEntityTypeEnum, IsCSUser);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        private async Task<IResponse<GetDoctorClinicIdDto>> CreateDoctorHealthEntityCore(CreateHealthEntityDoctorDto createHealthEntityDoctorDto, int userId, string clinicLogo, HealthEntityTypeEnum healthEntityTypeEnum, bool IsCSUser)
         {
             var response = new Response<GetDoctorClinicIdDto>();
             var validator = new DoctorHealthEntityDtoValidation();
@@ -2464,6 +2551,7 @@ namespace SalamTech.BLL
                         _logo = ImagePathHelper.ToBlobImageUrl(_logo);
                         healthEntity.Logo = _logo;
                         healthEntity.IsApproved = IsApproved;
+                        healthEntity.CreatedDate ??= DateTime.Now; // used to spot repeated create requests
                         
                         // ✅ Ensure Code (GUID) is generated if empty
                         if (healthEntity.Code == Guid.Empty)
@@ -2552,6 +2640,9 @@ namespace SalamTech.BLL
 
                         response.Data = _mapper.Map<GetDoctorClinicIdDto>(outputEntity.Entity);
 
+                        // Zoho: the controllers (DoctorClinic / DoctorClinicCS CreateDoctorClinic) already push the new clinic with
+                        // PushClinicToZohoAsync (same as UpdateDoctorClinic). A second push from here ran at the same moment and
+                        // Zoho created the clinic twice.
 
                         //response.Success = true;
                         //response.MessageCode = 200;
@@ -3519,7 +3610,7 @@ namespace SalamTech.BLL
                                 response.Data = new OperationStatues { Statues = false };
                                 response.Success = false;
                                 response.MessageCode = 400;
-                                response.Message = ErrorMessage.SchedualOverlap;
+                                response.Message = ErrorMessage.SchedualOverlap + DescribeScheduleOverlap(schedualOvelLapDto);
                             }
                         }
                         else
@@ -3698,7 +3789,7 @@ namespace SalamTech.BLL
                                 response.Data = new OperationStatues { Statues = false };
                                 response.Success = false;
                                 response.MessageCode = 400;
-                                response.Message = ErrorMessage.SchedualOverlap;
+                                response.Message = ErrorMessage.SchedualOverlap + DescribeScheduleOverlap(schedualOvelLapDto);
                             }
                         }
 
@@ -3944,9 +4035,10 @@ namespace SalamTech.BLL
             var result = val.Validate(updateDoctorClinicWorkingSchedualDto);
             updateDoctorClinicWorkingSchedualDto.TimeFrom = toEnglishNumber(updateDoctorClinicWorkingSchedualDto.TimeFrom);
             updateDoctorClinicWorkingSchedualDto.TimeTo = toEnglishNumber(updateDoctorClinicWorkingSchedualDto.TimeTo);
-            var TimeT = TimeSpan.Parse(updateDoctorClinicWorkingSchedualDto.TimeTo);
-            var TimeF = TimeSpan.Parse(updateDoctorClinicWorkingSchedualDto.TimeFrom);
-            if (TimeF >= TimeT)
+            // Bad / missing times used to throw here (outside the try) and surface as a bare 500.
+            if (!TimeSpan.TryParse(updateDoctorClinicWorkingSchedualDto.TimeTo, out var TimeT)
+                || !TimeSpan.TryParse(updateDoctorClinicWorkingSchedualDto.TimeFrom, out var TimeF)
+                || TimeF >= TimeT)
             {
                 response.Data = new OperationStatues { Statues = false };
 
@@ -3956,6 +4048,18 @@ namespace SalamTech.BLL
             }
             else
             {
+                // Class field: never reuse a working day picked by an earlier call on this instance.
+                HealthEntityDoctorWorkingDay = null;
+
+                // Screens without a "Max No Of Patients" field (e.g. the doctor website's period page) send none:
+                // the whole DTO is mapped onto the period below, so keep the stored value instead of wiping it to null.
+                if (updateDoctorClinicWorkingSchedualDto.MaxNoOfPatients == null)
+                {
+                    updateDoctorClinicWorkingSchedualDto.MaxNoOfPatients = await _doctorWorkingDayTimeRepository
+                        .Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId)
+                        .Select(a => a.MaxNoOfPatients)
+                        .FirstOrDefaultAsync();
+                }
 
                 var userEntity = _userRepository.GetById(UserID);
 
@@ -4076,17 +4180,15 @@ namespace SalamTech.BLL
                                         var HealthEntityDoctorWorkingDays = doctorClinic.DoctorWorkingDays.Where(wd => wd.DayId == updateDoctorClinicWorkingSchedualDto.DayId).ToList();
                                         if (HealthEntityDoctorWorkingDays == null || HealthEntityDoctorWorkingDays.Count() == 0)
                                         {
-                                            HealthEntityDoctorWorkingDay = new DoctorWorkingDay();
-                                            HealthEntityDoctorWorkingDay = _mapper.Map<DoctorWorkingDay>(updateDoctorClinicWorkingSchedualDto);
-                                            HealthEntityDoctorWorkingDay.HealthEntityDoctorId = doctorClinic.Id;
-                                            var outputEntity = await _doctorWorkingDayRepository.AddAsync(HealthEntityDoctorWorkingDay);
+                                            // No working day for this day yet: left null, created below with its exam type.
+                                            HealthEntityDoctorWorkingDay = null;
 
                                         }
                                         else
                                         {
                                             foreach (var item in HealthEntityDoctorWorkingDays)
                                             {
-                                                if (item.DoctorMedicalExaminationType.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)
+                                                if (item.DoctorMedicalExaminationType?.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)
                                                 {
                                                     HealthEntityDoctorWorkingDay = item;
                                                 }
@@ -4096,7 +4198,7 @@ namespace SalamTech.BLL
 
                                         var OlddoctorWorkingDayTime = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefaultAsync();
 
-                                        bll.CreateLog(updateDoctorClinicWorkingSchedualDto, OlddoctorWorkingDayTime, EnumChange.Scheduele, doctor.Id, UserID, "");
+                                        bll.CreateLog(updateDoctorClinicWorkingSchedualDto, OlddoctorWorkingDayTime, EnumChange.Scheduele, doctor?.Id ?? doctorId ?? 0, UserID, "");
 
                                         var doctorWorkingDayTime = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefaultAsync();
 
@@ -4140,7 +4242,7 @@ namespace SalamTech.BLL
                                         HealthEntityDoctorWorkingDay.DoctorMedicalExaminationTypeId = MedTypeID;
                                         if (updateDoctorClinicWorkingSchedualDto.WorkingDate != null)
                                             HealthEntityDoctorWorkingDay.WorkingDate = updateDoctorClinicWorkingSchedualDto.WorkingDate;
-                                        doctorWorkingDayTime.DoctorWorkingDayId = HealthEntityDoctorWorkingDay.Id;
+                                        doctorWorkingDayTime.DoctorWorkingDay = HealthEntityDoctorWorkingDay; // navigation: FK resolved on commit (Id is 0 for a new day)
                                         _unitOfWork.Commit();
                                         response.Data = new OperationStatues { Statues = true };
                                         response.Success = true;
@@ -4172,17 +4274,15 @@ namespace SalamTech.BLL
                                             var HealthEntityDoctorWorkingDays = doctorClinic.DoctorWorkingDays.Where(wd => wd.DayId == updateDoctorClinicWorkingSchedualDto.DayId).ToList();
                                             if (HealthEntityDoctorWorkingDays == null || HealthEntityDoctorWorkingDays.Count() == 0)
                                             {
-                                                HealthEntityDoctorWorkingDay = new DoctorWorkingDay();
-                                                HealthEntityDoctorWorkingDay = _mapper.Map<DoctorWorkingDay>(updateDoctorClinicWorkingSchedualDto);
-                                                HealthEntityDoctorWorkingDay.HealthEntityDoctorId = doctorClinic.Id;
-                                                var outputEntity = await _doctorWorkingDayRepository.AddAsync(HealthEntityDoctorWorkingDay);
+                                                // No working day for this day yet: left null, created below with its exam type.
+                                                HealthEntityDoctorWorkingDay = null;
 
                                             }
                                             else
                                             {
                                                 foreach (var item in HealthEntityDoctorWorkingDays)
                                                 {
-                                                    if (item.DoctorMedicalExaminationType.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)
+                                                    if (item.DoctorMedicalExaminationType?.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)
                                                     {
                                                         HealthEntityDoctorWorkingDay = item;
                                                     }
@@ -4237,6 +4337,7 @@ namespace SalamTech.BLL
                                             if (updateDoctorClinicWorkingSchedualDto.WorkingDate != null)
                                                 HealthEntityDoctorWorkingDay.WorkingDate = updateDoctorClinicWorkingSchedualDto.WorkingDate;
                                             HealthEntityDoctorWorkingDay.DoctorMedicalExaminationTypeId = MedTypeID;
+                                            doctorWorkingDayTime.DoctorWorkingDay = HealthEntityDoctorWorkingDay;
                                             response.Data = new OperationStatues { Statues = true };
                                             response.Success = true;
                                             response.MessageCode = 200;
@@ -4263,7 +4364,7 @@ namespace SalamTech.BLL
                                     response.Data = new OperationStatues { Statues = false };
                                     response.Success = false;
                                     response.MessageCode = 400;
-                                    response.Message = ErrorMessage.SchedualOverlap;
+                                    response.Message = ErrorMessage.SchedualOverlap + DescribeScheduleOverlap(schedualOvelLapDto);
                                 }
                                 //                _unitOfWork.Commit();
                                 //                response.Data = new OperationStatues { Statues = true };
@@ -4339,17 +4440,15 @@ namespace SalamTech.BLL
                                     var HealthEntityDoctorWorkingDays = doctorClinic.DoctorWorkingDays.Where(wd => wd.DayId == updateDoctorClinicWorkingSchedualDto.DayId).ToList();
                                     if (HealthEntityDoctorWorkingDays == null || HealthEntityDoctorWorkingDays.Count() == 0)
                                     {
-                                        HealthEntityDoctorWorkingDay = new DoctorWorkingDay();
-                                        HealthEntityDoctorWorkingDay = _mapper.Map<DoctorWorkingDay>(updateDoctorClinicWorkingSchedualDto);
-                                        HealthEntityDoctorWorkingDay.HealthEntityDoctorId = doctorClinic.Id;
-                                        var outputEntity = await _doctorWorkingDayRepository.AddAsync(HealthEntityDoctorWorkingDay);
+                                        // No working day for this day yet: left null, created below with its exam type.
+                                        HealthEntityDoctorWorkingDay = null;
 
                                     }
                                     else
                                     {
                                         foreach (var item in HealthEntityDoctorWorkingDays)
                                         {
-                                            if (item.DoctorMedicalExaminationType.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)
+                                            if (item.DoctorMedicalExaminationType?.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)
                                             {
                                                 HealthEntityDoctorWorkingDay = item;
                                             }
@@ -4363,7 +4462,7 @@ namespace SalamTech.BLL
                                     //{
                                     var OlddoctorWorkingDayTime = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefaultAsync();
 
-                                    bll.CreateLog(updateDoctorClinicWorkingSchedualDto, OlddoctorWorkingDayTime, EnumChange.Scheduele, doctor.Id, UserID, "");
+                                    bll.CreateLog(updateDoctorClinicWorkingSchedualDto, OlddoctorWorkingDayTime, EnumChange.Scheduele, doctor?.Id ?? doctorId ?? 0, UserID, "");
 
                                     var doctorWorkingDayTime = await _doctorWorkingDayTimeRepository.Where(a => a.Id == updateDoctorClinicWorkingSchedualDto.SchedualId).FirstOrDefaultAsync();
 
@@ -4401,7 +4500,7 @@ namespace SalamTech.BLL
                                     HealthEntityDoctorWorkingDay.DoctorMedicalExaminationTypeId = MedTypeID;
                                     if (updateDoctorClinicWorkingSchedualDto.WorkingDate != null)
                                         HealthEntityDoctorWorkingDay.WorkingDate = updateDoctorClinicWorkingSchedualDto.WorkingDate;
-                                    doctorWorkingDayTime.DoctorWorkingDayId = HealthEntityDoctorWorkingDay.Id;
+                                    doctorWorkingDayTime.DoctorWorkingDay = HealthEntityDoctorWorkingDay; // navigation: FK resolved on commit (Id is 0 for a new day)
 
                                     response.Data = new OperationStatues { Statues = true };
                                     _unitOfWork.Commit();
@@ -4434,17 +4533,15 @@ namespace SalamTech.BLL
                                         var HealthEntityDoctorWorkingDays = doctorClinic.DoctorWorkingDays.Where(wd => wd.DayId == updateDoctorClinicWorkingSchedualDto.DayId).ToList();
                                         if (HealthEntityDoctorWorkingDays == null || HealthEntityDoctorWorkingDays.Count() == 0)
                                         {
-                                            HealthEntityDoctorWorkingDay = new DoctorWorkingDay();
-                                            HealthEntityDoctorWorkingDay = _mapper.Map<DoctorWorkingDay>(updateDoctorClinicWorkingSchedualDto);
-                                            HealthEntityDoctorWorkingDay.HealthEntityDoctorId = doctorClinic.Id;
-                                            var outputEntity = await _doctorWorkingDayRepository.AddAsync(HealthEntityDoctorWorkingDay);
+                                            // No working day for this day yet: left null, created below with its exam type.
+                                            HealthEntityDoctorWorkingDay = null;
 
                                         }
                                         else
                                         {
                                             foreach (var item in HealthEntityDoctorWorkingDays)
                                             {
-                                                if (item.DoctorMedicalExaminationType.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)
+                                                if (item.DoctorMedicalExaminationType?.MedicalExaminationTypeId == updateDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId)
                                                 {
                                                     HealthEntityDoctorWorkingDay = item;
                                                 }
@@ -4499,6 +4596,7 @@ namespace SalamTech.BLL
                                         if (updateDoctorClinicWorkingSchedualDto.WorkingDate != null)
                                             HealthEntityDoctorWorkingDay.WorkingDate = updateDoctorClinicWorkingSchedualDto.WorkingDate;
                                         HealthEntityDoctorWorkingDay.DoctorMedicalExaminationTypeId = MedTypeID;
+                                        doctorWorkingDayTime.DoctorWorkingDay = HealthEntityDoctorWorkingDay;
                                         _unitOfWork.Commit();
                                         response.Data = new OperationStatues { Statues = true };
                                         response.Success = true;
@@ -4525,13 +4623,13 @@ namespace SalamTech.BLL
                                 response.Data = new OperationStatues { Statues = false };
                                 response.Success = false;
                                 response.MessageCode = 400;
-                                response.Message = ErrorMessage.SchedualOverlap;
+                                response.Message = ErrorMessage.SchedualOverlap + DescribeScheduleOverlap(schedualOvelLapDto);
                             }
                         }
                     }
                     catch (Exception ex)
                     {
-
+                        _logger?.LogError(ex, "UpdateDoctorClinicSchedual failed. SchedualId={SchedualId}, ClinicId={ClinicId}, DayId={DayId}, TimeFrom={TimeFrom}, TimeTo={TimeTo}", updateDoctorClinicWorkingSchedualDto.SchedualId, updateDoctorClinicWorkingSchedualDto.ClinicId, updateDoctorClinicWorkingSchedualDto.DayId, updateDoctorClinicWorkingSchedualDto.TimeFrom, updateDoctorClinicWorkingSchedualDto.TimeTo);
 
                         _unitOfWork.Dispose();
 
@@ -4696,6 +4794,171 @@ namespace SalamTech.BLL
                 return null;
             }
         }
+        // ═══════════════════════════════════════════════════════════
+        // Hard delete — Doctor + all owned relations (system-wide)
+        // ═══════════════════════════════════════════════════════════
+
+        /// <summary>
+        /// Permanently deletes a doctor from the hospitals (HealthEntityTypeId = 2): their hospital
+        /// links, schedules, queue tickets and appointments. If the doctor has no remaining links to any
+        /// other health entity, it also deletes certificates, documents, sub-specialists, rates,
+        /// contracts, videos, favorites, the Doctor record and the linked login account; otherwise
+        /// the Doctor record and its profile data are kept.
+        /// Deletes are committed in` dependency order (children before parents) as separate steps
+        /// rather than one big transaction, since EF Core's automatic delete ordering across this many
+        /// mixed entity types isn't reliable. If a step fails (e.g. ERP/financial records outside this
+        /// scope still reference the doctor), everything up to that step is already gone — the doctor
+        /// row and whatever comes after the failing step are not.
+        /// </summary>
+        public async Task<IResponse<bool>> DeleteDoctorCompletelyAsync(int doctorId, int? hospitalId = null)
+        {
+            var response = new Response<bool>();
+            try
+            {
+                var doctor = await _doctorRepository.Where(d => d.Id == doctorId).FirstOrDefaultAsync();
+                if (doctor == null)
+                {
+                    response.Success = false;
+                    response.MessageCode = 404;
+                    response.Message = "Doctor not found";
+                    return response;
+                }
+
+                var userId = doctor.UserId;
+                const int hospitalTypeId = 2; // HealthEntityTypeId = Hospital
+
+                // If a hospitalId was given, it must be a hospital (type 2) this doctor is linked to.
+                if (hospitalId.HasValue)
+                {
+                    var linkedToThisHospital = await _healthEntityDoctorRepository
+                        .Where(h => h.DoctorId == doctorId && h.HealthEntityId == hospitalId.Value
+                            && h.HealthEntity.HealthEntityTypeId == hospitalTypeId)
+                        .AnyAsync();
+                    if (!linkedToThisHospital)
+                    {
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = "The health entity is not a hospital (HealthEntityTypeId = 2) linked to this doctor. Nothing was deleted.";
+                        return response;
+                    }
+                }
+
+                // Hospital links only (HealthEntityTypeId = 2). Private clinics etc. are left untouched.
+                var healthEntityDoctorIds = await _healthEntityDoctorRepository
+                    .Where(h => h.DoctorId == doctorId && h.HealthEntity.HealthEntityTypeId == hospitalTypeId)
+                    .Select(h => h.Id)
+                    .ToListAsync();
+
+                if (healthEntityDoctorIds.Count == 0)
+                {
+                    response.Success = false;
+                    response.MessageCode = 400;
+                    response.Message = "Doctor is not linked to any hospital (HealthEntityTypeId = 2). Nothing was deleted.";
+                    return response;
+                }
+
+                // Appointments booked through this doctor's hospital schedule slots
+                var appointmentIds = await _patientAppointmentRepository
+                    .Where(a => a.DoctorId == doctorId
+                        && a.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.HealthEntityTypeId == hospitalTypeId)
+                    .Select(a => a.Id)
+                    .ToListAsync();
+
+                // Each phase is committed on its own, strictly children-before-parents. EF Core's
+                // automatic delete ordering across mixed entity types isn't reliable enough here
+                // (observed it try to delete the User row before its dependent Doctor row in a single
+                // SaveChanges), so ordering is enforced explicitly via separate commits instead.
+
+                // 1) Queue tickets — tied to this doctor's clinic links or appointments
+                _patientQueueTicketRepository.Delete(t =>
+                    (t.HealthEntityDoctorId.HasValue && healthEntityDoctorIds.Contains(t.HealthEntityDoctorId.Value)) ||
+                    (t.PatientAppointmentId.HasValue && appointmentIds.Contains(t.PatientAppointmentId.Value)));
+                _unitOfWork.Commit();
+
+                // 2) Appointments (hospital ones only)
+                _patientAppointmentRepository.Delete(a => appointmentIds.Contains(a.Id));
+                _unitOfWork.Commit();
+
+                // 3) Schedule — working day times, then working days, under this doctor's hospital links
+                var nullableLinkIds = healthEntityDoctorIds.Select(id => (int?)id).ToList();
+                _doctorWorkingDayTimeRepository.Delete(t => nullableLinkIds.Contains(t.DoctorWorkingDay.HealthEntityDoctorId));
+                _unitOfWork.Commit();
+
+                _doctorWorkingDayRepository.Delete(d => nullableLinkIds.Contains(d.HealthEntityDoctorId));
+                _unitOfWork.Commit();
+
+                // 4) Hospital links themselves
+                _healthEntityDoctorRepository.Delete(h => healthEntityDoctorIds.Contains(h.Id));
+                _unitOfWork.Commit();
+
+                // If the doctor still works somewhere else (private clinic, lab, ...), stop here:
+                // the Doctor record, their profile data and login must stay for those places.
+                var stillLinkedElsewhere = await _healthEntityDoctorRepository.Where(h => h.DoctorId == doctorId).AnyAsync();
+                if (stillLinkedElsewhere)
+                {
+                    response.Data = true;
+                    response.Success = true;
+                    response.MessageCode = 200;
+                    response.Message = "Doctor removed from all hospitals. Doctor record kept — still linked to non-hospital health entities.";
+                    return response;
+                }
+
+                // 5) Doctor-owned profile data (independent leaf tables — safe to batch together)
+                _patientFavoirtDoctorRepository.Delete(f => f.DoctorId == doctorId);
+                _doctorRateRepository.Delete(r => r.DoctorId == doctorId);
+                _contractRepository.Delete(c => c.DoctorId == doctorId);
+                _doctorCertificateRepository.Delete(c => c.DoctorId == doctorId);
+                _doctorDocumentRepository.Delete(d => d.DoctorId == doctorId);
+                _doctorSubSpecialistRepository.Delete(s => s.DoctorId == doctorId);
+                _doctorMedicalExaminationTypeRepository.Delete(m => m.DoctorId == doctorId);
+                _doctor_VideosRepository.Delete(v => v.DoctorID == doctorId);
+                _unitOfWork.Commit();
+
+                // 6) The doctor record itself, now that every relation above is gone.
+                _doctorRepository.Delete(doctor);
+                _unitOfWork.Commit();
+
+                response.Data = true;
+                response.Success = true;
+                response.MessageCode = 200;
+
+                // 7) Linked login account — only if no other Doctor row still shares this UserId.
+                // This DB has many legacy duplicate Doctor rows pointing at the same User, so deleting
+                // the account here would break those other doctors' logins; leave it in that case.
+                try
+                {
+                    var stillUsedByOtherDoctor = await _doctorRepository.Where(d => d.UserId == userId).AnyAsync();
+                    if (!stillUsedByOtherDoctor)
+                    {
+                        var user = await _userRepository.GetByIdAsync(userId);
+                        if (user != null)
+                        {
+                            _userRepository.Delete(user);
+                            _unitOfWork.Commit();
+                        }
+                    }
+                    else
+                    {
+                        response.Message = "Doctor deleted. Login account kept — it's still used by other Doctor record(s) sharing the same UserId.";
+                    }
+                }
+                catch (Exception userEx)
+                {
+                    _unitOfWork.Dispose();
+                    response.Message = "Doctor deleted, but the linked login account could not be removed: "
+                        + (userEx.InnerException?.Message ?? userEx.Message);
+                }
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.Dispose();
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ex.InnerException?.Message ?? ex.Message;
+            }
+            return response;
+        }
+
         public async Task<IResponse<List<GetDoctorWorkingSchedualDto>>> GetDoctorClinicSchedualByClinicId(int clinicId, int MedicalExaminationTypeId, string lang)
         {
 
@@ -4824,12 +5087,13 @@ namespace SalamTech.BLL
             return response;
         }
 
-        private List<GetDoctorServiceWorkingSchedualDto> getSchedule(int clinicId, int dayId, int MedicalExaminationTypeID, string BookDate, string lang)
+        private List<GetDoctorServiceWorkingSchedualDto> getSchedule(int clinicId, int dayId, int MedicalExaminationTypeID, string BookDate, string lang, int? doctorId = null)
         {
-            var hd = _healthEntityDoctorRepository.Where(a => a.HealthEntityId == clinicId).FirstOrDefault();
-            var doc = _healthEntityDoctorRepository.Where(a => a.HealthEntityId == clinicId).FirstOrDefault().DoctorId;
+            // A clinic can have several doctors (polyclinic / hospital clinic): when doctorId is sent, work on that doctor only
+            var hd = _healthEntityDoctorRepository.Where(a => a.HealthEntityId == clinicId && (doctorId == null || a.DoctorId == doctorId)).FirstOrDefault();
             if (hd != null)
             {
+                var doc = hd.DoctorId;
 
 
                 var AllServices = _healthEntityDoctorRepository.Where(a => a.DoctorId == hd.DoctorId).Include("DoctorWorkingDays.DoctorMedicalExaminationType").SelectMany(a => a.DoctorWorkingDays)
@@ -4848,6 +5112,7 @@ namespace SalamTech.BLL
                 //}
                 var clinicDaysq = _doctorWorkingDayTimeRepository.Where(da => da.DoctorWorkingDay.DayId == dayId && da.DoctorWorkingDay.Inactive == false
            && da.Inactive == false && da.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == clinicId &&
+           (doctorId == null || da.DoctorWorkingDay.HealthEntityDoctor.DoctorId == doctorId) &&
            (da.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationTypeId == MedicalExaminationTypeID || MedicalExaminationTypeID == 0));
                 //var clinicDaysq2 = _doctorWorkingDayTimeRepository.Where(da => da.DoctorWorkingDay.DayId == dayId && da.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == clinicId).ToList();
 
@@ -4862,6 +5127,10 @@ namespace SalamTech.BLL
                 {
                     list[i].MedicalExamationTypeDto = AllServices;
                     var day = clinicDaysq.Where(da => da.Id == list[i].SchedualId).FirstOrDefault();
+
+                    // Each schedule carries its own doctor, so the app books it with the right DoctorId
+                    var slotDoctorId = day?.DoctorWorkingDay?.HealthEntityDoctor?.DoctorId ?? doc;
+                    list[i].DoctorId = slotDoctorId;
 
                     if (day?.DoctorWorkingDay?.DoctorMedicalExaminationType?.MedicalExaminationType != null)
                     {
@@ -4881,7 +5150,7 @@ namespace SalamTech.BLL
                         var bookDate = Convert.ToDateTime(BookDate);
 
                         var appointmentList = _patientAppointmentRepository.Where(sa => sa.AppointmentDate.Date == bookDate.Date &&
-                        sa.DoctorId == doc && sa.IsCancel == false && sa.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == clinicId)
+                        sa.DoctorId == slotDoctorId && sa.IsCancel == false && sa.DoctorWorkingDayTime.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == clinicId)
                             .Select(a => a.AppointmentDate.ToString("yyyy-MM-dd HH:mm")); list[i].BookedAppointments = appointmentList.ToList();
                         DateTime BookDatetime = bookDate.Add(TimeSpan.Parse(list[i].TimeTo));
                         if (BookDatetime < DateTime.Now)
@@ -4972,12 +5241,12 @@ namespace SalamTech.BLL
             }
             else return null;
         }
-        public async Task<IResponse<List<GetDoctorServiceWorkingSchedualDto>>> GetDoctorClinicSchedualByClinicDayId(int clinicId, int dayId, int MedicalExaminationTypeID, string BookDate, string lang)
+        public async Task<IResponse<List<GetDoctorServiceWorkingSchedualDto>>> GetDoctorClinicSchedualByClinicDayId(int clinicId, int dayId, int MedicalExaminationTypeID, string BookDate, string lang, int? doctorId = null)
         {
             var response = new Response<List<GetDoctorServiceWorkingSchedualDto>>();
             try
             {
-                var list = getSchedule(clinicId, dayId, MedicalExaminationTypeID, BookDate, lang);
+                var list = getSchedule(clinicId, dayId, MedicalExaminationTypeID, BookDate, lang, doctorId);
 
 
                 response.Data = list;
@@ -5415,13 +5684,19 @@ namespace SalamTech.BLL
 
         private bool CheckSchedualOverLapClinic(SchedualOvelLapDto schedualOvelLapDto)
         {
+            var timeFrom = TimeSpan.Parse(schedualOvelLapDto.TimeFrom);
+            var timeTo = TimeSpan.Parse(schedualOvelLapDto.TimeTo);
+            var today = DateTime.Today;
             var existSchedualQ = _doctorWorkingDayTimeRepository.Where(sa =>
             //  (sa.DoctorWorkingDay.DoctorMedicalExaminationType.DoctorId == schedualOvelLapDto.DoctorId || (sa.DoctorWorkingDay.HealthEntityDoctor.DoctorId == schedualOvelLapDto.DoctorId))
             (sa.DoctorWorkingDay.HealthEntityDoctor != null && (sa.DoctorWorkingDay.HealthEntityDoctor.DoctorId == schedualOvelLapDto.DoctorId))
             && (sa.DoctorWorkingDay.DayId == schedualOvelLapDto.DayId)
-           && (sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeTo) && TimeSpan.Parse(schedualOvelLapDto.TimeFrom) <= sa.TimeTo)
+           // strict: back-to-back schedules (one ends at 15:00, the next starts at 15:00) do not overlap
+           && (sa.TimeFrom < timeTo && timeFrom < sa.TimeTo)
            && (sa.Id != schedualOvelLapDto.SchedualId || schedualOvelLapDto.SchedualId == null)
-           && (sa.Inactive == false) && (sa.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == schedualOvelLapDto.ClinicId)
+           && (sa.Inactive == false) && (sa.DoctorWorkingDay.Inactive == false)
+           && (sa.DoctorWorkingDay.WorkingDate == null || sa.DoctorWorkingDay.WorkingDate >= today)
+           && (sa.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == schedualOvelLapDto.ClinicId)
           //   (sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo >= TimeSpan.Parse(schedualOvelLapDto.TimeFrom)) ||
           //(sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo >= TimeSpan.Parse(schedualOvelLapDto.TimeTo)) ||
           // (sa.TimeFrom >= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeFrom < TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo <= TimeSpan.Parse(schedualOvelLapDto.TimeTo)) ||
@@ -5447,14 +5722,20 @@ namespace SalamTech.BLL
         }
         private bool CheckSchedualOverLap(SchedualOvelLapDto schedualOvelLapDto)
         {
+            var timeFrom = TimeSpan.Parse(schedualOvelLapDto.TimeFrom);
+            var timeTo = TimeSpan.Parse(schedualOvelLapDto.TimeTo);
+            var today = DateTime.Today;
             var existSchedualQ = _doctorWorkingDayTimeRepository.Where(sa =>
             //  (sa.DoctorWorkingDay.DoctorMedicalExaminationType.DoctorId == schedualOvelLapDto.DoctorId || (sa.DoctorWorkingDay.HealthEntityDoctor.DoctorId == schedualOvelLapDto.DoctorId))
             (sa.DoctorWorkingDay.HealthEntityDoctor != null && (sa.DoctorWorkingDay.HealthEntityDoctor.DoctorId == schedualOvelLapDto.DoctorId))
             && (sa.DoctorWorkingDay.DayId == schedualOvelLapDto.DayId)
-           && (sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeTo) && TimeSpan.Parse(schedualOvelLapDto.TimeFrom) <= sa.TimeTo)
+           // strict: back-to-back schedules (one ends at 15:00, the next starts at 15:00) do not overlap
+           && (sa.TimeFrom < timeTo && timeFrom < sa.TimeTo)
            && (sa.Id != schedualOvelLapDto.SchedualId || schedualOvelLapDto.SchedualId == null)
-           && (sa.Inactive == false) && (schedualOvelLapDto.Inactive == false)
+           && (sa.Inactive == false) && (sa.DoctorWorkingDay.Inactive == false) && (schedualOvelLapDto.Inactive == false)
            && (sa.DoctorWorkingDay.WorkingDate == schedualOvelLapDto.WorkingDate || schedualOvelLapDto.WorkingDate == null)
+           // a weekly schedule is not blocked by one-off (dated) schedules that are already in the past
+           && (schedualOvelLapDto.WorkingDate != null || sa.DoctorWorkingDay.WorkingDate == null || sa.DoctorWorkingDay.WorkingDate >= today)
           //   (sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo >= TimeSpan.Parse(schedualOvelLapDto.TimeFrom)) ||
           //(sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo >= TimeSpan.Parse(schedualOvelLapDto.TimeTo)) ||
           // (sa.TimeFrom >= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeFrom < TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo <= TimeSpan.Parse(schedualOvelLapDto.TimeTo)) ||
@@ -5478,16 +5759,62 @@ namespace SalamTech.BLL
 
 
         }
+        /// <summary>
+        /// " — conflicts with schedule #id (Sunday 11:00-15:00, In Clinic Booking, clinic X)" for the overlap error message,
+        /// so whoever gets the error can see which schedule blocks the change. Same rules as CheckSchedualOverLapClinic.
+        /// </summary>
+        private string DescribeScheduleOverlap(SchedualOvelLapDto schedualOvelLapDto)
+        {
+            try
+            {
+                var timeFrom = TimeSpan.Parse(schedualOvelLapDto.TimeFrom);
+                var timeTo = TimeSpan.Parse(schedualOvelLapDto.TimeTo);
+                var today = DateTime.Today;
+                var conflict = _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                    .Where(sa => sa.DoctorWorkingDay.HealthEntityDoctor.DoctorId == schedualOvelLapDto.DoctorId
+                        && sa.DoctorWorkingDay.DayId == schedualOvelLapDto.DayId
+                        && sa.TimeFrom < timeTo && timeFrom < sa.TimeTo
+                        && (sa.Id != schedualOvelLapDto.SchedualId || schedualOvelLapDto.SchedualId == null)
+                        && sa.Inactive == false && sa.DoctorWorkingDay.Inactive == false
+                        && (sa.DoctorWorkingDay.WorkingDate == null || sa.DoctorWorkingDay.WorkingDate >= today)
+                        && sa.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == schedualOvelLapDto.ClinicId)
+                    .OrderBy(sa => sa.TimeFrom)
+                    .Select(sa => new
+                    {
+                        sa.Id,
+                        sa.TimeFrom,
+                        sa.TimeTo,
+                        Day = sa.DoctorWorkingDay.Day.Name,
+                        ExamType = sa.DoctorWorkingDay.DoctorMedicalExaminationType.MedicalExaminationType.Name,
+                        Clinic = sa.DoctorWorkingDay.HealthEntityDoctor.HealthEntity.Name
+                    })
+                    .FirstOrDefault();
+
+                if (conflict == null)
+                    return string.Empty;
+
+                return $" — conflicts with schedule #{conflict.Id} ({conflict.Day} {conflict.TimeFrom:hh\\:mm}-{conflict.TimeTo:hh\\:mm}, {conflict.ExamType}, {conflict.Clinic})";
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
         private HealthEntity GetSchedualOverLap(SchedualOvelLapDto schedualOvelLapDto)
         {
+            var timeFrom = TimeSpan.Parse(schedualOvelLapDto.TimeFrom);
+            var timeTo = TimeSpan.Parse(schedualOvelLapDto.TimeTo);
+            var today = DateTime.Today;
             var existSchedualQ = _doctorWorkingDayTimeRepository.Where(sa =>
             //  (sa.DoctorWorkingDay.DoctorMedicalExaminationType.DoctorId == schedualOvelLapDto.DoctorId || (sa.DoctorWorkingDay.HealthEntityDoctor.DoctorId == schedualOvelLapDto.DoctorId))
             (sa.DoctorWorkingDay.HealthEntityDoctor != null && (sa.DoctorWorkingDay.HealthEntityDoctor.DoctorId == schedualOvelLapDto.DoctorId))
             && (sa.DoctorWorkingDay.DayId == schedualOvelLapDto.DayId)
-           && (sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeTo) && TimeSpan.Parse(schedualOvelLapDto.TimeFrom) <= sa.TimeTo)
+           && (sa.TimeFrom < timeTo && timeFrom < sa.TimeTo)
            && (sa.Id != schedualOvelLapDto.SchedualId || schedualOvelLapDto.SchedualId == null)
-           && (sa.Inactive == false)
+           && (sa.Inactive == false) && (sa.DoctorWorkingDay.Inactive == false)
             && (sa.DoctorWorkingDay.WorkingDate == schedualOvelLapDto.WorkingDate || schedualOvelLapDto.WorkingDate == null)
+            && (schedualOvelLapDto.WorkingDate != null || sa.DoctorWorkingDay.WorkingDate == null || sa.DoctorWorkingDay.WorkingDate >= today)
           //   (sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo >= TimeSpan.Parse(schedualOvelLapDto.TimeFrom)) ||
           //(sa.TimeFrom <= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo >= TimeSpan.Parse(schedualOvelLapDto.TimeTo)) ||
           // (sa.TimeFrom >= TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeFrom < TimeSpan.Parse(schedualOvelLapDto.TimeFrom) && sa.TimeTo <= TimeSpan.Parse(schedualOvelLapDto.TimeTo)) ||
@@ -5569,7 +5896,7 @@ namespace SalamTech.BLL
         }
 
 
-        public async Task<IResponse<List<GetDoctorDto>>> GetDoctorByClinicId(int clinicId, string lang, int? specID, bool IsApproved)
+        public async Task<IResponse<List<GetDoctorDto>>> GetDoctorByClinicId(int clinicId, string lang, int? specID, bool IsApproved, string searchByDoctorName = null)
         {
             var response = new Response<List<GetDoctorDto>>();
             try
@@ -5577,6 +5904,11 @@ namespace SalamTech.BLL
                 var doctors = await _doctorRepository.Where(s => s.HealthEntityDoctors.Any(sp => sp.HealthEntityId == clinicId)).ToListAsync();
                 if (IsApproved)
                     doctors = doctors.Where(a => a.StatusId == 1).ToList();
+                if (!string.IsNullOrWhiteSpace(searchByDoctorName))
+                    doctors = doctors.Where(a =>
+                        (a.FullName != null && a.FullName.Contains(searchByDoctorName, StringComparison.OrdinalIgnoreCase))
+                        || (a.FullNameAr != null && a.FullNameAr.Contains(searchByDoctorName, StringComparison.OrdinalIgnoreCase))
+                    ).ToList();
                 if (specID.HasValue)
                 {
                     doctors = doctors
@@ -6211,6 +6543,13 @@ namespace SalamTech.BLL
                 try
                 {
                     var healthEntity = await _healthEntityRepository.GetByIdAsync(createExtraInfoInHealthEntityDto.ClinicId);
+                    if (user == null || healthEntity == null)
+                    {
+                        response.Success = false;
+                        response.MessageCode = 404;
+                        response.Message = user == null ? "User not found" : $"Clinic {createExtraInfoInHealthEntityDto.ClinicId} not found";
+                        return response;
+                    }
                     if (user.UserTypeId == 4)
                     {
                         healthEntity = _mapper.Map(createExtraInfoInHealthEntityDto, healthEntity);
@@ -6224,8 +6563,15 @@ namespace SalamTech.BLL
                     {
                         var entDoc = _healthEntityDoctorRepository.Where(a => a.HealthEntityId == createExtraInfoInHealthEntityDto.ClinicId);
 
-                        var DocID = entDoc.ToList()[0].DoctorId;
-                        var doctor = await _doctorRepository.GetAsync(doc => doc.Id == DocID);
+                        var DocID = entDoc.Select(a => (int?)a.DoctorId).FirstOrDefault();
+                        var doctor = DocID == null ? null : await _doctorRepository.GetAsync(doc => doc.Id == DocID);
+                        if (doctor == null)
+                        {
+                            response.Success = false;
+                            response.MessageCode = 404;
+                            response.Message = $"No doctor linked to clinic {createExtraInfoInHealthEntityDto.ClinicId}";
+                            return response;
+                        }
                         if (doctor.StatusId == (int)DoctorStatus.InReview || user.UserTypeId == 1 || !(healthEntity.IsApproved ?? false))
                         {
                             //var healthEntity = await _healthEntityRepository.GetByIdAsync(updateHealthEntityDoctorDto.ClinicId);
@@ -6321,6 +6667,7 @@ namespace SalamTech.BLL
                         {
                             doctorDocumentEntity.DocumentUrl = ImagePathHelper.ToBlobImageUrl(documentUrl);
                         }
+                        CompleteProfileIfDocumentsUploaded(doctor);
                         _unitOfWork.Commit();
                         response.Data = _mapper.Map<GetDoctorDocumentDto>(doctorDocumentEntity);
                         response.Success = true;
@@ -7455,8 +7802,17 @@ namespace SalamTech.BLL
 
                 if (polyClinic.CityId.HasValue)
                     clinicsLINQ = clinicsLINQ.Where(a => a.h.CityId == polyClinic.CityId);
+                if (polyClinic.AreaId.HasValue)
+                    clinicsLINQ = clinicsLINQ.Where(a => a.h.AreaId == polyClinic.AreaId);
                 if (polyClinic.SpecID.HasValue)
                     clinicsLINQ = clinicsLINQ.Where(a => a.d.SpecialistId == polyClinic.SpecID);
+                if (!string.IsNullOrWhiteSpace(polyClinic.searchByName))
+                {
+                    var search = polyClinic.searchByName.Trim().ToLower();
+                    clinicsLINQ = clinicsLINQ.Where(a =>
+                        a.h.Name.ToLower().Contains(search) ||
+                        a.h.NameAr.ToLower().Contains(search));
+                }
                 if (!string.IsNullOrWhiteSpace(polyClinic.searchByDoctor))
                 {
                     var search = polyClinic.searchByDoctor.Trim().ToLower();
@@ -7468,6 +7824,15 @@ namespace SalamTech.BLL
                         .Select(d => d.Id)
                         .ToList();
                     clinicsLINQ = clinicsLINQ.Where(a => matchingDoctorIds.Contains(a.d.Id));
+                }
+                if (!string.IsNullOrWhiteSpace(polyClinic.InsuranceID))
+                {
+                    var insuranceId = polyClinic.InsuranceID.Trim();
+                    var clinicIdsWithInsurance = _healthEntity_InsuranceCompaniesRepository
+                        .Where(x => x.InsCompanyID.ToString() == insuranceId)
+                        .Select(x => x.HealthEntityID)
+                        .ToList();
+                    clinicsLINQ = clinicsLINQ.Where(a => clinicIdsWithInsurance.Contains(a.h.Id));
                 }
                 var clinics = clinicsLINQ.Select(a => a.h).ToList().Distinct();
                 var health = _mapper.Map<List<GetDoctorClinicDto>>(clinics, opts => opts.Items["Lang"] = lang);
@@ -7485,9 +7850,9 @@ namespace SalamTech.BLL
                              on f.Id equals hf.featureID
                              select f;
                     if (lang == "en")
-                        item.Features.AddRange(ft.Select(a => a.Name).ToList());
+                        item.Features.AddRange(ft.Select(a => a.Name).Distinct().ToList());
                     else
-                        item.Features.AddRange(ft.Select(a => a.NameAr).ToList());
+                        item.Features.AddRange(ft.Select(a => a.NameAr).Distinct().ToList());
 
                     item.Insurance = new List<string>();
                     var ft2 = from f in _insurance_CompaniesRepository.GetAll()
@@ -7495,9 +7860,9 @@ namespace SalamTech.BLL
                               on f.ID equals hf.InsCompanyID
                               select f;
                     if (lang == "en")
-                        item.Insurance.AddRange(ft2.Select(a => a.Name).ToList());
+                        item.Insurance.AddRange(ft2.Select(a => a.Name).Distinct().ToList());
                     else
-                        item.Insurance.AddRange(ft.Select(a => a.NameAr).ToList());
+                        item.Insurance.AddRange(ft2.Select(a => a.NameAr).Distinct().ToList());
 
                     // Normalize Gallery paths if they exist
                     if (item.Gallary != null && item.Gallary.Any())
@@ -7567,9 +7932,9 @@ namespace SalamTech.BLL
                              on f.Id equals hf.featureID
                              select f;
                     if (lang == "en")
-                        item.Features.AddRange(ft.Select(a => a.Name).ToList());
+                        item.Features.AddRange(ft.Select(a => a.Name).Distinct().ToList());
                     else
-                        item.Features.AddRange(ft.Select(a => a.NameAr).ToList());
+                        item.Features.AddRange(ft.Select(a => a.NameAr).Distinct().ToList());
 
                     item.Insurance = new List<string>();
                     var ft2 = from f in _insurance_CompaniesRepository.GetAll()
@@ -7577,9 +7942,9 @@ namespace SalamTech.BLL
                               on f.ID equals hf.InsCompanyID
                               select f;
                     if (lang == "en")
-                        item.Insurance.AddRange(ft2.Select(a => a.Name).ToList());
+                        item.Insurance.AddRange(ft2.Select(a => a.Name).Distinct().ToList());
                     else
-                        item.Insurance.AddRange(ft2.Select(a => a.NameAr).ToList());
+                        item.Insurance.AddRange(ft2.Select(a => a.NameAr).Distinct().ToList());
 
                     var h = _healthEntityRepository.GetById(item.ClinicId);
                     if (h.Poly_infoID != null)

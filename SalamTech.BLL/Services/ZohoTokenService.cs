@@ -24,6 +24,9 @@ namespace SalamTech.BLL.Services
 
         private string _accessToken;
         private DateTime _tokenExpiryTime;
+        // After Zoho answers "too many requests", stop calling it for a while: every extra call extends the block.
+        private DateTime _rateLimitedUntil = DateTime.MinValue;
+        private static readonly TimeSpan RateLimitCooldown = TimeSpan.FromMinutes(2);
         private readonly SemaphoreSlim _lock = new SemaphoreSlim(1, 1);
 
         public ZohoTokenService(
@@ -41,17 +44,40 @@ namespace SalamTech.BLL.Services
             if (!string.IsNullOrEmpty(_accessToken) && DateTime.UtcNow < _tokenExpiryTime)
                 return _accessToken;
 
-            return await ForceRefreshAsync();
+            return await GetOrRefreshAsync();
         }
 
-        public async Task<string> ForceRefreshAsync()
+        public Task<string> ForceRefreshAsync() => RefreshAsync(rejectedToken: null, force: true);
+
+        public Task<string> RefreshAfterRejectionAsync(string rejectedToken) => RefreshAsync(rejectedToken, force: false);
+
+        private async Task<string> GetOrRefreshAsync() => await RefreshAsync(rejectedToken: null, force: false);
+
+        /// <summary>
+        /// force = true: always mint a new token.
+        /// rejectedToken set: mint a new one only if the cache still holds that rejected token
+        /// (Zoho revokes the oldest access tokens when too many are issued for the same refresh token,
+        /// so a cached token can die before its expiry time).
+        /// </summary>
+        private async Task<string> RefreshAsync(string rejectedToken, bool force)
         {
             await _lock.WaitAsync();
             try
             {
-                // Double-check after acquiring lock
-                if (!string.IsNullOrEmpty(_accessToken) && DateTime.UtcNow < _tokenExpiryTime)
+                // Double-check after acquiring lock — reuse the cached token unless it is the rejected one
+                var cachedValid = !string.IsNullOrEmpty(_accessToken) && DateTime.UtcNow < _tokenExpiryTime;
+                var cachedIsRejected = rejectedToken != null && string.Equals(_accessToken, rejectedToken, StringComparison.Ordinal);
+                if (!force && cachedValid && !cachedIsRejected)
                     return _accessToken;
+
+                if (DateTime.UtcNow < _rateLimitedUntil)
+                {
+                    // A token that has not expired yet is still usable (only a rejected one is not).
+                    if (cachedValid && !cachedIsRejected)
+                        return _accessToken;
+                    throw new HttpRequestException(
+                        $"Zoho auth is rate-limited; not calling Zoho again until {_rateLimitedUntil:HH:mm:ss} UTC.");
+                }
 
                 var authUrl = GetEffectiveAuthUrl();
                 _logger.LogInformation("Refreshing Zoho access token from {AuthUrl}", authUrl);
@@ -96,7 +122,14 @@ namespace SalamTech.BLL.Services
                 }
 
                 if (!response.IsSuccessStatusCode)
+                {
+                    if (responseContent?.Contains("too many requests") == true)
+                    {
+                        _rateLimitedUntil = DateTime.UtcNow.Add(RateLimitCooldown);
+                        _logger.LogError("Zoho auth rate-limited; pausing token refresh until {Until} UTC", _rateLimitedUntil);
+                    }
                     throw new HttpRequestException($"Zoho auth failed ({(int)response.StatusCode}): {responseContent}");
+                }
 
                 var tokenResponse = JsonSerializer.Deserialize<ZohoTokenResponse>(responseContent);
                 if (string.IsNullOrEmpty(tokenResponse?.AccessToken))

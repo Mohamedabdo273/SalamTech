@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -124,6 +124,8 @@ namespace SalamTech.BLL.Services
         private const string UpsertAction = "/upsert";
 
         private readonly IZohoTokenService _zohoTokenService;
+        // Zoho record id returned by the last successful upsert, keyed by doctor Code (see SyncDoctorToZohoAndSaveZohoIdAsync).
+        private readonly Dictionary<string, string> _upsertedZohoIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public ZohoRegistrationService(
                 ILogger<ZohoCrmService> logger,
                 IHttpClientFactory httpClientFactory,
@@ -1160,6 +1162,46 @@ namespace SalamTech.BLL.Services
                 }
             }
 
+            /// <summary>
+            /// Upserts the doctor to CustomModule22 and saves the Zoho record id in Doctor.ZohoId.
+            /// knownZohoId: the id already found on Zoho (e.g. by mobile), used if the upsert response has none.
+            /// Returns the saved ZohoId, or null if the upsert failed.
+            /// </summary>
+            public async Task<string> SyncDoctorToZohoAndSaveZohoIdAsync(int doctorId, string knownZohoId = null)
+            {
+                if (!await SyncDoctorsToZohoAsyncId(doctorId))
+                    return null;
+
+                try
+                {
+                    var doctor = await _doctorRepository.GetAll().FirstOrDefaultAsync(d => d.Id == doctorId);
+                    if (doctor == null)
+                        return null;
+
+                    _upsertedZohoIds.TryGetValue(doctor.Code ?? string.Empty, out var zohoId);
+                    if (string.IsNullOrWhiteSpace(zohoId))
+                        zohoId = knownZohoId;
+                    if (string.IsNullOrWhiteSpace(zohoId))
+                    {
+                        _logger.LogWarning("Doctor {Id} upserted to CustomModule22 but no Zoho id came back; ZohoId not updated", doctorId);
+                        return null;
+                    }
+
+                    if (doctor.ZohoId != zohoId)
+                    {
+                        _logger.LogInformation("Doctor {Id}: ZohoId {Old} -> {New}", doctorId, doctor.ZohoId ?? "(none)", zohoId);
+                        doctor.ZohoId = zohoId;
+                        unitOfWork.Commit();
+                    }
+                    return zohoId;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Saving ZohoId failed for doctor {Id}", doctorId);
+                    return null;
+                }
+            }
+
             public async Task<bool> SyncDoctorsToZohoAsyncId(int doctorId)
             {
                 try
@@ -1598,8 +1640,12 @@ namespace SalamTech.BLL.Services
                             doctorData.Remove("Facebook_Account");
                         }
 
-                        if (!syndicateNumber.HasValue)
+                        // Zoho "Syndicate_ID" is a Number field with at most 9 digits — a longer number fails the whole upsert
+                        if (!syndicateNumber.HasValue || syndicateNumber.Value < 0 || syndicateNumber.Value > 999_999_999)
                         {
+                            if (syndicateNumber.HasValue)
+                                _logger.LogWarning("Doctor {DoctorCode}: syndicate number {SyndicateId} has more than 9 digits — Syndicate_ID not sent",
+                                    doctor.DoctorCode, syndicateNumber.Value);
                             doctorData.Remove("Syndicate_ID");
                         }
 
@@ -1694,6 +1740,8 @@ namespace SalamTech.BLL.Services
 
                         _logger.LogInformation("Successfully upserted doctor {DoctorCode} with Zoho ID {ZohoId}", doctor.DoctorCode, zohoContactId);
                         successCount++;
+                        if (!string.IsNullOrWhiteSpace(zohoContactId))
+                            _upsertedZohoIds[doctor.DoctorCode ?? string.Empty] = zohoContactId;
 
                         Doctor localDoctorWithCertificates = null;
                         if (!string.IsNullOrWhiteSpace(doctor.DoctorCode))
@@ -7032,7 +7080,7 @@ namespace SalamTech.BLL.Services
             using var client = await GetAuthenticatedHttpClientAsync();
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-            const string fields = "id,Name,Day,DateFrom,DateTo,Fees,Follow_Up_Fees,Max_No_Of_Patients,Clinic,Doctor,Service";
+            const string fields = "id,Code,Name,Day,DateFrom,DateTo,Fees,Follow_Up_Fees,Max_No_Of_Patients,Clinic,Doctor,Service";
             string pageToken    = null;
             bool moreRecords    = true;
 
@@ -7105,7 +7153,9 @@ namespace SalamTech.BLL.Services
         {
             // ── Read raw fields ────────────────────────────────────────────────
             var zohoId   = item.TryGetProperty("id",   out var idP)   ? idP.GetString()   : null;
-            var name     = item.TryGetProperty("Name", out var nameP) ? nameP.GetString() : null;
+            // "Name" holds Max No Of Patients in CustomModule7 — the schedule's real key is "Code"
+            var nameRaw  = item.TryGetProperty("Name", out var nameP) && nameP.ValueKind == JsonValueKind.String ? nameP.GetString() : null;
+            var name     = item.TryGetProperty("Code", out var codeP) && codeP.ValueKind == JsonValueKind.String ? codeP.GetString()?.Trim() : null;
 
             if (string.IsNullOrWhiteSpace(zohoId))
             {
@@ -7119,7 +7169,8 @@ namespace SalamTech.BLL.Services
             decimal? followUp   = item.TryGetProperty("Follow_Up_Fees", out var fuP) && fuP.ValueKind == JsonValueKind.Number
                                   ? fuP.GetDecimal() : (decimal?)null;
             int? maxPatients    = item.TryGetProperty("Max_No_Of_Patients", out var mpP) && mpP.ValueKind == JsonValueKind.Number
-                                  ? mpP.GetInt32() : (int?)null;
+                                  ? mpP.GetInt32()
+                                  : int.TryParse(nameRaw, out var mpFromName) ? mpFromName : (int?)null;
 
             // DateFrom → TimeFrom  /  DateTo → TimeTo
             TimeSpan timeFrom = TimeSpan.Zero;
@@ -7220,7 +7271,8 @@ namespace SalamTech.BLL.Services
                 existing.Fees             = fees;
                 existing.FollowUp_Fees    = followUp;
                 existing.MaxNoOfPatients  = maxPatients;
-                existing.Code             = name;
+                if (!string.IsNullOrWhiteSpace(name))
+                    existing.Code         = name;
                 existing.ZohoScheduleId   = zohoId;
                 unitOfWork.Commit();
 
@@ -7404,7 +7456,7 @@ namespace SalamTech.BLL.Services
 
                         var record = BuildClinicRecord(clinic, insuranceLinks, allInsuranceCompanies);
                         var zohoId = await PushOneRecordAsync(client, ClinicRegistrationEndpoint, record,
-                            new[] { "field1" }); // field1 = علامة مميزة (Unique)
+                            new[] { "Code" }); // Code = علامة مميزة (Unique) — the same field the record sends
 
                         if (!string.IsNullOrWhiteSpace(zohoId))
                         {
@@ -7615,8 +7667,7 @@ namespace SalamTech.BLL.Services
                             continue;
                         }
 
-                        var zohoId = await PushOneRecordAsync(client, ScheduleRegistrationEndpoint, record,
-                            new[] { "Name" }); // Name = Exceptional Day = unique Code
+                        var zohoId = await PushScheduleRecordAsync(client, time, record);
 
                         if (!string.IsNullOrWhiteSpace(zohoId))
                         {
@@ -7683,7 +7734,7 @@ namespace SalamTech.BLL.Services
                 var allInsuranceCompanies = _insuranceCompaniesRepository.GetAll().ToList();
 
                 var record = BuildClinicRecord(clinic, insuranceLinks, allInsuranceCompanies);
-                var zohoId = await PushOneRecordAsync(client, ClinicRegistrationEndpoint, record, new[] { "field1" });
+                var zohoId = await PushOneRecordAsync(client, ClinicRegistrationEndpoint, record, new[] { "Code" });
 
                 if (!string.IsNullOrWhiteSpace(zohoId))
                 {
@@ -7798,7 +7849,7 @@ namespace SalamTech.BLL.Services
                         if (!string.IsNullOrWhiteSpace(doctorZohoId) && doctor != null)
                             record["Doctor"] = new { id = doctorZohoId, name = doctor.FullName ?? string.Empty };
 
-                        var zohoId = await PushOneRecordAsync(client, ScheduleRegistrationEndpoint, record, new[] { "Name" });
+                        var zohoId = await PushScheduleRecordAsync(client, time, record);
                         if (!string.IsNullOrWhiteSpace(zohoId))
                         {
                             var tracked = await _doctorWorkingDayTimeRepository.Where(t => t.Id == time.Id).FirstOrDefaultAsync();
@@ -7834,7 +7885,7 @@ namespace SalamTech.BLL.Services
             string overrideClinicZohoId = null,
             string overrideClinicName   = null)
         {
-            var workingDay = time.DoctorWorkingDay;
+            var workingDay = time.DoctorWorkingDay; 
             var hed        = workingDay?.HealthEntityDoctor;
             var clinic     = hed?.HealthEntity;
             var doctor     = hed?.Doctor;
@@ -7862,16 +7913,17 @@ namespace SalamTech.BLL.Services
 
             var dayBilingual = BuildBilingualValue(day.Name, day.NameAr);
 
-            // Record name = Code if set, else "Schedule-{Id}"
-            var recordName = !string.IsNullOrWhiteSpace(time.Code)
-                ? time.Code
-                : $"Schedule-{time.Id}";
+            // Code must be unique per local schedule. The stored time.Code can't be trusted: old imports filled it
+            // from Zoho "Name" (= Max No Of Patients), so many schedules shared "10"/"20" and merged into one record.
+            var recordName = ScheduleCode(time);
 
             // DateFrom = WorkingDate + TimeFrom  |  DateTo = WorkingDate + TimeTo
             // Times are stored as local (Egypt) time — send WITHOUT timezone suffix so Zoho
             // treats them as the org's local timezone instead of shifting by UTC offset.
             // If WorkingDate is null (recurring schedule) use today's local date as base.
-            var baseDate = workingDay.WorkingDate?.Date ?? DateTime.Now.Date;
+            // Recurring schedule (no WorkingDate): use the next date that falls on the schedule's own weekday —
+            // using today for all of them put every schedule on the same day in Zoho.
+            var baseDate = workingDay.WorkingDate?.Date ?? NextDateForDay(day);
             var dateFrom = baseDate.Add(time.TimeFrom).ToString("yyyy-MM-ddTHH:mm:ss");
             var dateTo   = baseDate.Add(time.TimeTo).ToString("yyyy-MM-ddTHH:mm:ss");
 
@@ -7883,7 +7935,9 @@ namespace SalamTech.BLL.Services
                 ["DateTo"]             = dateTo,
                 ["Fees"]               = time.Fees,
                 ["Follow_Up_Fees"]     = time.FollowUp_Fees,
-                ["Name"] = time.MaxNoOfPatients?.ToString() ?? string.Empty,
+                // "Name" is Zoho's mandatory record-name field, repurposed here to hold "Max No Of Patients".
+                // It can never be blank, so fall back to the record's own code when no max is set.
+                ["Name"] = time.MaxNoOfPatients.HasValue ? time.MaxNoOfPatients.Value.ToString() : recordName,
             };
 
             // Clinic lookup → { id: ZohoId (CustomModule6), name: ClinicName }
@@ -8011,8 +8065,7 @@ namespace SalamTech.BLL.Services
                                 var schedRecord = BuildScheduleRecord(time, zohoClinicId, clinic.Name);
                                 if (schedRecord == null) { schedFail++; continue; }
 
-                                var zohoSchedId = await PushOneRecordAsync(
-                                    client, ScheduleRegistrationEndpoint, schedRecord, new[] { "Name" });
+                                var zohoSchedId = await PushScheduleRecordAsync(client, time, schedRecord);
 
                                 if (!string.IsNullOrWhiteSpace(zohoSchedId))
                                 {
@@ -8058,6 +8111,532 @@ namespace SalamTech.BLL.Services
                 _logger.LogError(ex, "Fatal error in SyncClinicsWithSchedulesToZohoAsync");
                 return false;
             }
+        }
+
+        // ── Cleanup duplicate schedules in CustomModule7 ─────────────────
+        private const string BookingModule = "CustomModule12";
+        private const int ZohoBatchSize = 100;
+
+        public async Task<ZohoScheduleDuplicatesReportDto> CleanupDuplicateSchedulesAsync(bool dryRun)
+        {
+            var report = new ZohoScheduleDuplicatesReportDto { DryRun = dryRun };
+            try
+            {
+                using var client = await GetAuthenticatedHttpClientAsync();
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+                // 1) All schedules: id, Code, Created_Time
+                var schedules = new List<(string Id, string Code, DateTimeOffset Created)>();
+                await ForEachZohoRecordAsync(client, ScheduleRegistrationEndpoint, "id,Code,Created_Time", item =>
+                {
+                    var id = item.TryGetProperty("id", out var idP) ? idP.GetString() : null;
+                    var code = item.TryGetProperty("Code", out var cP) && cP.ValueKind == JsonValueKind.String ? cP.GetString() : null;
+                    var created = item.TryGetProperty("Created_Time", out var tP) && tP.ValueKind == JsonValueKind.String
+                                  && DateTimeOffset.TryParse(tP.GetString(), out var dt) ? dt : DateTimeOffset.MaxValue;
+                    if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(code))
+                        schedules.Add((id, code.Trim(), created));
+                });
+                report.TotalSchedules = schedules.Count;
+
+                // Only "Schedule-{Id}" codes identify ONE local schedule. Older records used Zoho "Name" (Max No Of Patients)
+                // as Code ("10", "20"…), so different schedules share those values — they are not duplicates of each other.
+                var groups = schedules
+                    .Where(s => s.Code.StartsWith("Schedule-") && int.TryParse(s.Code.Substring("Schedule-".Length), out _))
+                    .GroupBy(s => s.Code).Where(g => g.Count() > 1).ToList();
+                report.DuplicateGroups = groups.Count;
+                if (groups.Count == 0)
+                    return report;
+
+                // 2) Bookings that point to a schedule: scheduleId → bookingIds
+                var bookingsBySchedule = new Dictionary<string, List<string>>();
+                await ForEachZohoRecordAsync(client, BookingModule, "id,Schedule", item =>
+                {
+                    if (item.TryGetProperty("Schedule", out var s) && s.ValueKind == JsonValueKind.Object &&
+                        s.TryGetProperty("id", out var sid) && item.TryGetProperty("id", out var bid))
+                    {
+                        var key = sid.GetString();
+                        if (!bookingsBySchedule.TryGetValue(key, out var list))
+                            bookingsBySchedule[key] = list = new List<string>();
+                        list.Add(bid.GetString());
+                    }
+                });
+
+                // 3) Zoho ids linked in the local DB
+                var linkedInDb = await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                    .Where(t => t.ZohoScheduleId != null && t.ZohoScheduleId != "")
+                    .Select(t => t.ZohoScheduleId)
+                    .ToListAsync();
+                var linkedSet = new HashSet<string>(linkedInDb);
+
+                // 4) Decide what to keep per Code
+                var plans = new List<(ZohoScheduleDuplicateGroupDto Group, List<string> Bookings)>();
+                foreach (var g in groups)
+                {
+                    var copies = g.ToList();
+                    string keptId, reason;
+
+                    var linked = copies.Where(c => linkedSet.Contains(c.Id)).OrderBy(c => c.Created).FirstOrDefault();
+                    if (linked.Id != null)
+                    {
+                        keptId = linked.Id; reason = "LinkedInDB";
+                    }
+                    else
+                    {
+                        var withBookings = copies
+                            .Select(c => (c.Id, c.Created, Count: bookingsBySchedule.TryGetValue(c.Id, out var b) ? b.Count : 0))
+                            .OrderByDescending(c => c.Count).ThenBy(c => c.Created)
+                            .First();
+                        keptId = withBookings.Id;
+                        reason = withBookings.Count > 0 ? "MostBookings" : "Oldest";
+                    }
+
+                    var group = new ZohoScheduleDuplicateGroupDto
+                    {
+                        Code = g.Key,
+                        KeptId = keptId,
+                        KeptReason = reason,
+                        DuplicateIds = copies.Where(c => c.Id != keptId).Select(c => c.Id).ToList()
+                    };
+                    var bookingsToMove = group.DuplicateIds
+                        .SelectMany(id => bookingsBySchedule.TryGetValue(id, out var b) ? b : new List<string>())
+                        .ToList();
+                    group.BookingsToRepoint = bookingsToMove.Count;
+
+                    report.DuplicateRecords += group.DuplicateIds.Count;
+                    report.Groups.Add(group);
+                    plans.Add((group, bookingsToMove));
+                }
+
+                if (dryRun)
+                    return report;
+
+                // 5) Move bookings to the kept schedule, then delete the copies
+                foreach (var (group, bookings) in plans)
+                {
+                    var repointOk = true;
+                    foreach (var batch in bookings.Chunk(ZohoBatchSize))
+                    {
+                        var data = batch.Select(id => new Dictionary<string, object>
+                        {
+                            ["id"] = id,
+                            ["Schedule"] = new { id = group.KeptId }
+                        }).ToArray();
+                        var moved = await UpdateRecordsBulkAsync(client, BookingModule, data);
+                        report.BookingsRepointed += moved;
+                        if (moved != batch.Length) repointOk = false;
+                    }
+
+                    if (!repointOk)
+                    {
+                        // Never delete a schedule that still has bookings pointing to it
+                        _logger.LogWarning("CleanupDuplicateSchedules — bookings not fully moved for Code={Code}; copies kept", group.Code);
+                        group.FailedIds.AddRange(group.DuplicateIds);
+                        report.Failed += group.DuplicateIds.Count;
+                        continue;
+                    }
+
+                    foreach (var batch in group.DuplicateIds.Chunk(ZohoBatchSize))
+                    {
+                        var deleted = await DeleteRecordsBulkAsync(client, ScheduleRegistrationEndpoint, batch);
+                        group.DeletedIds.AddRange(deleted);
+                        group.FailedIds.AddRange(batch.Except(deleted));
+                    }
+                    report.Deleted += group.DeletedIds.Count;
+                    report.Failed += group.FailedIds.Count;
+
+                    // 6) Local rows / in-memory cache that pointed to a deleted copy now point to the kept one
+                    if (group.DeletedIds.Count > 0)
+                    {
+                        var rows = await _doctorWorkingDayTimeRepository
+                            .Where(t => group.DeletedIds.Contains(t.ZohoScheduleId))
+                            .ToListAsync();
+                        foreach (var row in rows)
+                            row.ZohoScheduleId = group.KeptId;
+                        if (rows.Count > 0)
+                            unitOfWork.Commit();
+
+                        foreach (var entry in _scheduleZohoIds.Where(e => group.DeletedIds.Contains(e.Value)).ToList())
+                            _scheduleZohoIds[entry.Key] = group.KeptId;
+                    }
+                }
+
+                _logger.LogInformation("CleanupDuplicateSchedules done — groups={G}, deleted={D}, failed={F}, bookingsMoved={B}",
+                    report.DuplicateGroups, report.Deleted, report.Failed, report.BookingsRepointed);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "CleanupDuplicateSchedulesAsync failed");
+                report.ErrorMessage = ex.Message;
+            }
+            return report;
+        }
+
+        // ── Delete all schedules of one clinic from CustomModule7 ────────
+        public async Task<ZohoClinicSchedulesDeleteReportDto> DeleteClinicSchedulesFromZohoAsync(string clinicZohoId, bool dryRun, bool repush)
+        {
+            var report = new ZohoClinicSchedulesDeleteReportDto { DryRun = dryRun, ClinicZohoId = clinicZohoId };
+            try
+            {
+                using var client = await GetAuthenticatedHttpClientAsync();
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+                var criteria = $"(Clinic:equals:{clinicZohoId})";
+
+                // 1) Schedules of this clinic: id → Code
+                var scheduleCodes = new Dictionary<string, string>();
+                await SearchZohoRecordsAsync(client, ScheduleRegistrationEndpoint, criteria, "id,Code", item =>
+                {
+                    var id = item.TryGetProperty("id", out var idP) ? idP.GetString() : null;
+                    var code = item.TryGetProperty("Code", out var cP) && cP.ValueKind == JsonValueKind.String ? cP.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(id))
+                        scheduleCodes[id] = code?.Trim();
+                });
+                report.Found = scheduleCodes.Count;
+
+                // 2) Bookings of this clinic that point to one of these schedules: bookingId → old schedule id
+                var bookings = new Dictionary<string, string>();
+                await SearchZohoRecordsAsync(client, BookingModule, criteria, "id,Schedule", item =>
+                {
+                    if (item.TryGetProperty("Schedule", out var s) && s.ValueKind == JsonValueKind.Object &&
+                        s.TryGetProperty("id", out var sid) && scheduleCodes.ContainsKey(sid.GetString()) &&
+                        item.TryGetProperty("id", out var bid))
+                        bookings[bid.GetString()] = sid.GetString();
+                });
+                report.BookingsLinked = bookings.Count;
+
+                var localClinic = await _healthEntityRepository.GetAllAsNoTracking()
+                    .Where(h => h.ZohoRecordId == clinicZohoId)
+                    .Select(h => new { h.Id })
+                    .FirstOrDefaultAsync();
+                report.LocalClinicId = localClinic?.Id;
+
+                if (dryRun || scheduleCodes.Count == 0)
+                    return report;
+
+                // 3) Delete them
+                foreach (var batch in scheduleCodes.Keys.Chunk(ZohoBatchSize))
+                {
+                    var deleted = await DeleteRecordsBulkAsync(client, ScheduleRegistrationEndpoint, batch);
+                    report.DeletedIds.AddRange(deleted);
+                    report.FailedIds.AddRange(batch.Except(deleted));
+                }
+                report.Deleted = report.DeletedIds.Count;
+                report.Failed = report.FailedIds.Count;
+
+                // 4) Forget the deleted ids locally so the next push creates fresh records
+                var deletedSet = new HashSet<string>(report.DeletedIds);
+                var rows = await _doctorWorkingDayTimeRepository
+                    .Where(t => t.ZohoScheduleId != null && report.DeletedIds.Contains(t.ZohoScheduleId))
+                    .ToListAsync();
+                // old Zoho id → local schedule (oldest row wins when several shared it), used to move bookings later
+                var localIdByOldZohoId = rows.GroupBy(r => r.ZohoScheduleId).ToDictionary(g => g.Key, g => g.Min(r => r.Id));
+                foreach (var row in rows)
+                    row.ZohoScheduleId = null;
+                if (rows.Count > 0)
+                    unitOfWork.Commit();
+                foreach (var entry in _scheduleZohoIds.Where(e => deletedSet.Contains(e.Value)).ToList())
+                    _scheduleZohoIds.TryRemove(entry.Key, out _);
+
+                // 5) Push the clinic's schedules again and move the bookings to them (matched by Code)
+                if (repush && localClinic != null)
+                {
+                    await PushClinicSchedulesToZohoAsync(localClinic.Id);
+                    report.Repushed = true;
+
+                    // local schedule id → its new Zoho id after the re-push
+                    var newIdByLocalId = (await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                            .Where(t => t.DoctorWorkingDay.HealthEntityDoctor.HealthEntityId == localClinic.Id && t.ZohoScheduleId != null)
+                            .Select(t => new { t.Id, t.ZohoScheduleId })
+                            .ToListAsync())
+                        .ToDictionary(t => t.Id, t => t.ZohoScheduleId);
+
+                    // A booking's old schedule → local schedule: by the old link in the DB, else by a "Schedule-{Id}" Code
+                    int? LocalIdOf(string oldZohoId)
+                    {
+                        if (localIdByOldZohoId.TryGetValue(oldZohoId, out var id)) return id;
+                        var code = scheduleCodes[oldZohoId];
+                        return code != null && code.StartsWith("Schedule-") && int.TryParse(code.Substring("Schedule-".Length), out var parsed)
+                            ? parsed : (int?)null;
+                    }
+
+                    var moves = bookings
+                        .Where(b => deletedSet.Contains(b.Value))
+                        .Select(b =>
+                        {
+                            var localId = LocalIdOf(b.Value);
+                            var newId = localId.HasValue && newIdByLocalId.TryGetValue(localId.Value, out var n) ? n : null;
+                            return (BookingId: b.Key, NewId: newId);
+                        })
+                        .ToList();
+                    report.BookingsNotRepointed = moves.Count(m => m.NewId == null);
+
+                    foreach (var batch in moves.Where(m => m.NewId != null).Chunk(ZohoBatchSize))
+                    {
+                        var data = batch.Select(m => new Dictionary<string, object>
+                        {
+                            ["id"] = m.BookingId,
+                            ["Schedule"] = new { id = m.NewId }
+                        }).ToArray();
+                        report.BookingsRepointed += await UpdateRecordsBulkAsync(client, BookingModule, data);
+                    }
+                }
+                else
+                {
+                    report.BookingsNotRepointed = bookings.Count(b => deletedSet.Contains(b.Value));
+                }
+
+                _logger.LogInformation("DeleteClinicSchedulesFromZoho — clinic={Clinic}, deleted={D}, failed={F}, repushed={R}, bookingsMoved={B}",
+                    clinicZohoId, report.Deleted, report.Failed, report.Repushed, report.BookingsRepointed);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "DeleteClinicSchedulesFromZohoAsync failed for clinic {Clinic}", clinicZohoId);
+                report.ErrorMessage = ex.Message;
+            }
+            return report;
+        }
+
+        /// <summary>Runs a Zoho search (criteria) through all pages and calls onRecord for each match.</summary>
+        private async Task SearchZohoRecordsAsync(HttpClient client, string module, string criteria, string fields, Action<JsonElement> onRecord)
+        {
+            for (var page = 1; ; page++)
+            {
+                var url = BuildApiUrl($"{module}/search?criteria={Uri.EscapeDataString(criteria)}&fields={fields}&per_page=200&page={page}");
+                var response = await client.GetAsync(url);
+                if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
+                    return;
+
+                var body = await response.Content.ReadAsStringAsync();
+                if (!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException($"Zoho search {module} failed — {(int)response.StatusCode}: {body}");
+
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("data", out var dataArr) || dataArr.GetArrayLength() == 0)
+                    return;
+
+                foreach (var item in dataArr.EnumerateArray())
+                    onRecord(item);
+
+                if (!root.TryGetProperty("info", out var info) ||
+                    !info.TryGetProperty("more_records", out var more) || !more.GetBoolean())
+                    return;
+            }
+        }
+
+        /// <summary>Pages through all records of a Zoho module (page_token pagination) and calls onRecord for each.</summary>
+        private async Task ForEachZohoRecordAsync(HttpClient client, string module, string fields, Action<JsonElement> onRecord)
+        {
+            string pageToken = null;
+            while (true)
+            {
+                var url = BuildApiUrl($"{module}?per_page=200&fields={fields}" + (pageToken != null ? $"&page_token={pageToken}" : ""));
+                var response = await client.GetAsync(url);
+                if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
+                    return;
+
+                var body = await response.Content.ReadAsStringAsync();
+                if (!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException($"Zoho GET {module} failed — {(int)response.StatusCode}: {body}");
+
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("data", out var dataArr) || dataArr.GetArrayLength() == 0)
+                    return;
+
+                foreach (var item in dataArr.EnumerateArray())
+                    onRecord(item);
+
+                if (!root.TryGetProperty("info", out var info) ||
+                    !info.TryGetProperty("more_records", out var more) || !more.GetBoolean())
+                    return;
+
+                pageToken = info.TryGetProperty("next_page_token", out var npt) ? npt.GetString() : null;
+                if (string.IsNullOrWhiteSpace(pageToken))
+                    return;
+            }
+        }
+
+        /// <summary>Bulk update (max 100 records). Returns how many records Zoho reported as SUCCESS.</summary>
+        private async Task<int> UpdateRecordsBulkAsync(HttpClient client, string module, Dictionary<string, object>[] records)
+        {
+            var payload = JsonSerializer.Serialize(new { data = records });
+            var response = await client.PutAsync(BuildApiUrl(module), new StringContent(payload, Encoding.UTF8, "application/json"));
+            var body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode && (int)response.StatusCode != 207)
+            {
+                _logger.LogError("Zoho bulk update failed — module:{M}, Status:{S}, Body:{B}", module, response.StatusCode, body);
+                return 0;
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            if (!doc.RootElement.TryGetProperty("data", out var dataArr)) return 0;
+            return dataArr.EnumerateArray().Count(d => d.TryGetProperty("code", out var c) && c.GetString() == "SUCCESS");
+        }
+
+        /// <summary>Bulk delete (max 100 ids). Returns the ids Zoho reported as deleted.</summary>
+        private async Task<List<string>> DeleteRecordsBulkAsync(HttpClient client, string module, IEnumerable<string> ids)
+        {
+            var deleted = new List<string>();
+            var response = await client.DeleteAsync(BuildApiUrl($"{module}?ids={string.Join(",", ids)}"));
+            var body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode && (int)response.StatusCode != 207)
+            {
+                _logger.LogError("Zoho bulk delete failed — module:{M}, Status:{S}, Body:{B}", module, response.StatusCode, body);
+                return deleted;
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("data", out var dataArr))
+            {
+                foreach (var d in dataArr.EnumerateArray())
+                {
+                    if (d.TryGetProperty("code", out var c) && c.GetString() == "SUCCESS" &&
+                        d.TryGetProperty("details", out var det) && det.TryGetProperty("id", out var id))
+                        deleted.Add(id.GetString());
+                }
+            }
+            return deleted;
+        }
+
+        // ── Schedule push without duplicates ─────────────────────────────
+        // Every schedule create/update fires a background push of ALL the clinic's schedules, so several pushes
+        // run in parallel and each one upserted the same "Code" at the same time → Zoho created a copy per push.
+        // Pushes for the same schedule are now serialized, and an already-known Zoho id is updated in place.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, SemaphoreSlim> _scheduleLocks = new();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _scheduleZohoIds = new();
+
+        /// <summary>Today or the next date that falls on this Day (Day.Name "Sunday".."Saturday"; Day.Id 1=Sunday … 7=Saturday).</summary>
+        private static DateTime NextDateForDay(Day day)
+        {
+            var today = DateTime.Now.Date;
+            DayOfWeek target;
+            if (!Enum.TryParse(day?.Name?.Trim(), true, out target))
+            {
+                if (day == null || day.Id < 1 || day.Id > 7)
+                    return today;
+                target = (DayOfWeek)(day.Id - 1);
+            }
+            var diff = ((int)target - (int)today.DayOfWeek + 7) % 7;
+            return today.AddDays(diff);
+        }
+
+        /// <summary>The unique Code a local schedule has in CustomModule7.</summary>
+        private static string ScheduleCode(DoctorWorkingDayTime time) => $"Schedule-{time.Id}";
+
+        /// <summary>Creates or updates one schedule in CustomModule7 and returns its Zoho id (null on failure).
+        /// Order: known Zoho id (memory / DB) → search by Code → create.</summary>
+        private async Task<string> PushScheduleRecordAsync(HttpClient client, DoctorWorkingDayTime time, Dictionary<string, object> record)
+        {
+            var gate = _scheduleLocks.GetOrAdd(time.Id, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync();
+            try
+            {
+                // 1) Zoho id we already know — from a push that just finished (memory) or saved in the DB
+                if (!_scheduleZohoIds.TryGetValue(time.Id, out var zohoId) || string.IsNullOrWhiteSpace(zohoId))
+                {
+                    try
+                    {
+                        zohoId = await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                            .Where(t => t.Id == time.Id)
+                            .Select(t => t.ZohoScheduleId)
+                            .FirstOrDefaultAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        // Fire-and-forget pushes can outlive the request's DbContext — fall back to what we loaded
+                        _logger.LogWarning(ex, "Could not re-read ZohoScheduleId for schedule Id={Id}", time.Id);
+                        zohoId = time.ZohoScheduleId;
+                    }
+                }
+
+                // A Zoho id shared with another local schedule belongs to the oldest one — don't overwrite it
+                if (!string.IsNullOrWhiteSpace(zohoId))
+                {
+                    try
+                    {
+                        var sharedWithOlder = await _doctorWorkingDayTimeRepository.GetAllAsNoTracking()
+                            .AnyAsync(t => t.ZohoScheduleId == zohoId && t.Id < time.Id);
+                        if (sharedWithOlder)
+                        {
+                            _logger.LogWarning("Schedule Id={Id} shares ZohoScheduleId={ZohoId} with an older schedule — creating its own record", time.Id, zohoId);
+                            zohoId = null;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Could not check shared ZohoScheduleId for schedule Id={Id}", time.Id);
+                    }
+                }
+
+                // 2) Not known locally — look for an existing record with the same (unique) Code
+                if (string.IsNullOrWhiteSpace(zohoId) && record.TryGetValue("Code", out var code) && code != null)
+                    zohoId = await SearchZohoIdByCodeAsync(client, ScheduleRegistrationEndpoint, code.ToString());
+
+                string resultId = null;
+                if (!string.IsNullOrWhiteSpace(zohoId))
+                    resultId = await UpdateOneRecordAsync(client, ScheduleRegistrationEndpoint, zohoId, record);
+
+                // 3) Nothing found (or the old record was deleted in Zoho) — create it
+                if (string.IsNullOrWhiteSpace(resultId))
+                    resultId = await PushOneRecordAsync(client, ScheduleRegistrationEndpoint, record, new[] { "Code" });
+
+                if (!string.IsNullOrWhiteSpace(resultId))
+                {
+                    _scheduleZohoIds[time.Id] = resultId;
+
+                    // Keep the local row in line with Zoho: its own Zoho id and its unique Code
+                    try
+                    {
+                        var tracked = await _doctorWorkingDayTimeRepository.Where(t => t.Id == time.Id).FirstOrDefaultAsync();
+                        var newCode = ScheduleCode(time);
+                        if (tracked != null && (tracked.ZohoScheduleId != resultId || tracked.Code != newCode))
+                        {
+                            tracked.ZohoScheduleId = resultId;
+                            tracked.Code = newCode;
+                            unitOfWork.Commit();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Could not save ZohoScheduleId/Code for schedule Id={Id}", time.Id);
+                    }
+                }
+
+                return resultId;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        /// <summary>Updates an existing Zoho record by id. Returns the id, or null when the update failed (e.g. record deleted).</summary>
+        private async Task<string> UpdateOneRecordAsync(HttpClient client, string endpoint, string zohoId, Dictionary<string, object> record)
+        {
+            var payload = JsonSerializer.Serialize(new { data = new[] { record } });
+            var url = BuildApiUrl($"{endpoint}/{zohoId}");
+            var response = await client.PutAsync(url, new StringContent(payload, Encoding.UTF8, "application/json"));
+            var body = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Zoho update failed — endpoint:{Ep}, id:{Id}, Status:{Status}, Body:{Body}",
+                    endpoint, zohoId, response.StatusCode, body);
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("data", out var dataArr) && dataArr.GetArrayLength() > 0)
+            {
+                var first = dataArr[0];
+                var ok = first.TryGetProperty("code", out var codeProp) && codeProp.GetString() == "SUCCESS";
+                if (ok && first.TryGetProperty("details", out var details) && details.TryGetProperty("id", out var idProp))
+                    return idProp.GetString();
+
+                _logger.LogWarning("Zoho update not applied — endpoint:{Ep}, id:{Id}, Body:{Body}", endpoint, zohoId, body);
+            }
+            return null;
         }
 
         // Shared upsert helper — returns the Zoho record ID or null on failure

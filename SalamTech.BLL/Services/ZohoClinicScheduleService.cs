@@ -29,6 +29,9 @@ namespace SalamTech.BLL.Services
     /// </summary>
     public class ZohoClinicScheduleService : IZohoClinicScheduleService
     {
+        // Shared singleton token cache: per-instance (scoped) tokens minted a new Zoho token on every request → "too many requests".
+        private readonly SalamTech.BLL.Interfaces.IZohoTokenService _sharedZohoTokenService;
+        private string _lastSharedZohoToken;
         private readonly ILogger<ZohoClinicScheduleService> _logger;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IConfiguration _configuration;
@@ -68,8 +71,10 @@ namespace SalamTech.BLL.Services
             IRepository<DoctorWorkingDay> doctorWorkingDayRepository,
             IRepository<DoctorWorkingDayTime> doctorWorkingDayTimeRepository,
             IRepository<DoctorMedicalExaminationType> doctorMedicalExaminationTypeRepository,
-            IRepository<MedicalExaminationType> medicalExaminationTypeRepository)
+            IRepository<MedicalExaminationType> medicalExaminationTypeRepository
+            , SalamTech.BLL.Interfaces.IZohoTokenService sharedZohoTokenService = null)
         {
+            _sharedZohoTokenService = sharedZohoTokenService;
             _logger = logger;
             _httpClientFactory = httpClientFactory;
             _configuration = configuration;
@@ -91,6 +96,9 @@ namespace SalamTech.BLL.Services
         // ===================== Authentication =====================
         private async Task<string> GetAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.GetAccessTokenAsync();
+
             if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(5))
                 return _accessToken;
 
@@ -2299,6 +2307,9 @@ namespace SalamTech.BLL.Services
 
         public async Task<string> RefreshAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.RefreshAfterRejectionAsync(_lastSharedZohoToken);
+
             _accessToken = null;
             _tokenExpiryTime = DateTime.MinValue;
             return await GetAccessTokenAsync();

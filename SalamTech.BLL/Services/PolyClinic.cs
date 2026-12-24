@@ -29,6 +29,9 @@ namespace SalamTech.BLL.Services
 {
     public class PolyClinic : IPolyClinic
     {
+        // Shared singleton token cache: per-instance (scoped) tokens minted a new Zoho token on every request → "too many requests".
+        private readonly SalamTech.BLL.Interfaces.IZohoTokenService _sharedZohoTokenService;
+        private string _lastSharedZohoToken;
         private readonly ILogger<ZohoProductService> _logger;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IConfiguration _configuration;
@@ -84,8 +87,10 @@ namespace SalamTech.BLL.Services
             IRepository<Area> area,
             IRepository<City> city,
             IRepository<SubArea> subArea,
-            IRepository<Day> day)
+            IRepository<Day> day
+            , SalamTech.BLL.Interfaces.IZohoTokenService sharedZohoTokenService = null)
         {
+            _sharedZohoTokenService = sharedZohoTokenService;
             _logger = logger;
             _httpClientFactory = httpClientFactory;
             _configuration = configuration;
@@ -112,6 +117,9 @@ namespace SalamTech.BLL.Services
         // ===================== Authentication =====================
         private async Task<string> GetAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.GetAccessTokenAsync();
+
             // ✅ Quick check without lock - if token is still valid, return immediately
             if (!string.IsNullOrEmpty(_sharedAccessToken) && _sharedTokenExpiryTime > DateTime.UtcNow.AddMinutes(10))
                 return _sharedAccessToken;
@@ -2177,6 +2185,9 @@ namespace SalamTech.BLL.Services
 
         public async Task<string> RefreshAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.RefreshAfterRejectionAsync(_lastSharedZohoToken);
+
             try
             {
                 _sharedAccessToken = null;

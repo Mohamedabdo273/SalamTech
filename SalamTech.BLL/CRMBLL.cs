@@ -104,72 +104,82 @@ namespace SalamTech.BLL
         public async Task<IResponse<List<GetActivitiesDTO>>> GetActivitiesByUserID(int UserID, string lang)
         {
             var response = new Response<List<GetActivitiesDTO>>();
-
-            var inqury = _activityRepository.Where(a => a.UserID == UserID);
-            var data = _mapper.Map<List<GetActivitiesDTO>>(inqury);
-            foreach (var item in data)
+            try
             {
-                var inqSub = _inquryRepository.GetById(item.Inquiries);
-                var inqmain = _inquryRepository.GetById(inqSub.Parent_InquryId.Value);
-                var CUser = _userRepository.GetById(item.CreatedByUserID);
-                var User = _userRepository.GetById(item.UserID);
-                item.CreatedByUserName = CUser.Name.Replace('*', ' ');
-                item.UserName = User.Name.Replace('*', ' ');
-                item.UserPhone = User.Phone;
-                if (lang == "en")
+                var inqury = _activityRepository.Where(a => a.UserID == UserID);
+                var data = _mapper.Map<List<GetActivitiesDTO>>(inqury);
+                foreach (var item in data)
                 {
-
-                    item.InquiriesSubName = inqSub.Name;
-                    item.InquiriesMainName = inqmain.Name;
-
+                    var inqSub = _inquryRepository.GetById(item.Inquiries);
+                    var inqmain = inqSub?.Parent_InquryId.HasValue == true
+                        ? _inquryRepository.GetById(inqSub.Parent_InquryId.Value)
+                        : null;
+                    var CUser = _userRepository.GetById(item.CreatedByUserID);
+                    var User = _userRepository.GetById(item.UserID);
+                    item.CreatedByUserName = CUser?.Name?.Replace('*', ' ');
+                    item.UserName = User?.Name?.Replace('*', ' ');
+                    item.UserPhone = User?.Phone;
+                    if (lang == "en")
+                    {
+                        item.InquiriesSubName = inqSub?.Name;
+                        item.InquiriesMainName = inqmain?.Name ?? inqSub?.Name;
+                    }
+                    else
+                    {
+                        item.InquiriesSubName = inqSub?.NameAr;
+                        item.InquiriesMainName = inqmain?.NameAr ?? inqSub?.NameAr;
+                    }
                 }
-                else
-                {
-
-                    item.InquiriesSubName = inqSub.NameAr;
-                    item.InquiriesMainName = inqmain.NameAr;
-
-
-
-                }
-
+                response.Data = data;
+                response.Success = true;
+                response.MessageCode = 200;
             }
-            response.Data = data;
+            catch (Exception ex)
+            {
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ex.InnerException?.Message ?? ex.Message;
+            }
             return response;
         }
         public async Task<IResponse<GetActivitiesDTO>> GetActivitiesByID(int ID, string lang)
         {
             var response = new Response<GetActivitiesDTO>();
-
-            var inqury = _activityRepository.GetById(ID);
-            var data = _mapper.Map<GetActivitiesDTO>(inqury);
-
-            var inqSub = _inquryRepository.GetById(data.Inquiries);
-            var inqmain = _inquryRepository.GetById(inqSub.Parent_InquryId.Value);
-            var CUser = _userRepository.GetById(data.CreatedByUserID);
-            var User = _userRepository.GetById(data.UserID);
-            data.CreatedByUserName = CUser.Name.Replace('*', ' ');
-            data.UserName = User.Name.Replace('*', ' ');
-            data.UserPhone = User.Phone;
-            if (lang == "en")
+            try
             {
+                var inqury = _activityRepository.GetById(ID);
+                var data = _mapper.Map<GetActivitiesDTO>(inqury);
 
-                data.InquiriesSubName = inqSub.Name;
-                data.InquiriesMainName = inqmain.Name;
+                var inqSub = _inquryRepository.GetById(data.Inquiries);
+                var inqmain = inqSub?.Parent_InquryId.HasValue == true
+                    ? _inquryRepository.GetById(inqSub.Parent_InquryId.Value)
+                    : null;
+                var CUser = _userRepository.GetById(data.CreatedByUserID);
+                var User = _userRepository.GetById(data.UserID);
+                data.CreatedByUserName = CUser?.Name?.Replace('*', ' ');
+                data.UserName = User?.Name?.Replace('*', ' ');
+                data.UserPhone = User?.Phone;
+                if (lang == "en")
+                {
+                    data.InquiriesSubName = inqSub?.Name;
+                    data.InquiriesMainName = inqmain?.Name ?? inqSub?.Name;
+                }
+                else
+                {
+                    data.InquiriesSubName = inqSub?.NameAr;
+                    data.InquiriesMainName = inqmain?.NameAr ?? inqSub?.NameAr;
+                }
 
+                response.Data = data;
+                response.Success = true;
+                response.MessageCode = 200;
             }
-            else
+            catch (Exception ex)
             {
-
-                data.InquiriesSubName = inqSub.NameAr;
-                data.InquiriesMainName = inqmain.NameAr;
-
-
-
+                response.Success = false;
+                response.MessageCode = 500;
+                response.Message = ex.InnerException?.Message ?? ex.Message;
             }
-
-
-            response.Data = data;
             return response;
         }
         public Task<IResponse<List<GetActivitiesDTO>>> GetAllActivities()

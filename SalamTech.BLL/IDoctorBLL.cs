@@ -59,10 +59,17 @@ namespace SalamTech.BLL
        // Task<IResponse<List<GetDoctorServiceWorkingSchedualDto>>> GetDoctorSchedualByServiceDayId(int userId, int dayId, MedicalExaminationTypeEnum medicalExaminationTypeEnum, string lang);
         Task<IResponse<List<GetDoctorServiceWorkingSchedualDto>>> GetDoctorSchedualByServiceDayId(int userId, int dayId, int medicalExaminationTypeId, string lang);
         Task<IResponse<OperationStatues>> UpdateDoctorClinicSchedual(UpdateDoctorClinicWorkingSchedualDto updateDoctorClinicWorkingSchedualDto,int UserID);
+
+        /// <summary>Hard-deletes a Doctor and every relation owned by them across the whole system
+        /// (all hospitals/clinics, schedules, appointments, queue tickets, certificates, documents,
+        /// sub-specialists, rates, contracts, videos, favorites, and the linked login account).
+        /// Atomic: if any relation can't be removed (e.g. ERP/financial records not covered here
+        /// still reference the doctor), nothing is deleted. See DoctorBLL for the exact scope.</summary>
+        Task<IResponse<bool>> DeleteDoctorCompletelyAsync(int doctorId, int? hospitalId = null);
         
         Task<IResponse<List<GetDoctorWorkingSchedualDto>>> GetDoctorClinicSchedualByClinicId(int clinicId,int MedicalExaminationTypeId, string lang);
 
-        Task<IResponse<List<GetDoctorServiceWorkingSchedualDto>>> GetDoctorClinicSchedualByClinicDayId(int clinicId, int dayId,int MedicalExaminationTypeId,string BookDate, string lang);
+        Task<IResponse<List<GetDoctorServiceWorkingSchedualDto>>> GetDoctorClinicSchedualByClinicDayId(int clinicId, int dayId,int MedicalExaminationTypeId,string BookDate, string lang, int? doctorId = null);
         Task<IResponse<DoctorProfileStatusDto>> UpdateDoctorCSProfile(UpdateDoctorCSProfileDto doctorCSProfileDto, string imageUrl);
 
 
@@ -73,7 +80,7 @@ namespace SalamTech.BLL
         //public async Task<IResponse<GetDoctorDashboardDto>> GetDoctorDashboard(int userId, DateTime DateFrom, DateTime DateTo, string lang);
        // Task<IResponse<GetDoctorClinicIdDto>> CreateDoctorHealthEntity(CreateHealthEntityDoctorDto createHealthEntityDoctorDto,int UserID, HealthEntityTypeEnum healthEntityTypeEnum, string clinicLogo);
         Task<IResponse<DoctorProfileStatusDto>> CreateDoctorToPolyClinic(createProfileDto createProfileDto, int userId, string imageUrl, int? clinicId=0);
-        Task<IResponse<List<GetDoctorDto>>> GetDoctorByClinicId(int clinicId,string lang, int?SpecID,bool IsApproved);
+        Task<IResponse<List<GetDoctorDto>>> GetDoctorByClinicId(int clinicId,string lang, int?SpecID,bool IsApproved, string searchByDoctorName = null);
         Task<IResponse<OperationStatues>> DeleteClinic(int clinicId);
         Task<IResponse<OperationStatues>> DeleteHealthEntityWithRelations(int healthEntityId);
         Task<IResponse<OperationStatues>> DeleteDoctorWithRelations(int doctorId);

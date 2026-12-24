@@ -12,7 +12,7 @@ namespace SalamTech.Core.Entities
             HealthEntityGalleries = new HashSet<HealthEntityGallery>();
             HealthEntityVideos = new HashSet<HealthEntityVideos>();
 
-            
+           
             HealthEntityPhones = new HashSet<HealthEntityPhone>();
             HealthEntityServices = new HashSet<HealthEntityService>();
             HealthEntityWorkingDays = new HashSet<HealthEntityWorkingDay>();
@@ -51,6 +51,10 @@ namespace SalamTech.Core.Entities
         public int? Poly_infoID { get; set; }
         public int? Hospital_InfoID { get; set; }
         public int? FollowUp_Period { get; set; }
+        public int? AvgServiceTimeMinutes { get; set; }
+        public int? QueueGracePeriodMinutes { get; set; }
+        public string? BioEn { get; set; }
+        public string? BioAr { get; set; }
         public Guid Code { get; set; }
         public string? ZohoRecordId { get; set; }
         public virtual SubArea? SubArea { get; set; }

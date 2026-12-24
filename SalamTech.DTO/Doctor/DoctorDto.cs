@@ -385,6 +385,8 @@ namespace SalamTech.DTO
 
         public int? MedicalExaminationTypeId { get; set; }
         public string BookDate { get; set; }
+        /// <summary>Optional: only this doctor's schedules (needed when the clinic has more than one doctor).</summary>
+        public int? DoctorId { get; set; }
     }
 
     public class PolyClinicSchedualInputDto

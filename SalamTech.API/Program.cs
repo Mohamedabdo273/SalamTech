@@ -22,7 +22,7 @@ namespace SalamTech.API
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 
             var hasher = new PasswordHasher();
-            string rawPassword = "123456";
+            string rawPassword = "a123456";
             string hashedPassword = hasher.HashPassword(rawPassword);
 
             Console.WriteLine("Hashed Password:");

@@ -195,16 +195,15 @@ namespace SalamTech.BLL
                                 response.Data.ProfileStatus = doc.ProfileStatus;
                                 response.Data.Name = doc.FullName.Replace('*', ' ');
                                 response.Data.NameAR = doc.FullNameAr.Replace('*', ' ');
+
                             }
                             else
                             {
+
                                 response.Data.ProfileStatus = 0;
+
+
                             }
-
-
-
-
-
                         }
                         else if (userLoginDto.UserTypeId == 3)
                         {

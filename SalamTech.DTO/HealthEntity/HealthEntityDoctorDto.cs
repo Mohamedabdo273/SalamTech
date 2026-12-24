@@ -31,7 +31,8 @@ namespace SalamTech.DTO.HealthEntityDto
         public int? Poly_infoID { get; set; }
         public int? Hospital_InfoID { get; set; }
         public int? FollowUp_Period { get; set; }
-        public Guid Code { get; set; }
+        /// <summary>Optional — the server generates it on create. Nullable so an empty form value ('') binds instead of failing with 400.</summary>
+        public Guid? Code { get; set; }
         public string? ZohoRecordId { get; set; }
 
     }
@@ -50,10 +51,8 @@ namespace SalamTech.DTO.HealthEntityDto
 
         [Required]
         public string Address { get; set; }
-        [Required]
 
         public string Latitude { get; set; }
-        [Required]
         public string Longitude { get; set; }
         [Required]
         public string BlockNo { get; set; }
@@ -287,7 +286,8 @@ namespace SalamTech.DTO.HealthEntityDto
         public string MedicalExaminationTypeImage { get; set; }
         public List<string > BookedAppointments { get; set; }
         public List<MedicalExamationTypeDto> MedicalExamationTypeDto { get; set; }
-       
+        /// <summary>The doctor this schedule belongs to — a clinic can have several doctors (polyclinic / hospital clinic).</summary>
+        public int? DoctorId { get; set; }
     }
     public class GetDoctorWorkingSchedualDto 
     {
@@ -349,6 +349,10 @@ namespace SalamTech.DTO.HealthEntityDto
     public class GetDoctorClinicIdDto
     {
         public int ClinicId { get; set; }
+
+        /// <summary>True when this request repeated one already handled (double tap): the existing clinic is returned and nothing new is created or sent to Zoho. Not serialized.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool AlreadyCreated { get; set; }
     }
     public class SchedualOvelLapDto
     {

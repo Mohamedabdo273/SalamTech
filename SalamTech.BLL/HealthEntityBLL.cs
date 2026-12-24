@@ -407,7 +407,7 @@ namespace SalamTech.BLL
                 var doc = x.Doctor;
                 var clinic = x.HealthEntity;
                 double rate = 5;
-                try { rate = doc.DoctorRates.Any() ? doc.DoctorRates.Average(r => r.Rate) : 5; } catch { }
+                try { rate = doc.DoctorRates.Any() ? doc.DoctorRates.Average(r => r.Rate) : 8; } catch { }
 
                 return new GetDoctorDto
                 {
@@ -589,7 +589,7 @@ namespace SalamTech.BLL
                     var outputEntity = await _poly_infoRepository.AddAsync(info);
                     _unitOfWork.Commit();
                     InfoIDDto infoIDdto = new InfoIDDto();
-                    infoIDdto.ID = info.Id;
+                    infoIDdto.InfoID = info.Id;
                     infoIDdto.ProfileStatus = 2;
                     response.Data = infoIDdto;
                     response.Success = true;
@@ -598,7 +598,7 @@ namespace SalamTech.BLL
                 else
                 {
                     InfoIDDto infoIDdto = new InfoIDDto();
-                    infoIDdto.ID = infos.ToList().FirstOrDefault().Id;
+                    infoIDdto.InfoID = infos.ToList().FirstOrDefault().Id;
                     infoIDdto.ProfileStatus = 2;
                     response.Data = infoIDdto;
                     response.Success = true;
@@ -624,14 +624,14 @@ namespace SalamTech.BLL
 
             try
             {
-                var Entity = await _poly_infoRepository.GetByIdAsync(infoDTO.ID);
+                var Entity = await _poly_infoRepository.GetByIdAsync(infoDTO.InfoID);
 
                 if (Entity == null)
                 {
                     _unitOfWork.Dispose();
                     response.Success = false;
                     InfoIDDto infoIDdto = new InfoIDDto();
-                    infoIDdto.ID = Entity.Id;
+                    infoIDdto.InfoID = Entity.Id;
                     response.Data = infoIDdto;
                     response.MessageCode = 404;
                     response.Message = ErrorMessage.DataNotFound;

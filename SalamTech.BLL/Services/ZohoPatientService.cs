@@ -35,6 +35,9 @@ namespace SalamTech.BLL.Services
     /// </summary>
     public class ZohoPatientService : IZohoPatientService
     {
+        // Shared singleton token cache: per-instance (scoped) tokens minted a new Zoho token on every request → "too many requests".
+        private readonly SalamTech.BLL.Interfaces.IZohoTokenService _sharedZohoTokenService;
+        private string _lastSharedZohoToken;
         private readonly ILogger<ZohoPatientService> _logger;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ZohoSettings _zohoSettings;
@@ -84,8 +87,10 @@ namespace SalamTech.BLL.Services
             IRepository<FoodAllergy> foodAllergyRepository,
             IRepository<MedicineAllergy> medicineAllergyRepository,
             IRepository<BloodType> bloodTypeRepository,
-            IPasswordHasher passwordHasher)
+            IPasswordHasher passwordHasher
+            , SalamTech.BLL.Interfaces.IZohoTokenService sharedZohoTokenService = null)
         {
+            _sharedZohoTokenService = sharedZohoTokenService;
             _logger = logger;
             _httpClientFactory = httpClientFactory;
             _zohoSettings = zohoOptions?.Value ?? new ZohoSettings();
@@ -379,8 +384,10 @@ namespace SalamTech.BLL.Services
             // 3. Match by Phone
             if (existingPatient == null && !string.IsNullOrWhiteSpace(crm.Phone))
             {
+                // Only patient accounts (UserTypeId = 3) count: a doctor/clinic user with the
+                // same phone must not hide the patient account.
                 var user = await _userRepository
-                    .Where(u => u.Phone == crm.Phone.Trim() && !u.Inactive)
+                    .Where(u => u.Phone == crm.Phone.Trim() && u.UserTypeId == 3 && !u.Inactive)
                     .FirstOrDefaultAsync();
                 if (user != null)
                     existingPatient = await _patientRepository
@@ -390,12 +397,13 @@ namespace SalamTech.BLL.Services
 
             if (existingPatient == null)
             {
-                // CREATE
+                // CREATE (CreatePatientFromCrmAsync reuses an existing patient user with the
+                // same phone instead of inserting a duplicate User row)
                 await CreatePatientFromCrmAsync(crm);
                 // Fetch the just-created patient to save ZohoId
                 var newPatient = string.IsNullOrWhiteSpace(crm.Phone) ? null :
                     await _patientRepository
-                        .Where(p => p.User.Phone == crm.Phone.Trim())
+                        .Where(p => p.User.Phone == crm.Phone.Trim() && p.User.UserTypeId == 3 && !p.User.Inactive)
                         .FirstOrDefaultAsync();
                 if (newPatient != null && !string.IsNullOrWhiteSpace(crm.Id))
                 {
@@ -447,7 +455,7 @@ namespace SalamTech.BLL.Services
 
                 // 2. Find or create local user
                 var existingUser = _userRepository
-                    .Where(u => u.Phone == phone.Trim())
+                    .Where(u => u.Phone == phone.Trim() && u.UserTypeId == 3 && !u.Inactive)
                     .FirstOrDefault();
 
                 if (existingUser == null)
@@ -556,6 +564,22 @@ namespace SalamTech.BLL.Services
         {
             var fullName   = BuildFullName(crm);
             var fullNameAr = BuildFullNameAr(crm);
+
+            // 0. Never create a second patient User for a phone that already has one.
+            //    (User exists but has no Patient row → only create the missing Patient.)
+            var crmPhone = crm.Phone?.Trim();
+            if (!string.IsNullOrWhiteSpace(crmPhone))
+            {
+                var existingUser = await _userRepository
+                    .Where(u => u.Phone == crmPhone && u.UserTypeId == 3 && !u.Inactive)
+                    .FirstOrDefaultAsync();
+                if (existingUser != null)
+                {
+                    await UpdatePatientFromCrmAsync(existingUser, crm);
+                    _unitOfWork.Commit();
+                    return;
+                }
+            }
 
             // 1. Create User
             var user = new User
@@ -1189,6 +1213,9 @@ namespace SalamTech.BLL.Services
 
         private async Task<string> GetAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.GetAccessTokenAsync();
+
             if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(5))
                 return _accessToken;
 

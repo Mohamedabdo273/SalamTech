@@ -1,6 +1,7 @@
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Helper;
+using Localization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -12,7 +13,9 @@ using SalamTech.DTO.Hospital;
 using SalamTech.DTO.HealthEntityDto;
 using SixLabors.ImageSharp;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace SalamTech.API.Controllers
@@ -25,13 +28,15 @@ namespace SalamTech.API.Controllers
         private readonly IDoctorDashboardBLL _dashboardBLL;
         private readonly IConfiguration _configuration;
         private readonly IUserBLL _userBLL;
+        private readonly IDoctorBLL _doctorBLL;
 
-        public HospitalController(IHospitalBLL hospitalBLL, IDoctorDashboardBLL dashboardBLL, IConfiguration configuration, IUserBLL userBLL)
+        public HospitalController(IHospitalBLL hospitalBLL, IDoctorDashboardBLL dashboardBLL, IConfiguration configuration, IUserBLL userBLL, IDoctorBLL doctorBLL)
         {
             _hospitalBLL = hospitalBLL;
             _dashboardBLL = dashboardBLL;
             _configuration = configuration;
             _userBLL = userBLL;
+            _doctorBLL = doctorBLL;
         }
 
         // ══════════════════════════════════════════════════════════════
@@ -174,6 +179,15 @@ namespace SalamTech.API.Controllers
             return result.Success ? Ok(result) : BadRequest(result);
         }
 
+        /// <summary>The owner linked to this hospital (hospitalId = the hospital's HealthEntity id).</summary>
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetHospitalOwner(int hospitalId)
+        {
+            var result = await _hospitalBLL.GetHospitalOwnerAsync(hospitalId);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
         [Route("[action]")]
         [HttpPost]
         public async Task<IActionResult> UpdateHospitalOwner([FromForm] HospitalOwnerDTO ownerDTO, IFormFile ID_Front, IFormFile ID_Back)
@@ -214,7 +228,7 @@ namespace SalamTech.API.Controllers
 
         [Route("[action]")]
         [HttpPost]
-        public async Task<IActionResult> UpdateHospitalInfo([FromForm] HospitalInfoDTO info, IFormFile TaxCertificateImage)
+        public async Task<IActionResult> UpdateHospitalInfo([FromForm] UpdateHospitalInfoDTO info, IFormFile TaxCertificateImage)
         {
             try
             {
@@ -265,6 +279,140 @@ namespace SalamTech.API.Controllers
             }
         }
 
+        /// <summary>Adds a clinic to a hospital — same form fields as DoctorClinic/CreateDoctorClinic, plus HospitalId
+        /// (the hospital's HealthEntity id). Doctors are then added with AddDoctorToClinic.</summary>
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<ActionResult<GetDoctorClinicIdDto>> AddClinicToHospital([FromForm] AddClinicToHospitalDto dto, IFormFile clinicLogo)
+        {
+            try
+            {
+                if (dto.HospitalId <= 0)
+                    return BadRequest(new BaseResponse { Message = "HospitalId is required", MessageCode = 400, Sucess = false });
+
+                var logoPath = "";
+                if (clinicLogo != null)
+                {
+                    ReSizeImage reSizeImage = new ReSizeImage();
+                    var imageValidation = reSizeImage.CheckImageSizeExtension(clinicLogo.FileName, clinicLogo.Length);
+                    if (imageValidation != null)
+                        return BadRequest(new BaseResponse { Message = imageValidation, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                    var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
+                    logoPath = await UploadImageToBlobAsync(imageResize, "HealthEntity/Hospital_Clinic");
+                    if (string.IsNullOrWhiteSpace(logoPath))
+                        return StatusCode(500, new BaseResponse { Message = "Failed to upload image", MessageCode = 500, Sucess = false });
+                }
+
+                var createHealthEntityDoctorDto = new CreateHealthEntityDoctorDto
+                {
+                    Name = dto.Name,
+                    NameAr = dto.NameAr,
+                    Email = dto.Email,
+                    CountryId = dto.CountryId,
+                    CityId = dto.CityId,
+                    AreaId = dto.AreaId,
+                    SubAreaID = dto.SubAreaID,
+                    Address = dto.Address,
+                    Street = dto.Street,
+                    Latitude = dto.Latitude,
+                    Longitude = dto.Longitude,
+                    BlockNo = dto.BlockNo,
+                    FloorNo = dto.FloorNo,
+                    ApartmentNo = dto.ApartmentNo,
+                    FixedFee = dto.FixedFee,
+                    FollowUp_Period = dto.FollowUp_Period,
+                    MedicalExaminationTypeId = dto.MedicalExaminationTypeId,
+                    Area_PackageID = dto.Area_PackageID,
+                    HealthEntityPhoneDtos = dto.HealthEntityPhoneDtos,
+                    HealthEntityServiceDtos = dto.HealthEntityServiceDtos,
+                    HealthEntityFeaturesDtos = dto.HealthEntityFeaturesDtos,
+                    insurance_CompaniesID = dto.insurance_CompaniesID,
+                    insurance_CompaniesNames = dto.insurance_CompaniesNames
+                };
+
+                var result = await _hospitalBLL.AddClinicToHospitalAsync(createHealthEntityDoctorDto, dto.HospitalId, logoPath);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        /// <summary>Adds a doctor to a hospital clinic — same as Doctor/CreateDoctorToPolyclinic
+        /// (createProfileDto + profileImage + clinicId + userId; the user account must already exist).
+        /// Call it again with the same clinicId to add more doctors.</summary>
+        [Route("[action]")]
+        [HttpPost]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)]
+        [RequestSizeLimit(104857600)]
+        public async Task<ActionResult<DoctorProfileStatusDto>> AddDoctorToClinic([FromForm] createProfileDto createProfileDto, IFormFile profileImage, int clinicId, int userId)
+        {
+            setCulture(Request.Path.ToUriComponent());
+            try
+            {
+                if (profileImage == null)
+                    return BadRequest(new BaseResponse { Message = ErrorMessage.UploadProfileImage, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                ReSizeImage reSizeImage = new ReSizeImage();
+                var validation = reSizeImage.CheckImageSizeExtension(profileImage.FileName, profileImage.Length);
+                if (validation != null)
+                    return BadRequest(new BaseResponse { Message = validation, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                var resized = reSizeImage.ResizeImage(Image.Load(profileImage.OpenReadStream()), 700, 700);
+                var imageUrl = await UploadImageToBlobAsync(resized, "Doctor/Profile");
+                if (string.IsNullOrWhiteSpace(imageUrl))
+                    return StatusCode(500, new BaseResponse { Message = "Failed to upload image to Azure Blob Storage", MessageCode = 500, Sucess = false });
+
+                var result = await _hospitalBLL.AddDoctorToClinicAsync(createProfileDto, userId, imageUrl, clinicId);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        /// <summary>Doctors registered in a hospital clinic.</summary>
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetClinicDoctors(int clinicId)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _hospitalBLL.GetDoctorsByDepartmentAsync(clinicId, lang);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>Removes a doctor from a hospital clinic (his schedules in this clinic are deactivated).
+        /// The doctor stays in the hospital and his other clinics.</summary>
+        [Route("[action]")]
+        [HttpDelete]
+        public async Task<IActionResult> DeleteDoctorFromClinic(int clinicId, int doctorId)
+        {
+            var result = await _hospitalBLL.DeleteDoctorFromClinicAsync(clinicId, doctorId);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>All clinics of a hospital (hospitalId = the hospital's HealthEntity id).</summary>
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetHospitalClinicList(int hospitalId)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _hospitalBLL.GetHospitalClinicListAsync(hospitalId, lang);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>Links an existing hospital doctor to a hospital clinic. A clinic can have many doctors.</summary>
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> AssignDoctorToHospitalClinic([FromBody] AssignDoctorToHospitalClinicDto dto)
+        {
+            var result = await _hospitalBLL.AssignDoctorToHospitalClinicAsync(dto);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
         [Route("[action]")]
         [HttpPost]
         public async Task<IActionResult> UploadHospitalClinicLogo(int ClinicId, IFormFile clinicLogo)
@@ -293,26 +441,89 @@ namespace SalamTech.API.Controllers
             }
         }
 
-        [Route("[action]")]
-        [HttpGet]
-        public async Task<IActionResult> GetHospitalClinicList(int HospitalInfoID)
-        {
-            var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var result = await _hospitalBLL.GetHospitalClinicListAsync(HospitalInfoID, lang);
-            return result.Success ? Ok(result) : BadRequest(result);
-        }
-
         // ══════════════════════════════════════════════════════════════
-        // Doctors
+        // Branches
         // ══════════════════════════════════════════════════════════════
 
         [Route("[action]")]
         [HttpPost]
-        public async Task<IActionResult> AddDoctorToHospital([FromBody] AddDoctorToDepartmentDto dto)
+        public async Task<IActionResult> CreateHospitalBranch([FromBody] CreateHospitalBranchDto dto)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _hospitalBLL.CreateBranchAsync(dto, lang);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> UpdateHospitalBranch([FromBody] UpdateHospitalBranchDto dto)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _hospitalBLL.UpdateBranchAsync(dto, lang);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetHospitalBranches(int hospitalId)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _hospitalBLL.GetBranchesByHospitalAsync(hospitalId, lang);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> DeleteHospitalBranch(int branchId)
+        {
+            var result = await _hospitalBLL.DeleteBranchAsync(branchId);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        // ══════════════════════════════════════════════════════════════
+        // Clinic Gallery
+        // ══════════════════════════════════════════════════════════════
+
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> AddClinicGalleryImages([FromForm] AddClinicGalleryImagesDto dto, List<IFormFile> images)
         {
             try
             {
-                var result = await _hospitalBLL.AddDoctorToDepartmentAsync(dto);
+                if (images == null || images.Count == 0)
+                    return BadRequest(new BaseResponse { Message = "No images provided", MessageCode = 400, Sucess = false });
+
+                ReSizeImage reSizeImage = new ReSizeImage();
+                var imageUrls = new List<string>();
+                foreach (var image in images)
+                {
+                    if (image == null) continue;
+                    var validation = reSizeImage.CheckImageSizeExtension(image.FileName, image.Length);
+                    if (validation != null)
+                        return BadRequest(new BaseResponse { Message = validation, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                    var resized = reSizeImage.ResizeImage(Image.Load(image.OpenReadStream()), 1024, 1024);
+                    var imageUrl = await UploadImageToBlobAsync(resized, "HealthEntity/Hospital_Clinic/Gallery");
+                    if (!string.IsNullOrWhiteSpace(imageUrl))
+                        imageUrls.Add(imageUrl);
+                }
+
+                var result = await _hospitalBLL.AddClinicGalleryImagesAsync(dto.ClinicId, imageUrls);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> DeleteClinicGalleryImage([FromBody] DeleteClinicGalleryImageDto dto)
+        {
+            try
+            {
+                var result = await _hospitalBLL.DeleteClinicGalleryImageAsync(dto.GalleryImageId);
                 return result.Success ? Ok(result) : BadRequest(result);
             }
             catch (Exception ex)
@@ -323,10 +534,199 @@ namespace SalamTech.API.Controllers
 
         [Route("[action]")]
         [HttpGet]
-        public async Task<IActionResult> GetHospitalDoctorList(int departmentId)
+        public async Task<IActionResult> GetClinicGallery(int clinicId)
+        {
+            var result = await _hospitalBLL.GetClinicGalleryAsync(clinicId);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        // ══════════════════════════════════════════════════════════════
+        // Doctors
+        // ══════════════════════════════════════════════════════════════
+
+        [Route("[action]")]
+        [HttpPost]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)]
+        [RequestSizeLimit(104857600)]
+        public async Task<IActionResult> AddDoctorToHospital([FromForm] AddDoctorToDepartmentDto dto, IFormFile profileImage = null)
+        {
+            try
+            {
+                var result = await _hospitalBLL.AddDoctorToDepartmentAsync(dto);
+                if (!result.Success) return BadRequest(result);
+
+                if (profileImage != null && result.Data > 0)
+                {
+                    ReSizeImage reSizeImage = new ReSizeImage();
+                    var validation = reSizeImage.CheckImageSizeExtension(profileImage.FileName, profileImage.Length);
+                    if (validation != null)
+                        return BadRequest(new BaseResponse { Message = validation, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                    var resized = reSizeImage.ResizeImage(Image.Load(profileImage.OpenReadStream()), 700, 700);
+                    var imageUrl = await UploadImageToBlobAsync(resized, "Doctor/Profile");
+                    if (!string.IsNullOrWhiteSpace(imageUrl))
+                        await _hospitalBLL.UpdateDoctorImageAsync(result.Data, imageUrl);
+                }
+
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        /// <summary>Full doctor edit by DoctorId (hospital admin). Every field is optional — send only what changed.
+        /// Send an empty DoctorSubSpecialist array to clear it.</summary>
+        [Route("[action]")]
+        [HttpPost]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)]
+        [RequestSizeLimit(104857600)]
+        public async Task<IActionResult> UpdateDoctor([FromForm] UpdateDoctorByIdDto dto, IFormFile profileImage = null)
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var result = await _hospitalBLL.GetDoctorsByDepartmentAsync(departmentId, lang);
+            try
+            {
+                var imageUrl = "";
+                if (profileImage != null)
+                {
+                    ReSizeImage reSizeImage = new ReSizeImage();
+                    var validation = reSizeImage.CheckImageSizeExtension(profileImage.FileName, profileImage.Length);
+                    if (validation != null)
+                        return BadRequest(new BaseResponse { Message = validation, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                    var resized = reSizeImage.ResizeImage(Image.Load(profileImage.OpenReadStream()), 700, 700);
+                    imageUrl = await UploadImageToBlobAsync(resized, "Doctor/Profile");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
+                        return StatusCode(500, new BaseResponse { Message = "Failed to upload image", MessageCode = 500, Sucess = false });
+                }
+
+                var result = await _hospitalBLL.UpdateDoctorByIdAsync(dto, imageUrl, lang);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        [Route("[action]")]
+        [HttpPost]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)]
+        [RequestSizeLimit(104857600)]
+        public async Task<IActionResult> UploadDoctorImage(int doctorId, IFormFile profileImage)
+        {
+            try
+            {
+                if (profileImage == null)
+                    return BadRequest(new BaseResponse { Message = "No image provided", MessageCode = 400, Sucess = false });
+
+                ReSizeImage reSizeImage = new ReSizeImage();
+                var validation = reSizeImage.CheckImageSizeExtension(profileImage.FileName, profileImage.Length);
+                if (validation != null)
+                    return BadRequest(new BaseResponse { Message = validation, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                var resized = reSizeImage.ResizeImage(Image.Load(profileImage.OpenReadStream()), 700, 700);
+                var imageUrl = await UploadImageToBlobAsync(resized, "Doctor/Profile");
+                if (string.IsNullOrWhiteSpace(imageUrl))
+                    return StatusCode(500, new BaseResponse { Message = "Failed to upload image", MessageCode = 500, Sucess = false });
+
+                var result = await _hospitalBLL.UpdateDoctorImageAsync(doctorId, imageUrl);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        [Route("[action]")]
+        [HttpPost]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)]
+        [RequestSizeLimit(104857600)]
+        public async Task<IActionResult> CreateDoctorCertificate([FromForm] CreateDoctorCertificateByCSDto dto, IFormFile certificateImage = null)
+        {
+            try
+            {
+                string imageUrl = null;
+                if (certificateImage != null)
+                {
+                    ReSizeImage reSizeImage = new ReSizeImage();
+                    var validation = reSizeImage.CheckImageSizeExtension(certificateImage.FileName, certificateImage.Length);
+                    if (validation != null)
+                        return BadRequest(new BaseResponse { Message = validation, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                    var resized = reSizeImage.ResizeImage(Image.Load(certificateImage.OpenReadStream()), 700, 700);
+                    imageUrl = await UploadImageToBlobAsync(resized, "Doctor/Certificate");
+                    if (string.IsNullOrWhiteSpace(imageUrl))
+                        return StatusCode(500, new BaseResponse { Message = "Failed to upload certificate image", MessageCode = 500, Sucess = false });
+                }
+
+                var result = await _doctorBLL.CreateDoctorCertificateCS(dto, imageUrl, dto.DoctorID);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetDoctorCertificateByDoctorId(int doctorId)
+        {
+            var result = await _doctorBLL.GetDoctorCertificateByDoctorID(doctorId);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        [Route("[action]")]
+        [HttpPost]
+        [RequestFormLimits(MultipartBodyLengthLimit = 104857600)]
+        [RequestSizeLimit(104857600)]
+        public async Task<IActionResult> CreateDoctorDocuments([FromForm] CreateDoctorDocumentByCSDto dto, IFormFile document = null)
+        {
+            try
+            {
+                string documentUrl = null;
+                if (document != null)
+                {
+                    ReSizeImage reSizeImage = new ReSizeImage();
+                    var validation = reSizeImage.CheckImageSizeExtension(document.FileName, document.Length);
+                    if (validation != null)
+                        return BadRequest(new BaseResponse { Message = validation, MessageCode = StatusCodes.Status406NotAcceptable, Sucess = false });
+
+                    var resized = reSizeImage.ResizeImage(Image.Load(document.OpenReadStream()), 700, 700);
+                    documentUrl = await UploadImageToBlobAsync(resized, "Doctor/Document");
+                    if (string.IsNullOrWhiteSpace(documentUrl))
+                        return StatusCode(500, new BaseResponse { Message = "Failed to upload document image", MessageCode = 500, Sucess = false });
+                }
+
+                var result = await _doctorBLL.CreateDoctorDocument(dto, dto.UserId, documentUrl, true);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetDoctorDocumentsByDoctorId(int doctorId)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _doctorBLL.GetAllDoctorDocumentByDoctorID(doctorId, lang, true);
+            if (result.Success && result.Data != null)
+                result.Data = result.Data.Where(d => d.URLs != null && d.URLs.Count > 0).ToList();
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetHospitalDoctorList(int hospitalId)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _hospitalBLL.GetDoctorsByDepartmentAsync(hospitalId, lang);
             return result.Success ? Ok(result) : BadRequest(result);
         }
 
@@ -335,6 +735,19 @@ namespace SalamTech.API.Controllers
         public async Task<IActionResult> RemoveDoctorFromHospital(int healthEntityDoctorId)
         {
             var result = await _hospitalBLL.RemoveDoctorFromDepartmentAsync(healthEntityDoctorId);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>Permanently deletes the doctor and every relation owned by them, system-wide
+        /// (not just this hospital) — all clinic links, schedules, appointments, queue tickets,
+        /// certificates, documents, sub-specialists, rates, contracts, videos, favorites, and the
+        /// login account. Irreversible. "hospitalId" is unused (kept for backward compatibility) — the
+        /// deletion is global, not scoped to one hospital.</summary>
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> DeleteDoctorFromHospital(int hospitalId, int doctorId)
+        {
+            var result = await _doctorBLL.DeleteDoctorCompletelyAsync(doctorId, hospitalId);
             return result.Success ? Ok(result) : BadRequest(result);
         }
 
@@ -374,43 +787,95 @@ namespace SalamTech.API.Controllers
         //    return Ok(result);
         //}
 
-        // ── Department Management ──────────────────────────────────────────────────────
 
+        // ══════════════════════════════════════════════════════════════
+        // Doctor Schedule
+        // ══════════════════════════════════════════════════════════════
+
+        /// <summary>Same body as DoctorClinic/CreateDoctorClinicSchedual.
+        /// doctorId (query) is optional: send it when the hospital admin adds the schedule for a doctor;
+        /// without it the doctor is taken from the token, exactly like CreateDoctorClinicSchedual.</summary>
         [Route("[action]")]
         [HttpPost]
-        public async Task<IActionResult> CreateHospitalDepartment([FromBody] CreateHospitalDepartmentDto dto)
+        public async Task<ActionResult<OperationStatues>> AddDoctorSchedule([FromBody] CreateDoctorClinicWorkingSchedualDto createDoctorClinicWorkingSchedualDto, [FromQuery] int? doctorId = null)
         {
-            var result = await _hospitalBLL.CreateDepartmentAsync(dto);
-            if (result.Success) return Ok(result);
-            return BadRequest(result);
-        }
+            setCulture(Request.Path.ToUriComponent());
+            try
+            {
+                if (createDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId == null || createDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value == 0)
+                    createDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId = (int)SalamTech.BLL.Enums.MedicalExaminationTypeEnumList.ClinicAppointment;
 
-        [Route("[action]")]
-        [HttpPut]
-        public async Task<IActionResult> UpdateHospitalDepartment([FromBody] UpdateHospitalDepartmentDto dto)
-        {
-            var result = await _hospitalBLL.UpdateDepartmentAsync(dto);
-            if (result.Success) return Ok(result);
-            return BadRequest(result);
+                int? doctorUserId = null;
+                if (!doctorId.HasValue)
+                {
+                    if (!int.TryParse(GetUserIdFromToken(), out var tokenUserId))
+                        return BadRequest(new BaseResponse { Message = "Send doctorId or call with the doctor's token", MessageCode = 400, Sucess = false });
+                    doctorUserId = tokenUserId;
+                }
+
+                var result = await _hospitalBLL.AddDoctorScheduleAsync(createDoctorClinicWorkingSchedualDto, doctorId, doctorUserId);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
         }
 
         [Route("[action]")]
         [HttpGet]
-        public async Task<IActionResult> GetHospitalDepartmentList(int hospitalId)
+        public async Task<IActionResult> GetDoctorSchedule(int healthEntityId)
         {
-            var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var result = await _hospitalBLL.GetDepartmentsByHospitalAsync(hospitalId, lang);
-            if (result.Success) return Ok(result);
-            return BadRequest(result);
+            var result = await _hospitalBLL.GetDoctorScheduleAsync(healthEntityId);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        [Route("[action]")]
+        [HttpPut]
+        public async Task<IActionResult> UpdateDoctorSchedule([FromBody] UpdateDoctorScheduleDto dto)
+        {
+            try
+            {
+                var result = await _hospitalBLL.UpdateDoctorScheduleAsync(dto);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
         }
 
         [Route("[action]")]
         [HttpDelete]
-        public async Task<IActionResult> DeleteHospitalDepartment(int departmentId)
+        public async Task<IActionResult> DeleteDoctorSchedule(int workingDayTimeId)
         {
-            var result = await _hospitalBLL.DeleteDepartmentAsync(departmentId);
-            if (result.Success) return Ok(result);
-            return BadRequest(result);
+            var result = await _hospitalBLL.DeleteDoctorScheduleAsync(workingDayTimeId);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        [Route("[action]")]
+        [HttpPut]
+        public async Task<IActionResult> UpdateHospitalClinic([FromBody] UpdateHospitalClinicDto dto)
+        {
+            try
+            {
+                var lang = Request.Path.ToUriComponent().Split('/')[2];
+                var result = await _hospitalBLL.UpdateHospitalClinicAsync(dto, lang);
+                return result.Success ? Ok(result) : BadRequest(result);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new BaseResponse { Message = ex.Message, MessageCode = 400, Sucess = false });
+            }
+        }
+
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetClinicByDoctorId(int doctorId)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var result = await _hospitalBLL.GetClinicByDoctorIdAsync(doctorId, lang);
+            return result.Success ? Ok(result) : BadRequest(result);
         }
 
         [Route("[action]")]

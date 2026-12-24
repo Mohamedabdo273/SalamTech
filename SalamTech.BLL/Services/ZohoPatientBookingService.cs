@@ -27,6 +27,9 @@ namespace SalamTech.BLL.Services
     /// </summary>
     public class ZohoPatientBookingService : IZohoPatientBookingService
     {
+        // Shared singleton token cache: per-instance (scoped) tokens minted a new Zoho token on every request → "too many requests".
+        private readonly SalamTech.BLL.Interfaces.IZohoTokenService _sharedZohoTokenService;
+        private string _lastSharedZohoToken;
         private const string BookingModule = "CustomModule12";
         private const string StatusUpcoming = "Upcoming";
         private const string StatusComplete = "Complete";
@@ -57,8 +60,10 @@ namespace SalamTech.BLL.Services
             IRepository<Doctor> doctorRepository,
             IRepository<HealthEntity> healthEntityRepository,
             IRepository<DoctorWorkingDayTime> scheduleRepository,
-            IUnitOfWork unitOfWork)
+            IUnitOfWork unitOfWork
+            , SalamTech.BLL.Interfaces.IZohoTokenService sharedZohoTokenService = null)
         {
+            _sharedZohoTokenService = sharedZohoTokenService;
             _logger = logger;
             _httpClientFactory = httpClientFactory;
             _zohoSettings = zohoOptions?.Value ?? new ZohoSettings();
@@ -811,6 +816,9 @@ namespace SalamTech.BLL.Services
 
         private async Task<string> GetAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.GetAccessTokenAsync();
+
             if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(5))
                 return _accessToken;
 

@@ -1353,8 +1353,8 @@ namespace SalamTech.BLL
             //}
             var names = OldEntity.FullName.Split('*');
             var namesAr = OldEntity.FullNameAr.Split('*');
-            string newName = NewEntity.FirstName + "" + NewEntity.MiddelName + "" + NewEntity.LastName;
-            string newNameAr = NewEntity.FirstNameAr + "" + NewEntity.MiddelNameAr + "" + NewEntity.LastNameAr;
+            string newName = NewEntity.FirstName + "*" + NewEntity.MiddelName + "*" + NewEntity.LastName;
+            string newNameAr = NewEntity.FirstNameAr + "*" + NewEntity.MiddelNameAr + "*" + NewEntity.LastNameAr;
             if (names[0] != null)
             {
                 if (names[0] != NewEntity.FirstName)
@@ -1555,8 +1555,8 @@ namespace SalamTech.BLL
             changesLog.Add(log_DetailsDto11);
 
 
-            string newName = NewEntity.FirstName + " " + NewEntity.MiddelName + " " + NewEntity.LastName;
-            string newNameAr = NewEntity.FirstNameAr + " " + NewEntity.MiddelNameAr + " " + NewEntity.LastNameAr;
+            string newName = NewEntity.FirstName + "*" + NewEntity.MiddelName + "*" + NewEntity.LastName;
+            string newNameAr = NewEntity.FirstNameAr + "*" + NewEntity.MiddelNameAr + "*" + NewEntity.LastNameAr;
 
 
             NameChanged(newName, "", 1);
@@ -3369,7 +3369,11 @@ namespace SalamTech.BLL
                     {
                         doctorEntity.ProfileStatus = 3;
                     }
-
+                    // the approved document is not saved yet, so the query doesn't return it — append it
+                    DoctorProfileStatusRules.CompleteIfDocumentsUploaded(doctorEntity,
+                        _legalDocumentTypeRepository.Where(t => !t.Csdocumnet).ToList(),
+                        _doctordocumentsRepository.Where(d => d.DoctorId == doctorDocument.DoctorId).ToList()
+                            .Append(doctorDocument));
 
                 }
                 if (change.TableEnumID == (int)EnumChange.HealthEntityGallery)
@@ -3415,9 +3419,9 @@ namespace SalamTech.BLL
                     doctorcert.Year = int.TryParse(yearValue, out var parsedYear) ? parsedYear : (int?)null;
                     var outputEntity = _doctorCertificateRepository.Add(doctorcert);
                     var doctorEntity = _doctorRepository.Get(doc => doc.Id == doctorcert.DoctorId);
-                    if (doctorEntity.ProfileStatus <= 1)
+                    if (doctorEntity.ProfileStatus <= 2)
                     {
-                        doctorEntity.ProfileStatus = 2;
+                        doctorEntity.ProfileStatus = 3;
                     }
 
 

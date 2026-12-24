@@ -28,6 +28,9 @@ namespace SalamTech.BLL.Services
     /// </summary>
     public class DoctorWebhookService : IDoctorWebhookService
     {
+        // Shared singleton token cache: per-instance (scoped) tokens minted a new Zoho token on every request → "too many requests".
+        private readonly SalamTech.BLL.Interfaces.IZohoTokenService _sharedZohoTokenService;
+        private string _lastSharedZohoToken;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILogger<DoctorWebhookService> _logger;
         private readonly SalamTech.DTO.ZohoCRM.ZohoSettings _zohoSettings;
@@ -36,6 +39,7 @@ namespace SalamTech.BLL.Services
         private readonly IZohoProductService _zohoProductService;
         private readonly IRepository<Doctor> _doctorRepository;
         private readonly IRepository<HealthEntity> _healthEntityRepository;
+        private readonly Microsoft.Extensions.DependencyInjection.IServiceScopeFactory _serviceScopeFactory;
         private readonly SemaphoreSlim _tokenRefreshSemaphore = new SemaphoreSlim(1, 1);
         private DateTime _lastTokenRefreshTime = DateTime.MinValue;
         private const string DoctorsEndpoint = "Contacts";
@@ -54,8 +58,12 @@ namespace SalamTech.BLL.Services
             IZohoCrmService zohoCrmService,
             IZohoProductService zohoProductService,
             IRepository<Doctor> doctorRepository,
-            IRepository<HealthEntity> healthEntityRepository)
+            IRepository<HealthEntity> healthEntityRepository,
+            Microsoft.Extensions.DependencyInjection.IServiceScopeFactory serviceScopeFactory = null
+            , SalamTech.BLL.Interfaces.IZohoTokenService sharedZohoTokenService = null)
         {
+            _sharedZohoTokenService = sharedZohoTokenService;
+            _serviceScopeFactory = serviceScopeFactory;
             this._httpClientFactory = httpClientFactory;
             _logger = logger;
             _zohoSettings = zohoOptions?.Value ?? new SalamTech.DTO.ZohoCRM.ZohoSettings();
@@ -84,6 +92,9 @@ namespace SalamTech.BLL.Services
         }
         private async Task<string> GetAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.GetAccessTokenAsync();
+
             // ✅ Quick check without lock - if token is still valid, return immediately
             if (!string.IsNullOrEmpty(_accessToken) && _tokenExpiryTime > DateTime.UtcNow.AddMinutes(10))
                 return _accessToken;
@@ -384,6 +395,9 @@ namespace SalamTech.BLL.Services
 
         public async Task<bool> OnDoctorCreatedAsync(int Id)
         {
+    
+            await PushDoctorToRegistrationModuleAsync(Id);
+
             using var client = await GetAuthenticatedHttpClientAsync();
             int successCount = 0;
             int failCount = 0;
@@ -597,6 +611,108 @@ namespace SalamTech.BLL.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Fatal error during doctor sync to Zoho CRM");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// After a profile update: a doctor with no ZohoId is pushed like a new doctor (OnDoctorCreatedAsync),
+        /// otherwise updated (OnDoctorEditAsync). Only one of the two runs, so the Contact is upserted once.
+        /// Uses a fresh DI scope because the caller does not await it and the request's DbContext may be disposed.
+        /// </summary>
+        public async Task<bool> OnDoctorProfileUpdatedAsync(int Id)
+        {
+            if (_serviceScopeFactory == null)
+            {
+                _logger.LogWarning("CRM sync after profile update skipped for doctor {Id}: no IServiceScopeFactory", Id);
+                return false;
+            }
+
+            try
+            {
+                using var scope = _serviceScopeFactory.CreateScope();
+                var provider = scope.ServiceProvider;
+                var doctorRepository = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+                    .GetRequiredService<IRepository<Doctor>>(provider);
+                var webhookService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+                    .GetRequiredService<IDoctorWebhookService>(provider);
+
+                var registrationService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+                    .GetRequiredService<IZohoRegistrationService>(provider);
+
+                var doctor = await doctorRepository.GetAllAsNoTracking()
+                    .Where(d => d.Id == Id)
+                    .Select(d => new { d.ZohoId, Phone = d.User != null ? d.User.Phone : null })
+                    .FirstOrDefaultAsync();
+
+                if (doctor == null)
+                {
+                    _logger.LogWarning("CRM sync after profile update skipped: doctor {Id} not found", Id);
+                    return false;
+                }
+
+                // CustomModule22: look the doctor up by mobile number (whether or not a ZohoId is stored).
+                //  - not on Zoho → upload it and save the new record id in Doctor.ZohoId
+                //  - on Zoho     → update it and make Doctor.ZohoId point at that record
+                var onZoho = string.IsNullOrWhiteSpace(doctor.Phone)
+                    ? null
+                    : await registrationService.GetDoctorFromZohoByMobileAsync(doctor.Phone);
+
+                string zohoId;
+                if (onZoho == null || string.IsNullOrWhiteSpace(onZoho.Id))
+                {
+                    _logger.LogInformation("Doctor {Id}: mobile {Phone} not found in CustomModule22; uploading", Id, doctor.Phone);
+                    // A stored ZohoId here points at a record that is not on Zoho (deleted / wrong org): it is not
+                    // sent in the upload (that matches on Code / National_ID / Phone_Number) and gets replaced below.
+                    if (!string.IsNullOrWhiteSpace(doctor.ZohoId))
+                        _logger.LogWarning("Doctor {Id}: stored ZohoId {ZohoId} is not on Zoho; it will be replaced by the uploaded record's id", Id, doctor.ZohoId);
+                    zohoId = await registrationService.SyncDoctorToZohoAndSaveZohoIdAsync(Id);
+                }
+                else
+                {
+                    _logger.LogInformation("Doctor {Id}: mobile {Phone} found in CustomModule22 ({ZohoId}); updating", Id, doctor.Phone, onZoho.Id);
+                    zohoId = await registrationService.SyncDoctorToZohoAndSaveZohoIdAsync(Id, onZoho.Id);
+                }
+
+                var registered = !string.IsNullOrWhiteSpace(zohoId);
+                if (!registered)
+                    _logger.LogWarning("CustomModule22 sync after profile update failed for doctor {Id}", Id);
+
+                // Contacts: OnDoctorEditAsync upserts (updates, or creates when missing).
+                var edited = await webhookService.OnDoctorEditAsync(Id);
+                if (!edited)
+                    _logger.LogWarning("Contacts sync after profile update failed for doctor {Id}", Id);
+                return edited && registered;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "CRM sync after profile update failed for doctor {Id}", Id);
+                return false;
+            }
+        }
+
+        /// <summary>Pushes the doctor to Zoho CustomModule22 (ZohoRegistrationService.SyncDoctorsToZohoAsyncId).
+        /// Runs in a fresh DI scope: callers fire OnDoctorCreatedAsync without awaiting, so the request's DbContext may already be gone.</summary>
+        private async Task<bool> PushDoctorToRegistrationModuleAsync(int doctorId)
+        {
+            if (_serviceScopeFactory == null)
+            {
+                _logger.LogWarning("CustomModule22 push skipped for doctor {Id}: no IServiceScopeFactory", doctorId);
+                return false;
+            }
+
+            try
+            {
+                using var scope = _serviceScopeFactory.CreateScope();
+                var registrationService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+                    .GetRequiredService<IZohoRegistrationService>(scope.ServiceProvider);
+                var ok = await registrationService.SyncDoctorsToZohoAsyncId(doctorId);
+                _logger.LogInformation("CustomModule22 push for doctor {Id}: {Result}", doctorId, ok);
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "CustomModule22 push failed for doctor {Id}", doctorId);
                 return false;
             }
         }
@@ -873,6 +989,95 @@ namespace SalamTech.BLL.Services
             }
         }
 
+        /// <summary>True when Zoho rejected the request specifically because the "id" field we sent is invalid
+        /// (e.g. the record was deleted in Zoho, or the stored ZohoRecordId is stale/malformed).</summary>
+        private static bool IsInvalidIdError(string responseContent)
+        {
+            if (string.IsNullOrWhiteSpace(responseContent) || !responseContent.Contains("INVALID_DATA"))
+                return false;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(responseContent);
+                if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                    return false;
+
+                foreach (var item in data.EnumerateArray())
+                {
+                    var code = item.TryGetProperty("code", out var codeEl) ? codeEl.GetString() : null;
+                    if (code != "INVALID_DATA") continue;
+
+                    if (item.TryGetProperty("details", out var details) &&
+                        details.TryGetProperty("api_name", out var apiNameEl) &&
+                        apiNameEl.GetString() == "id")
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall back to a plain substring check if the shape is unexpected
+                return responseContent.Contains("\"api_name\":\"id\"");
+            }
+
+            return false;
+        }
+
+        /// <summary>Reads the Zoho record id Zoho stored the record under from an upsert response.</summary>
+        private static string ExtractUpsertedZohoId(string responseContent)
+        {
+            if (string.IsNullOrWhiteSpace(responseContent))
+                return null;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(responseContent);
+                if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                    return null;
+
+                foreach (var item in data.EnumerateArray())
+                {
+                    var status = item.TryGetProperty("status", out var statusEl) ? statusEl.GetString() : null;
+                    if (status != "success") continue;
+
+                    if (item.TryGetProperty("details", out var details) &&
+                        details.TryGetProperty("id", out var idEl))
+                    {
+                        return idEl.GetString();
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+
+            return null;
+        }
+
+        /// <summary>Persists the Zoho record id for the HealthEntity matching this product's code (the HealthEntity's GUID Code),
+        /// without needing to load its related collections.</summary>
+        private async Task UpdateHealthEntityZohoRecordIdAsync(string productCode, string zohoRecordId)
+        {
+            if (string.IsNullOrWhiteSpace(productCode) || !Guid.TryParse(productCode, out var code))
+                return;
+
+            try
+            {
+                var entity = await _healthEntityRepository.GetAsync(h => h.Code == code);
+                if (entity == null)
+                    return;
+
+                entity.ZohoRecordId = zohoRecordId;
+                _healthEntityRepository.Update(entity, new System.Linq.Expressions.Expression<Func<HealthEntity, object>>[] { e => e.ZohoRecordId });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "⚠️ Failed to persist ZohoRecordId '{ZohoId}' for HealthEntity with code {Code}", zohoRecordId, productCode);
+            }
+        }
+
         public async Task<bool> UpsertProductsBulkAsync(IEnumerable<ZohoProductDto> products)
         {
             if (products == null || !products.Any())
@@ -935,7 +1140,8 @@ namespace SalamTech.BLL.Services
                     };
 
                     // Add ID if exists (for update)
-                    if (!string.IsNullOrWhiteSpace(product.Id))
+                    bool sentWithId = !string.IsNullOrWhiteSpace(product.Id);
+                    if (sentWithId)
                     {
                         productData["id"] = product.Id;
                     }
@@ -960,6 +1166,25 @@ namespace SalamTech.BLL.Services
                     var response = await client.PostAsync(url, content);
                     var responseContent = await response.Content.ReadAsStringAsync();
 
+                    // ✅ A stale/invalid ZohoRecordId stored locally makes Zoho reject the whole upsert.
+                    // Retry once without "id" so the record is matched/created via duplicate_check_fields instead.
+                    if (!response.IsSuccessStatusCode && sentWithId && IsInvalidIdError(responseContent))
+                    {
+                        _logger.LogWarning("⚠️ Stored ZohoRecordId '{Id}' for product {ProductCode} was rejected by Zoho as invalid. Retrying without id.",
+                            product.Id, product.ProductCode);
+
+                        productData.Remove("id");
+                        var retryPayload = new
+                        {
+                            data = new[] { productData },
+                            duplicate_check_fields = new[] { "Product_Code" }
+                        };
+                        var retryContent = new StringContent(JsonSerializer.Serialize(retryPayload), Encoding.UTF8, "application/json");
+                        response = await client.PostAsync(url, retryContent);
+                        responseContent = await response.Content.ReadAsStringAsync();
+                        sentWithId = false;
+                    }
+
                     if (!response.IsSuccessStatusCode)
                     {
                         _logger.LogError("❌ Failed to upsert product {ProductCode}. Status: {Status}, Response: {Response}",
@@ -976,6 +1201,14 @@ namespace SalamTech.BLL.Services
                     }
 
                     _logger.LogInformation("✅ Successfully upserted product: {ProductCode}", product.ProductCode);
+
+                    // Keep the local ZohoRecordId in sync with whatever Zoho actually stored it under
+                    // (new record, or the id was corrected by the no-id retry above).
+                    var returnedId = ExtractUpsertedZohoId(responseContent);
+                    if (!string.IsNullOrWhiteSpace(returnedId) && !string.Equals(returnedId, product.Id, StringComparison.Ordinal))
+                    {
+                        await UpdateHealthEntityZohoRecordIdAsync(product.ProductCode, returnedId);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1160,6 +1393,9 @@ namespace SalamTech.BLL.Services
         /// </summary>
         public async Task<string> RefreshAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.RefreshAfterRejectionAsync(_lastSharedZohoToken);
+
             await _tokenLock.WaitAsync();
             try
             {
@@ -1568,7 +1804,7 @@ namespace SalamTech.BLL.Services
                     Image = doctor.Image,
                     
                     // Status and Stages
-                    DoctorStage = GetDoctorStage(doctor.ProfileStatus),
+                    DoctorStage = GetDoctorStage(doctor.StatusId),
                     LastActivityTime = DateTime.UtcNow
                 };
                 

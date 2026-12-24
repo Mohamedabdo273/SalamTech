@@ -231,6 +231,69 @@ namespace SalamTech.API.Controllers
         }
 
         /// <summary>
+        /// Cleans duplicate schedules in Zoho CustomModule7 (records sharing the same Code).
+        /// Keeps one copy per Code (linked in DB → most bookings → oldest), moves bookings (CustomModule12)
+        /// from the other copies to it, then deletes the other copies.
+        /// dryRun=true (default) only returns the report — call again with dryRun=false to really delete.
+        /// </summary>
+        [HttpPost("cleanup-duplicate-schedules")]
+        [ProducesResponseType(typeof(Response<ZohoScheduleDuplicatesReportDto>), StatusCodes.Status200OK)]
+        public async Task<ActionResult<Response<ZohoScheduleDuplicatesReportDto>>> CleanupDuplicateSchedules([FromQuery] bool dryRun = true)
+        {
+            _logger.LogInformation("CleanupDuplicateSchedules — dryRun={DryRun}", dryRun);
+            var report = await _zohoCrmService.CleanupDuplicateSchedulesAsync(dryRun);
+            var ok = string.IsNullOrWhiteSpace(report.ErrorMessage) && report.Failed == 0;
+
+            return new Response<ZohoScheduleDuplicatesReportDto>
+            {
+                Success = ok,
+                Message = report.ErrorMessage
+                          ?? (dryRun
+                              ? $"Dry run: {report.DuplicateRecords} duplicate records in {report.DuplicateGroups} codes would be deleted"
+                              : $"Deleted {report.Deleted}, failed {report.Failed}, bookings moved {report.BookingsRepointed}"),
+                Data = report,
+                MessageCode = ok ? StatusCodes.Status200OK : StatusCodes.Status500InternalServerError
+            };
+        }
+
+        /// <summary>
+        /// Deletes ALL schedules (CustomModule7) of one clinic from Zoho, by the clinic's Zoho id (CustomModule6).
+        /// repush=true (default): then pushes the clinic's schedules again from the local DB (one clean copy each)
+        /// and moves the clinic's bookings (CustomModule12) to the new schedules.
+        /// dryRun=true (default) only returns the report — call again with dryRun=false to really delete.
+        /// </summary>
+        [HttpPost("delete-clinic-schedules")]
+        [ProducesResponseType(typeof(Response<ZohoClinicSchedulesDeleteReportDto>), StatusCodes.Status200OK)]
+        public async Task<ActionResult<Response<ZohoClinicSchedulesDeleteReportDto>>> DeleteClinicSchedules(
+            [FromQuery] string clinicZohoId,
+            [FromQuery] bool dryRun = true,
+            [FromQuery] bool repush = true)
+        {
+            if (string.IsNullOrWhiteSpace(clinicZohoId))
+                return BadRequest(new Response<ZohoClinicSchedulesDeleteReportDto>
+                {
+                    Success = false,
+                    Message = "clinicZohoId is required",
+                    MessageCode = StatusCodes.Status400BadRequest
+                });
+
+            _logger.LogInformation("DeleteClinicSchedules — clinic={Clinic}, dryRun={DryRun}, repush={Repush}", clinicZohoId, dryRun, repush);
+            var report = await _zohoCrmService.DeleteClinicSchedulesFromZohoAsync(clinicZohoId.Trim(), dryRun, repush);
+            var ok = string.IsNullOrWhiteSpace(report.ErrorMessage) && report.Failed == 0;
+
+            return new Response<ZohoClinicSchedulesDeleteReportDto>
+            {
+                Success = ok,
+                Message = report.ErrorMessage
+                          ?? (dryRun
+                              ? $"Dry run: {report.Found} schedules would be deleted ({report.BookingsLinked} bookings linked)"
+                              : $"Deleted {report.Deleted}, failed {report.Failed}, re-pushed {report.Repushed}, bookings moved {report.BookingsRepointed}"),
+                Data = report,
+                MessageCode = ok ? StatusCodes.Status200OK : StatusCodes.Status500InternalServerError
+            };
+        }
+
+        /// <summary>
         /// Pulls all schedules from Zoho CustomModule7 and creates/updates local
         /// DoctorWorkingDay + DoctorWorkingDayTime records.
         /// Match key: ZohoScheduleId (primary) → Code/Name (fallback).
@@ -598,7 +661,6 @@ namespace SalamTech.API.Controllers
         [ProducesResponseType(typeof(Response<object>), StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<Response<object>>> ImportDoctorCertificates([FromForm] string zohold)
         {
-            // Support both route param and Zoho webhook form-data body param
             try
             {
                 if (string.IsNullOrWhiteSpace(zohold))
@@ -1060,7 +1122,7 @@ namespace SalamTech.API.Controllers
 
 
         /// <param name="webhookData">Webhook data from Zoho</param>
-        [HttpPost("webhook/doctor")]
+        [HttpPost("DoctorRegisteration/doctor")]
         public async Task<IActionResult> DoctorWebhook([FromForm] ZohoWebhookDto webhookData)
         {
             try

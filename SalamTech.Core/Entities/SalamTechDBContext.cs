@@ -48,6 +48,7 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<HealthEntityWorkingDay> HealthEntityWorkingDays { get; set; }
         public virtual DbSet<HealthEntityWorkingDayTime> HealthEntityWorkingDayTimes { get; set; }
         public virtual DbSet<HospitalDepartment> HospitalDepartments { get; set; }
+        public virtual DbSet<HospitalBranch> HospitalBranches { get; set; }
         public virtual DbSet<LegalDocumentType> LegalDocumentTypes { get; set; }
         public virtual DbSet<MaritalStatue> MaritalStatues { get; set; }
         public virtual DbSet<MedicalExaminationType> MedicalExaminationTypes { get; set; }
@@ -57,6 +58,7 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<MilitaryStatus> MilitaryStatuses { get; set; }
         public virtual DbSet<Occupation> Occupations { get; set; }
         public virtual DbSet<Patient> Patients { get; set; }
+        public virtual DbSet<PatientQueueTicket> PatientQueueTickets { get; set; }
         public virtual DbSet<PatientAccount> PatientAccounts { get; set; }
         public virtual DbSet<PatientRelationshipType> PatientRelationshipTypes { get; set; }
         public virtual DbSet<PatientEmr> PatientEmrs { get; set; }
@@ -68,6 +70,27 @@ namespace SalamTech.Core.Entities
         public virtual DbSet<PatientMedicineAllergy> PatientMedicineAllergies { get; set; }
         public virtual DbSet<PatientWallet> PatientWallets { get; set; }
         public virtual DbSet<PaymentType> PaymentTypes { get; set; }
+        public virtual DbSet<Supplier> Suppliers { get; set; }
+        public virtual DbSet<InventoryItem> InventoryItems { get; set; }
+        public virtual DbSet<StockBalance> StockBalances { get; set; }
+        public virtual DbSet<PurchaseOrder> PurchaseOrders { get; set; }
+        public virtual DbSet<PurchaseOrderItem> PurchaseOrderItems { get; set; }
+        public virtual DbSet<PurchaseRequest> PurchaseRequests { get; set; }
+        public virtual DbSet<PurchaseRequestItem> PurchaseRequestItems { get; set; }
+        public virtual DbSet<SupplierQuotation> SupplierQuotations { get; set; }
+        public virtual DbSet<SupplierQuotationItem> SupplierQuotationItems { get; set; }
+        public virtual DbSet<GoodsReceipt> GoodsReceipts { get; set; }
+        public virtual DbSet<GoodsReceiptItem> GoodsReceiptItems { get; set; }
+        public virtual DbSet<CashReceipt> CashReceipts { get; set; }
+        public virtual DbSet<StockMovement> StockMovements { get; set; }
+        public virtual DbSet<SupplierInvoice> SupplierInvoices { get; set; }
+        public virtual DbSet<SupplierPayment> SupplierPayments { get; set; }
+        public virtual DbSet<Employee> Employees { get; set; }
+        public virtual DbSet<Attendance> Attendances { get; set; }
+        public virtual DbSet<LeaveRequest> LeaveRequests { get; set; }
+        public virtual DbSet<PayrollSlip> PayrollSlips { get; set; }
+        public virtual DbSet<ExpenseTransaction> ExpenseTransactions { get; set; }
+        public virtual DbSet<ClinicServicePrice> ClinicServicePrices { get; set; }
         public virtual DbSet<SeniorityLevel> SeniorityLevels { get; set; }
         public virtual DbSet<Service> Services { get; set; }
         public virtual DbSet<ServicePhase2> ServicePhase2s { get; set; }
@@ -1743,6 +1766,492 @@ namespace SalamTech.Core.Entities
             modelBuilder.Entity<HospitalDepartment>(entity =>
             {
                 entity.ToTable("HospitalDepartment");
+            });
+
+            modelBuilder.Entity<HospitalBranch>(entity =>
+            {
+                entity.ToTable("HospitalBranch");
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.City)
+                      .WithMany()
+                      .HasForeignKey(d => d.CityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.Area)
+                      .WithMany()
+                      .HasForeignKey(d => d.AreaId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PatientQueueTicket>(entity =>
+            {
+                entity.ToTable("PatientQueueTicket");
+
+                entity.Property(e => e.QueuePosition).HasColumnType("decimal(18, 4)");
+
+                entity.HasIndex(e => new { e.HealthEntityId, e.HealthEntityDoctorId, e.QueueDate, e.QueuePosition })
+                      .HasDatabaseName("IX_PatientQueueTicket_Queue");
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.HospitalDepartment)
+                      .WithMany()
+                      .HasForeignKey(d => d.HospitalDepartmentId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.HealthEntityDoctor)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityDoctorId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.Patient)
+                      .WithMany()
+                      .HasForeignKey(d => d.PatientId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.PatientAppointment)
+                      .WithMany()
+                      .HasForeignKey(d => d.PatientAppointmentId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<Supplier>(entity =>
+            {
+                entity.ToTable("Supplier");
+
+                entity.HasOne(d => d.Doctor)
+                      .WithMany()
+                      .HasForeignKey(d => d.DoctorId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<InventoryItem>(entity =>
+            {
+                entity.ToTable("InventoryItem");
+
+                entity.Property(e => e.Sku).HasMaxLength(50);
+                entity.Property(e => e.Unit).HasMaxLength(50);
+                entity.Property(e => e.UnitAr).HasMaxLength(50);
+                entity.Property(e => e.PurchasePrice).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.ReorderQuantity).HasColumnType("decimal(18, 2)");
+
+                entity.HasIndex(e => new { e.DoctorId, e.Sku })
+                      .HasDatabaseName("IX_InventoryItem_Doctor_Sku");
+
+                entity.HasOne(d => d.Doctor)
+                      .WithMany()
+                      .HasForeignKey(d => d.DoctorId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<StockBalance>(entity =>
+            {
+                entity.ToTable("StockBalance");
+
+                entity.Property(e => e.Quantity).HasColumnType("decimal(18, 2)");
+
+                entity.HasIndex(e => new { e.HealthEntityId, e.InventoryItemId })
+                      .IsUnique()
+                      .HasDatabaseName("UQ_StockBalance_Entity_Item");
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.InventoryItem)
+                      .WithMany()
+                      .HasForeignKey(d => d.InventoryItemId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PurchaseOrder>(entity =>
+            {
+                entity.ToTable("PurchaseOrder");
+
+                entity.HasOne(d => d.Supplier)
+                      .WithMany()
+                      .HasForeignKey(d => d.SupplierId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.CreatedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.CreatedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PurchaseOrderItem>(entity =>
+            {
+                entity.ToTable("PurchaseOrderItem");
+
+                entity.Property(e => e.Quantity).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.UnitPrice).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.ReceivedQuantity).HasColumnType("decimal(18, 2)");
+
+                entity.HasOne(d => d.PurchaseOrder)
+                      .WithMany(p => p.PurchaseOrderItems)
+                      .HasForeignKey(d => d.PurchaseOrderId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.InventoryItem)
+                      .WithMany()
+                      .HasForeignKey(d => d.InventoryItemId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PurchaseRequest>(entity =>
+            {
+                entity.ToTable("PurchaseRequest");
+
+                entity.HasIndex(e => new { e.HealthEntityId, e.Status })
+                      .HasDatabaseName("IX_PurchaseRequest_Entity_Status");
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.RequestedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.RequestedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.ReviewedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.ReviewedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PurchaseRequestItem>(entity =>
+            {
+                entity.ToTable("PurchaseRequestItem");
+
+                entity.Property(e => e.Quantity).HasColumnType("decimal(18, 2)");
+
+                entity.HasOne(d => d.PurchaseRequest)
+                      .WithMany(p => p.PurchaseRequestItems)
+                      .HasForeignKey(d => d.PurchaseRequestId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.InventoryItem)
+                      .WithMany()
+                      .HasForeignKey(d => d.InventoryItemId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<SupplierQuotation>(entity =>
+            {
+                entity.ToTable("SupplierQuotation");
+
+                entity.Property(e => e.SupplierReference).HasMaxLength(100);
+
+                entity.HasOne(d => d.PurchaseRequest)
+                      .WithMany(p => p.SupplierQuotations)
+                      .HasForeignKey(d => d.PurchaseRequestId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.Supplier)
+                      .WithMany()
+                      .HasForeignKey(d => d.SupplierId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.CreatedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.CreatedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<SupplierQuotationItem>(entity =>
+            {
+                entity.ToTable("SupplierQuotationItem");
+
+                entity.Property(e => e.Quantity).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.UnitPrice).HasColumnType("decimal(18, 2)");
+
+                entity.HasOne(d => d.SupplierQuotation)
+                      .WithMany(p => p.SupplierQuotationItems)
+                      .HasForeignKey(d => d.SupplierQuotationId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.InventoryItem)
+                      .WithMany()
+                      .HasForeignKey(d => d.InventoryItemId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<GoodsReceipt>(entity =>
+            {
+                entity.ToTable("GoodsReceipt");
+
+                entity.Property(e => e.SupplierDeliveryNumber).HasMaxLength(100);
+
+                entity.HasOne(d => d.PurchaseOrder)
+                      .WithMany()
+                      .HasForeignKey(d => d.PurchaseOrderId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.ReceivedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.ReceivedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<GoodsReceiptItem>(entity =>
+            {
+                entity.ToTable("GoodsReceiptItem");
+
+                entity.Property(e => e.Quantity).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.UnitPrice).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.BatchNumber).HasMaxLength(100);
+
+                entity.HasOne(d => d.GoodsReceipt)
+                      .WithMany(p => p.GoodsReceiptItems)
+                      .HasForeignKey(d => d.GoodsReceiptId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.PurchaseOrderItem)
+                      .WithMany()
+                      .HasForeignKey(d => d.PurchaseOrderItemId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.InventoryItem)
+                      .WithMany()
+                      .HasForeignKey(d => d.InventoryItemId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<CashReceipt>(entity =>
+            {
+                entity.ToTable("CashReceipt");
+
+                entity.Property(e => e.Amount).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.ReceiptNumber).HasMaxLength(100);
+                entity.Property(e => e.PaymentMethod).HasMaxLength(50);
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.CreatedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.CreatedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<StockMovement>(entity =>
+            {
+                entity.ToTable("StockMovement");
+
+                entity.Property(e => e.Quantity).HasColumnType("decimal(18, 2)");
+
+                entity.HasIndex(e => new { e.HealthEntityId, e.InventoryItemId, e.MovementDate })
+                      .HasDatabaseName("IX_StockMovement_Entity_Item");
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.InventoryItem)
+                      .WithMany()
+                      .HasForeignKey(d => d.InventoryItemId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.Property(e => e.PatientName).HasMaxLength(200);
+                entity.Property(e => e.PrescriptionNumber).HasMaxLength(100);
+
+                entity.HasOne(d => d.Patient)
+                      .WithMany()
+                      .HasForeignKey(d => d.PatientId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.CreatedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.CreatedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.GoodsReceipt)
+                      .WithMany()
+                      .HasForeignKey(d => d.GoodsReceiptId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<SupplierInvoice>(entity =>
+            {
+                entity.ToTable("SupplierInvoice");
+
+                entity.Property(e => e.TotalAmount).HasColumnType("decimal(18, 2)");
+
+                entity.HasIndex(e => new { e.SupplierId, e.Status })
+                      .HasDatabaseName("IX_SupplierInvoice_Supplier");
+
+                entity.HasOne(d => d.Supplier)
+                      .WithMany()
+                      .HasForeignKey(d => d.SupplierId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.PurchaseOrder)
+                      .WithMany()
+                      .HasForeignKey(d => d.PurchaseOrderId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.GoodsReceipt)
+                      .WithMany()
+                      .HasForeignKey(d => d.GoodsReceiptId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<SupplierPayment>(entity =>
+            {
+                entity.ToTable("SupplierPayment");
+
+                entity.Property(e => e.Amount).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.PaymentMethod).HasMaxLength(50);
+                entity.Property(e => e.ReferenceNumber).HasMaxLength(100);
+
+                entity.HasOne(d => d.SupplierInvoice)
+                      .WithMany(p => p.SupplierPayments)
+                      .HasForeignKey(d => d.SupplierInvoiceId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<Employee>(entity =>
+            {
+                entity.ToTable("Employee");
+
+                entity.Property(e => e.BaseSalary).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.InsuranceSalary).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.EmployeeCode).HasMaxLength(50);
+                entity.Property(e => e.NationalId).HasMaxLength(20);
+                entity.Property(e => e.InsuranceNumber).HasMaxLength(50);
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.User)
+                      .WithMany()
+                      .HasForeignKey(d => d.UserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<Attendance>(entity =>
+            {
+                entity.ToTable("Attendance");
+
+                entity.HasIndex(e => new { e.EmployeeId, e.AttendanceDate })
+                      .IsUnique()
+                      .HasDatabaseName("UQ_Attendance_Employee_Date");
+
+                entity.HasOne(d => d.Employee)
+                      .WithMany()
+                      .HasForeignKey(d => d.EmployeeId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<LeaveRequest>(entity =>
+            {
+                entity.ToTable("LeaveRequest");
+
+                entity.HasIndex(e => new { e.EmployeeId, e.Status })
+                      .HasDatabaseName("IX_LeaveRequest_Employee_Status");
+
+                entity.HasOne(d => d.Employee)
+                      .WithMany()
+                      .HasForeignKey(d => d.EmployeeId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.ReviewedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.ReviewedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PayrollSlip>(entity =>
+            {
+                entity.ToTable("PayrollSlip");
+
+                entity.Property(e => e.BaseSalary).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.AutoDeductionAmount).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.ExtraDeductions).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.NetSalary).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.InsuranceEmployeeShare).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.InsuranceEmployerShare).HasColumnType("decimal(18, 2)");
+
+                entity.HasIndex(e => new { e.EmployeeId, e.Year, e.Month })
+                      .IsUnique()
+                      .HasDatabaseName("UQ_PayrollSlip_Employee_Month_Year");
+
+                entity.HasOne(d => d.Employee)
+                      .WithMany()
+                      .HasForeignKey(d => d.EmployeeId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<ExpenseTransaction>(entity =>
+            {
+                entity.ToTable("ExpenseTransaction");
+
+                entity.Property(e => e.Amount).HasColumnType("decimal(18, 2)");
+                entity.Property(e => e.ReceiptNumber).HasMaxLength(100);
+                entity.Property(e => e.PaymentMethod).HasMaxLength(50);
+
+                entity.HasIndex(e => new { e.HealthEntityId, e.ExpenseDate })
+                      .HasDatabaseName("IX_ExpenseTransaction_Entity_Date");
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.CreatedByUser)
+                      .WithMany()
+                      .HasForeignKey(d => d.CreatedByUserId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<ClinicServicePrice>(entity =>
+            {
+                entity.ToTable("ClinicServicePrice");
+
+                entity.Property(e => e.Name).HasMaxLength(300);
+                entity.Property(e => e.NameAr).HasMaxLength(300);
+                entity.Property(e => e.Description).HasMaxLength(1000);
+                entity.Property(e => e.DescriptionAr).HasMaxLength(1000);
+                entity.Property(e => e.Price).HasColumnType("decimal(18, 2)");
+
+                entity.HasIndex(e => new { e.DoctorId, e.HealthEntityId, e.IsActive })
+                      .HasDatabaseName("IX_ClinicServicePrice_Doctor_Entity");
+
+                entity.HasOne(d => d.Doctor)
+                      .WithMany()
+                      .HasForeignKey(d => d.DoctorId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(d => d.HealthEntity)
+                      .WithMany()
+                      .HasForeignKey(d => d.HealthEntityId)
+                      .OnDelete(DeleteBehavior.Restrict);
             });
 
             modelBuilder.Entity<Hospital_Owner>(entity =>

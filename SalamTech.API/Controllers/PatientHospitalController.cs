@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SalamTech.BLL;
 using SalamTech.BLL.Interfaces;
 using SalamTech.DTO.Hospital;
 using SalamTech.DTO.Patient;
+using System;
 using System.Threading.Tasks;
 
 namespace SalamTech.API.Controllers
@@ -27,50 +29,66 @@ namespace SalamTech.API.Controllers
         /// </summary>
         [Route("[action]")]
         [HttpGet]
-        public async Task<IActionResult> GetAllHospitals(string searchByName = null, int? cityId = null, int? areaId = null)
+        public async Task<IActionResult> GetAllHospitals(string searchByName = null, int? cityId = null, int? areaId = null, int? specialistId = null)
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var response = await _hospitalBLL.GetAllHospitalsAsync(lang, cityId, areaId, searchByName);
+            var response = await _hospitalBLL.GetAllHospitalsAsync(lang, cityId, areaId, searchByName, specialistId);
             if (response.Success) return Ok(response);
             return BadRequest(response);
         }
 
         /// <summary>
-        /// Step 2 — Patient picks a hospital → get its clinics
+        /// Step 2 — Get all doctors in a hospital
         /// </summary>
         [Route("[action]")]
         [HttpGet]
-        public async Task<IActionResult> GetHospitalClinics(int hospitalId)
+        public async Task<IActionResult> GetHospitalDoctors(int hospitalId, int? specialistId = null, string searchByDoctorName = null)
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var response = await _hospitalBLL.GetHospitalClinicListAsync(hospitalId, lang);
+            var response = await _hospitalBLL.GetHospitalDoctorsAsync(hospitalId, lang, specialistId, searchByDoctorName);
             if (response.Success) return Ok(response);
             return BadRequest(response);
         }
 
         /// <summary>
-        /// Step 3 — Patient picks a clinic → get its doctors (optional: filter by specialistId)
+        /// Step 3 — Get clinics for a specific doctor
         /// </summary>
         [Route("[action]")]
         [HttpGet]
-        public async Task<IActionResult> GetClinicDoctors(int clinicId, int? specialistId = null)
+        public async Task<IActionResult> GetClinicByDoctorId(int doctorId)
         {
             var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var response = await _doctorBLL.GetDoctorByClinicId(clinicId, lang, specialistId, true);
+            var response = await _hospitalBLL.GetClinicByDoctorIdAsync(doctorId, lang);
             if (response.Success) return Ok(response);
             return BadRequest(response);
         }
 
         /// <summary>
-        /// Step 4 — Patient picks a doctor → get their profile + schedule (working days/times + fees)
+        /// Step 4 — Get doctor profile by doctorId
         /// </summary>
         [Route("[action]")]
         [HttpGet]
-        public async Task<IActionResult> GetDoctorProfile(int doctorId, int clinicId)
+        public async Task<IActionResult> GetDoctorProfile(int doctorId)
         {
-            var userId = GetUserIdFromToken();
+            var userIdStr = GetUserIdFromToken();
+            var userId = int.TryParse(userIdStr, out var uid) ? uid : 0;
             var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var response = await _doctorBLL.GetDoctorProfileByDoctorIdAndClinicID(doctorId, clinicId, int.Parse(userId), lang);
+            var response = await _doctorBLL.GetDoctorProfileByDoctorId(doctorId, userId, lang);
+            if (response.Success) return Ok(response);
+            return BadRequest(response);
+        }
+
+        /// <summary>
+        /// Get available time slots for a clinic on a specific day
+        /// Same logic as GetClinicSchedualByClinicDayId — respects MaxNoOfPatients vs booked count
+        /// </summary>
+        [Route("[action]")]
+        [HttpGet]
+        public async Task<IActionResult> GetClinicTimeSlots(int healthEntityId, int dayId, DateTime? bookDate = null)
+        {
+            var lang = Request.Path.ToUriComponent().Split('/')[2];
+            var date = bookDate ?? DateTime.Today;
+            var response = await _hospitalBLL.GetClinicTimeSlotsAsync(healthEntityId, dayId, date, lang);
             if (response.Success) return Ok(response);
             return BadRequest(response);
         }
@@ -83,9 +101,18 @@ namespace SalamTech.API.Controllers
         [HttpPost]
         public async Task<IActionResult> CreateAppointment([FromBody] CreatePatientAppointmentDto dto)
         {
-            var userId = GetUserIdFromToken();
+            var userIdStr = GetUserIdFromToken();
+            if (!int.TryParse(userIdStr, out var userId))
+            {
+                return Unauthorized(new BaseResponse
+                {
+                    MessageCode = StatusCodes.Status401Unauthorized,
+                    Message = "Missing or invalid Authorization token"
+                });
+            }
+
             var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var response = await _patientBLL.CreatePatientAppointment(dto, int.Parse(userId), lang);
+            var response = await _patientBLL.CreatePatientAppointment(dto, userId, lang);
             if (response.Success) return Ok(response);
             return BadRequest(response);
         }

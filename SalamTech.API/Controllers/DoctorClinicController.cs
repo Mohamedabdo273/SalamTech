@@ -34,9 +34,10 @@ namespace SalamTech.API.Controllers
         private readonly IDoctorWebhookService _doctorWebhookService;
         private readonly IConfiguration _configuration;
         private readonly IZohoRegistrationService _zohoRegistrationService;
+        private readonly IZohoProductService _HealthEntityProducr;
         private readonly ILogger<DoctorClinicController> _logger;
 
-        public DoctorClinicController(IDoctorBLL doctorBLL, IHealthEntityBLL healthEntityBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration, IZohoRegistrationService zohoRegistrationService, ILogger<DoctorClinicController> logger)
+        public DoctorClinicController(IZohoProductService HealthEntityProducr,IDoctorBLL doctorBLL, IHealthEntityBLL healthEntityBLL, IDoctorWebhookService doctorWebhookService, IConfiguration configuration, IZohoRegistrationService zohoRegistrationService, ILogger<DoctorClinicController> logger)
         {
 
             _doctorBLL = doctorBLL;
@@ -45,6 +46,9 @@ namespace SalamTech.API.Controllers
             _configuration = configuration;
             _zohoRegistrationService = zohoRegistrationService;
             _logger = logger;
+            _HealthEntityProducr = HealthEntityProducr;
+
+
 
         }
         /// <summary>
@@ -62,12 +66,38 @@ namespace SalamTech.API.Controllers
             {
 
 
+                var userId = GetUserIdFromToken();
+                if (!int.TryParse(userId, out var userIdValue))
+                {
+                    return Unauthorized(new BaseResponse
+                    {
+                        Message = "Unauthorized — send the doctor's Bearer token",
+                        MessageCode = StatusCodes.Status401Unauthorized,
+                        Sucess = false
+                    });
+                }
+
                 ReSizeImage reSizeImage = new Helper.ReSizeImage();
                 var imageValidation = reSizeImage.CheckImageSizeExtension(clinicLogo.FileName, clinicLogo.Length);
                 if (imageValidation == null)
                 {
-                    var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
-                    var imageUrl = await UploadImageToBlobAsync(imageResize, "Doctor/Clinic");
+                    string imageUrl;
+                    try
+                    {
+                        var imageResize = reSizeImage.ResizeImage(Image.Load(clinicLogo.OpenReadStream()), 700, 700);
+                        imageUrl = await UploadImageToBlobAsync(imageResize, "Doctor/Clinic");
+                    }
+                    catch (Exception ex)
+                    {
+                        // A file that isn't a readable image (or a storage failure) used to surface as a bare 500.
+                        _logger.LogError(ex, "CreateDoctorClinic: clinic logo could not be processed/uploaded ({File})", clinicLogo.FileName);
+                        return BadRequest(new BaseResponse
+                        {
+                            Message = "The clinic logo could not be read or uploaded. Send a valid JPG/PNG image.",
+                            MessageCode = StatusCodes.Status406NotAcceptable,
+                            Sucess = false
+                        });
+                    }
                     if (string.IsNullOrWhiteSpace(imageUrl))
                     {
                         return StatusCode(StatusCodes.Status500InternalServerError,
@@ -79,21 +109,23 @@ namespace SalamTech.API.Controllers
                             });
                     }
 
-                    var userId = GetUserIdFromToken();
-                    var response = await _doctorBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, int.Parse(userId), imageUrl, healthEntityTypeEnum, false);
+                    var response = await _doctorBLL.CreateDoctorHealthEntity(createHealthEntityDoctorDto, userIdValue, imageUrl, healthEntityTypeEnum, false);
                     if (response != null)
                     {
                         if (response.Success)
                         {
-                            // Trigger webhook to sync health entity to Zoho
-                            if (response.Data?.ClinicId > 0)
+                            // Zoho sync (not for a repeated request: the first one already did). The clinic is already saved:
+                            // a Zoho failure must never turn this into a 500 — the app would retry and create the clinic again.
+                            if (response.Data?.ClinicId > 0 && !response.Data.AlreadyCreated)
                             {
-                                await _doctorWebhookService.OnHealthEntityCreatedAsync(response.Data.ClinicId);
+                                var clinicId = response.Data.ClinicId;
+                                try { await _doctorWebhookService.OnHealthEntityCreatedAsync(clinicId); }
+                                catch (Exception ex) { _logger.LogError(ex, "Zoho Products sync failed for clinicId={Id}", clinicId); }
 
                                 _ = Task.Run(async () =>
                                 {
-                                    try { await _zohoRegistrationService.PushClinicToZohoAsync(response.Data.ClinicId); }
-                                    catch (Exception ex) { _logger.LogError(ex, "Zoho clinic push failed for clinicId={Id}", response.Data.ClinicId); }
+                                    try { await _zohoRegistrationService.PushClinicToZohoAsync(clinicId); }
+                                    catch (Exception ex) { _logger.LogError(ex, "Zoho clinic push failed for clinicId={Id}", clinicId); }
                                 });
                             }
                             return Ok(response);
@@ -158,7 +190,17 @@ namespace SalamTech.API.Controllers
             setCulture(Request.Path.ToUriComponent());
 
             var userId = GetUserIdFromToken();
-            var response = await _doctorBLL.CreateExtraInfoInDoctorHealthEntity(createExtraInfoInHealthEntityDto, int.Parse(userId));
+            if (!int.TryParse(userId, out var userIdValue))
+            {
+                // No / invalid Bearer token: int.Parse(null) used to throw → 500.
+                return Unauthorized(new BaseResponse
+                {
+                    Message = "Unauthorized — send the doctor's Bearer token",
+                    MessageCode = StatusCodes.Status401Unauthorized,
+                    Sucess = false
+                });
+            }
+            var response = await _doctorBLL.CreateExtraInfoInDoctorHealthEntity(createExtraInfoInHealthEntityDto, userIdValue);
             if (response != null)
             {
                 if (response.Success)
@@ -508,7 +550,11 @@ namespace SalamTech.API.Controllers
 
                     if (response.Success)
                     {
+
+                        _ = _HealthEntityProducr.UploadHealthEntityToZohoAsync((int)response.Data.ClinicId);
+
                         return Ok(response);
+                       
                     }
                     else
                     {
@@ -533,10 +579,13 @@ namespace SalamTech.API.Controllers
             {
                 var response = await _doctorBLL.UpdateDoctorHealthEntity(updateHealthEntityDoctorDto, null, lang, Convert.ToInt32(userId));
 
-
                 if (response.Success)
                 {
+
+                    _ = _HealthEntityProducr.UploadHealthEntityToZohoAsync((int)response.Data.ClinicId);
+
                     return Ok(response);
+                    
                 }
                 else
                 {
@@ -553,8 +602,45 @@ namespace SalamTech.API.Controllers
 
 
 
+        /// <summary>
+        /// Uploads a clinic (HealthEntity) to Zoho CRM Products — same push UpdateDoctorClinic does after saving.
+        /// Returns the Zoho Product id.
+        /// </summary>
+        /// <param name="clinicId">The clinic's HealthEntity id</param>
+        [Route("[action]")]
+        [HttpPost]
+        public async Task<IActionResult> OnHealthEntityCreate(int clinicId)
+            {
+            setCulture(Request.Path.ToUriComponent());
+
+            if (clinicId <= 0)
+                return BadRequest(new BaseResponse { Message = "clinicId is required", MessageCode = StatusCodes.Status400BadRequest, Sucess = false });
+
+            try
+            {
+                var zohoProductId = await _HealthEntityProducr.UploadHealthEntityToZohoAsync(clinicId);
+                if (string.IsNullOrWhiteSpace(zohoProductId))
+                {
+                    return BadRequest(new BaseResponse
+                    {
+                        Message = $"Clinic {clinicId} was not uploaded to Zoho (not found or Zoho rejected it) — check the logs",
+                        MessageCode = StatusCodes.Status400BadRequest,
+                        Sucess = false
+                    });
+                }
+
+                return Ok(new { Success = true, MessageCode = StatusCodes.Status200OK, Message = "Clinic uploaded to Zoho", Data = new { ClinicId = clinicId, ZohoProductId = zohoProductId } });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "OnHealthEntityCreate failed for clinicId={Id}", clinicId);
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new BaseResponse { Message = ex.Message, MessageCode = StatusCodes.Status500InternalServerError, Sucess = false });
+            }
+        }
+
         ///// <summary>
-        /////  Update Clinic 
+        /////  Update Clinic
         ///// </summary>
         ///// <param name="updateHealthEntityDoctorDto"></param>
         ///// <param name="clinicLogo"></param>
@@ -1001,6 +1087,8 @@ namespace SalamTech.API.Controllers
         {
             setCulture(Request.Path.ToUriComponent());
             var userId = GetUserIdFromToken();
+            if (!int.TryParse(userId, out _))
+                return Unauthorized(new BaseResponse { Message = "Doctor token is required", MessageCode = StatusCodes.Status401Unauthorized, Sucess = false });
 
             if (createDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId != null && createDoctorClinicWorkingSchedualDto.MedicalExaminationTypeId.Value != 0)
             {
@@ -1210,7 +1298,13 @@ namespace SalamTech.API.Controllers
             var response = await _doctorBLL.UpdateDoctorClinicSchedual(updateDoctorClinicWorkingSchedualDto, userId);
 
             if (response.Success)
+            {
+                // Push this clinic's schedules to Zoho CRM (CustomModule7 - Schedule Registration)
+                if (updateDoctorClinicWorkingSchedualDto.ClinicId.HasValue)
+                    _ = _zohoRegistrationService.PushClinicSchedulesToZohoAsync(updateDoctorClinicWorkingSchedualDto.ClinicId.Value);
+
                 return Ok(response);
+            }
             else
                 return BadRequest(response);
         }
@@ -1300,7 +1394,7 @@ namespace SalamTech.API.Controllers
         {
             setCulture(Request.Path.ToUriComponent());
             var lang = Request.Path.ToUriComponent().Split('/')[2];
-            var response = await _doctorBLL.GetDoctorClinicSchedualByClinicDayId(clinicSchedualInputDto.ClinicId, clinicSchedualInputDto.DayId, clinicSchedualInputDto.MedicalExaminationTypeId ?? 0, clinicSchedualInputDto.BookDate, lang);
+            var response = await _doctorBLL.GetDoctorClinicSchedualByClinicDayId(clinicSchedualInputDto.ClinicId, clinicSchedualInputDto.DayId, clinicSchedualInputDto.MedicalExaminationTypeId ?? 0, clinicSchedualInputDto.BookDate, lang, clinicSchedualInputDto.DoctorId);
 
             if (response.Success)
             {

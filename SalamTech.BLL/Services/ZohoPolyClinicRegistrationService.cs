@@ -32,6 +32,9 @@ namespace SalamTech.BLL.Services
     /// </summary>
     public class ZohoPolyClinicRegistrationService : IZohoPolyClinicRegistrationService
     {
+        // Shared singleton token cache: per-instance (scoped) tokens minted a new Zoho token on every request → "too many requests".
+        private readonly SalamTech.BLL.Interfaces.IZohoTokenService _sharedZohoTokenService;
+        private string _lastSharedZohoToken;
         private readonly ILogger<ZohoPolyClinicRegistrationService> _logger;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IConfiguration _configuration;
@@ -229,8 +232,10 @@ namespace SalamTech.BLL.Services
             IRepository<Gender> genderRepository,
             IRepository<LegalDocumentType> legalDocumentTypeRepository,
             IRepository<DoctorSubSpecialist> doctorSubSpecialistRepository,
-            IDoctorBLL doctorBLL)
+            IDoctorBLL doctorBLL
+            , SalamTech.BLL.Interfaces.IZohoTokenService sharedZohoTokenService = null)
         {
+            _sharedZohoTokenService = sharedZohoTokenService;
             _logger = logger;
             _httpClientFactory = httpClientFactory;
             _configuration = configuration;
@@ -1206,6 +1211,9 @@ namespace SalamTech.BLL.Services
         /// <inheritdoc />
         public async Task<string> RefreshAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.RefreshAfterRejectionAsync(_lastSharedZohoToken);
+
             // Force token re-fetch by clearing cached value
             _sharedAccessToken = null;
             return await GetAccessTokenAsync();
@@ -2178,6 +2186,9 @@ namespace SalamTech.BLL.Services
 
         private async Task<string> GetAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.GetAccessTokenAsync();
+
             if (!string.IsNullOrEmpty(_sharedAccessToken) && _sharedTokenExpiryTime > DateTime.UtcNow.AddMinutes(1))
                 return _sharedAccessToken;
 

@@ -92,6 +92,11 @@ namespace SalamTech.API
                 options.MultipartBodyLengthLimit = 104857600; // 100 MB
             });
             services.AddHttpClient(); // Add this line for IHttpClientFactory
+
+            // Every IHttpClientFactory.CreateClient() call: retry Zoho API calls once on 401 INVALID_TOKEN with a fresh token
+            services.AddTransient<SalamTech.BLL.Services.ZohoInvalidTokenRetryHandler>();
+            services.AddHttpClient(Microsoft.Extensions.Options.Options.DefaultName)
+                .AddHttpMessageHandler<SalamTech.BLL.Services.ZohoInvalidTokenRetryHandler>();
             services.AddHttpContextAccessor();
             services.AddTransient<INotificationService, NotificationService>();
             services.AddHttpClient<FcmSender>();
@@ -137,10 +142,19 @@ namespace SalamTech.API
             services.AddScoped<IHealthEntityBLL, HealthEntityBLL>();
             services.AddScoped<IHospitalBLL, HospitalBLL>();
             services.AddScoped<IDoctorRateBLL, DoctorRateBLL>();
+            services.AddScoped<IQueueBLL, QueueBLL>();
+            services.AddScoped<IInventoryBLL, InventoryBLL>();
+            services.AddScoped<IProcurementBLL, ProcurementBLL>();
+            services.AddScoped<IHRBLL, HRBLL>();
+            services.AddScoped<IAccountingBLL, AccountingBLL>();
+            services.AddScoped<IHealthEntityAccessService, HealthEntityAccessService>();
+            services.AddScoped<IErpDashboardBLL, ErpDashboardBLL>();
+            services.AddScoped<IServicePriceBLL, ServicePriceBLL>();
             services.AddScoped<IDoctorDashboardBLL, DoctorDashboardBLL>();
             services.AddScoped<IValidationBLL, ValidationBLL>();
             services.AddScoped<IPatientLookUpBLL, PatientLookUpBLL>();
             services.AddScoped<IChangeLogBLL, ChangeLogBLL>();
+            services.AddScoped<ICRMBLL, CRMBLL>();
             services.AddScoped<IInsurance_CompaniesBLL, Insurance_CompaniesBLL>();
             services.AddScoped<IDoctorAccountBLL, DoctorAccountBLL>();
             services.AddScoped<IOffersBLL, OffersBLL>();
@@ -188,24 +202,17 @@ namespace SalamTech.API
                 cfg.AddProfile(new DtoToEntityMappingProfile());
             }).CreateMapper());
 
-            // Configure database connection with retry policy
-            services.AddScoped<IDbFactory>(provider => 
+            // One-time startup connectivity check — NOT per-request. Fails fast on boot
+            // if the database is unreachable, without paying a connection round-trip
+            // on every HTTP request.
             {
-                var connectionString = Configuration.GetConnectionString("Connectionstring");
-                var connection = new SqlConnection(connectionString);
-                
-                var retryCount = 3;
-                var retryDelay = TimeSpan.FromSeconds(5);
-                
-                connection.StatisticsEnabled = true;
-
-                Console.WriteLine($"Attempting to connect to database at: {connection.DataSource}");
-                
+                var startupConnectionString = Configuration.GetConnectionString("Connectionstring");
+                using var startupConnection = new SqlConnection(startupConnectionString);
+                Console.WriteLine($"Attempting to connect to database at: {startupConnection.DataSource}");
                 try
                 {
-                    connection.Open();
+                    startupConnection.Open();
                     Console.WriteLine("Successfully connected to the database.");
-                    connection.Close();
                 }
                 catch (Exception ex)
                 {
@@ -216,10 +223,18 @@ namespace SalamTech.API
                     }
                     throw;
                 }
-                
+            }
+
+            // Configure database connection — a fresh SqlConnection per request scope,
+            // opened lazily by EF Core (backed by ADO.NET's connection pool), instead of
+            // eagerly opening/closing a throwaway connection on every request.
+            services.AddScoped<IDbFactory>(provider =>
+            {
+                var connectionString = Configuration.GetConnectionString("Connectionstring");
+                var connection = new SqlConnection(connectionString) { StatisticsEnabled = true };
                 return new DbFactory(connection);
             });
-            
+
             services.AddScoped(typeof(IRepository<>), typeof(BaseRepository<>));
 
 

@@ -1,0 +1,16 @@
+{
+  "DayId": 1,
+  "TimeFrom": "17:00",
+  "TimeTo": "18:30",
+  "Fees": 500,
+  "FollowUp_Fees": 0,
+  "DurationMedicalExaminationId": 1,
+  "TimeInterval": 10,
+  "Inactive": true,
+  "OverlapApproved": true,
+  "MaxNoOfPatients": 6,
+  "MedicalExaminationTypeId": 1,
+  "SchedualId": 158321,
+  "ClinicId": 39036,
+  "IsApproved": true
+}

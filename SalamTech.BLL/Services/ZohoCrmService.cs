@@ -655,7 +655,7 @@ namespace SalamTech.BLL.Services
                         .ThenInclude(dd => dd.LegalDocumentType)
                     .Include(d => d.DoctorSubSpecialists)
                         .ThenInclude(ds => ds.SubSpecialist)
-                    .Where(d => d.StatusId == 1 && d.HealthEntityDoctors.Any(hed => hed.HealthEntity.HealthEntityTypeId == 1))
+                    .Where(d => d.StatusId == 4 && d.HealthEntityDoctors.Any(hed => hed.HealthEntity.HealthEntityTypeId == 1))
                     .Skip(skip).Take(take).ToListAsync();
 
                 _logger.LogInformation("Found {Count} doctors to sync", doctors.Count);
@@ -883,6 +883,18 @@ namespace SalamTech.BLL.Services
             }
         }
 
+        /// <summary>Zoho "Syndicate_ID" is a Number field with at most 9 digits.</summary>
+        private const int MaxSyndicateIdDigits = 9;
+
+        /// <summary>The syndicate number as a number for Zoho, or null when it is empty, not numeric, or longer than 9 digits.</summary>
+        internal static long? ParseSyndicateNumber(string value)
+        {
+            var trimmed = value?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxSyndicateIdDigits || !trimmed.All(char.IsDigit))
+                return null;
+            return long.TryParse(trimmed, out var number) ? number : (long?)null;
+        }
+
         public async Task<bool> UpsertDoctorAsync(ZohoDoctorDto doctor) =>
             await UpsertDoctorsBulkAsync(new List<ZohoDoctorDto> { doctor });
 
@@ -1071,7 +1083,23 @@ namespace SalamTech.BLL.Services
                         doctorData.Remove("Facebook_Account");
                     }
 
-                    // Note: Image/File fields (National_Id_Photo1, National_Id_Photo2, Syndicate_Id_Photo, 
+                    // "Syndicate_ID" is a Zoho Number field (max 9 digits) — send a number, never text, and never truncate it.
+                    // A value that is not a number of ≤ 9 digits is not sent; the full text stays in "Syndicate_Id" (no limit).
+                    var syndicateIdRaw = (doctor.SyndicateId2 ?? doctor.SyndicateId)?.Trim();
+                    var syndicateNumber = ParseSyndicateNumber(syndicateIdRaw);
+                    if (syndicateNumber.HasValue)
+                    {
+                        doctorData["Syndicate_ID"] = syndicateNumber.Value;
+                    }
+                    else
+                    {
+                        _logger.LogWarning("Doctor {DoctorCode}: syndicate number '{SyndicateId}' is empty or not a number of up to {Max} digits — " +
+                                           "Syndicate_ID not sent (kept in Syndicate_Id). Zoho rejects the record if Syndicate_ID is Required.",
+                            doctor.DoctorCode, syndicateIdRaw ?? "NULL", MaxSyndicateIdDigits);
+                        doctorData.Remove("Syndicate_ID");
+                    }
+
+                    // Note: Image/File fields (National_Id_Photo1, National_Id_Photo2, Syndicate_Id_Photo,
                     // Medical_License photos, Form, Approvel, Record_Image) cannot be uploaded via upsert API.
                     // These must be handled separately using Zoho's Attachments API or Photo API after record creation.
                     // See separate methods: UploadDoctorPhotoAsync, UploadAttachmentAsync, etc.
@@ -1116,6 +1144,14 @@ namespace SalamTech.BLL.Services
                             .Include(d => d.User)
                             .Include(d => d.DoctorCertificates)
                             .FirstOrDefaultAsync(d => d.UserId == doctor.UserId.Value);
+                    }
+
+                    // Remember the CRM id locally, so a doctor that is already in Zoho is not pushed as new again.
+                    if (!string.IsNullOrWhiteSpace(zohoContactId)
+                        && localDoctorWithCertificates != null
+                        && string.IsNullOrWhiteSpace(localDoctorWithCertificates.ZohoId))
+                    {
+                        await SaveDoctorZohoIdAsync(localDoctorWithCertificates.Id, zohoContactId);
                     }
 
                     // Upload images if contact ID was retrieved
@@ -4357,6 +4393,25 @@ namespace SalamTech.BLL.Services
         /// <summary>
         /// Extract Zoho Contact ID from upsert response
         /// </summary>
+        /// <summary>Stores the Zoho Contact id on a doctor that has none. A failure is logged and never fails the upsert.</summary>
+        private async Task SaveDoctorZohoIdAsync(int doctorId, string zohoContactId)
+        {
+            try
+            {
+                var tracked = await _doctorRepository.GetAsync(d => d.Id == doctorId);
+                if (tracked == null || !string.IsNullOrWhiteSpace(tracked.ZohoId))
+                    return;
+
+                tracked.ZohoId = zohoContactId;
+                unitOfWork.Commit();
+                _logger.LogInformation("Saved Zoho ID {ZohoId} on doctor {DoctorId}", zohoContactId, doctorId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not save Zoho ID {ZohoId} on doctor {DoctorId}", zohoContactId, doctorId);
+            }
+        }
+
         private string ExtractZohoContactIdFromResponse(string responseContent)
         {
             try

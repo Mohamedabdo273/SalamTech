@@ -172,10 +172,11 @@ namespace SalamTech.API.Controllers
             {
                 if (response.Success)
                 {
-                    // Trigger webhook to update doctor in Zoho
+                    // Sync to Zoho in the background: a doctor not in the CRM yet (no ZohoId) is pushed
+                    // like a new doctor, otherwise updated. Errors are logged and never fail this request.
                     if (response.Data?.Id > 0)
                     {
-                        _ = _doctorWebhookService.OnDoctorEditAsync(response.Data.Id);
+                        _ = _doctorWebhookService.OnDoctorProfileUpdatedAsync(response.Data.Id);
                     }
                     return Ok(response);
                 }

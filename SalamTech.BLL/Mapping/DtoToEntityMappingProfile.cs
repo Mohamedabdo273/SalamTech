@@ -94,7 +94,12 @@ namespace SalamTech.BLL.Mapping
 
             #region HealthEntity Dtos To HealthEntity Entity
             CreateMap<HealthEntityDto, HealthEntity>()
-                .ForMember(dest => dest.Code, opt => opt.Condition(src => src.Code != Guid.Empty)); // Don't map empty GUID
+                .ForMember(dest => dest.Code, opt =>
+                {
+                    // PreCondition runs BEFORE the value is read (Condition runs after, so src.Code.Value threw on null).
+                    opt.PreCondition(src => src.Code.HasValue && src.Code.Value != Guid.Empty); // Don't map a missing / empty GUID
+                    opt.MapFrom(src => src.Code ?? Guid.Empty);
+                });
             CreateMap<CreateHealthEntityDoctorDto, HealthEntityDoctor>();
              CreateMap<CreateExtraInfoInHealthEntityDto, HealthEntity>().ForMember(dest => dest.Id, opts => opts.MapFrom(o => o.ClinicId));
             CreateMap<UpdateHealthEntityDoctorDto, HealthEntityDoctor>().ForMember(dest => dest.Id, opts => opts.MapFrom(o => o.ClinicId));

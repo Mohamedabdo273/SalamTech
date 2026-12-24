@@ -31,7 +31,9 @@ namespace SalamTech.DTO
     public class InfoIDDto
     {
 
-        public int ID { get; set; }
+        public int InfoID { get; set; }
+        public int HospitalID { get; set; }
+
         public int ProfileStatus { get; set; }
 
     }

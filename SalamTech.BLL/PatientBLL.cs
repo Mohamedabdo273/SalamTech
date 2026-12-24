@@ -881,6 +881,26 @@ namespace SalamTech.BLL
                         response.Message = lang == "en" ? "Time slot does not belong to this doctor" : "الوقت المختار لا يخص هذا الطبيب";
                         return response;
                     }
+                    if (selectedSlot.DoctorWorkingDay?.DoctorMedicalExaminationType?.MedicalExaminationType == null)
+                    {
+                        _unitOfWork.Dispose();
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = lang == "en"
+                            ? "This time slot is not configured with a medical examination type. Please contact support."
+                            : "وقت الموعد المختار غير مرتبط بنوع كشف. برجاء التواصل مع الدعم الفني";
+                        return response;
+                    }
+                    if (selectedSlot.DoctorWorkingDay?.HealthEntityDoctor?.HealthEntity == null)
+                    {
+                        _unitOfWork.Dispose();
+                        response.Success = false;
+                        response.MessageCode = 400;
+                        response.Message = lang == "en"
+                            ? "This time slot is not linked to a clinic. Please contact support."
+                            : "وقت الموعد المختار غير مرتبط بعيادة. برجاء التواصل مع الدعم الفني";
+                        return response;
+                    }
 
                     // Validate appointment time for current date
                     if (appointmentLocalTime.Date == serverNow.Date &&
@@ -896,13 +916,32 @@ namespace SalamTech.BLL
                     }
                     if (patientAppointmentDto.IsBookingForAnotherPatient)
                     {
-                        if (string.IsNullOrEmpty(patientAppointmentDto.AnotherPatientFullName) 
+                        if (string.IsNullOrEmpty(patientAppointmentDto.AnotherPatientFullName)
                             )
                         {
                             _unitOfWork.Dispose();
                             response.Success = false;
                             response.MessageCode = 400;
                             response.Message = "Another patient name is required";
+                            return response;
+                        }
+
+                        if (!patientAppointmentDto.RelationshipTypeId.HasValue || patientAppointmentDto.RelationshipTypeId.Value <= 0)
+                        {
+                            _unitOfWork.Dispose();
+                            response.Success = false;
+                            response.MessageCode = 400;
+                            response.Message = lang == "en" ? "Relationship type is required" : "يجب اختيار صلة القرابة";
+                            return response;
+                        }
+
+                        var relationshipTypeExists = (await this.patientRelationshipTypeBLL.GetById(patientAppointmentDto.RelationshipTypeId.Value))?.Data != null;
+                        if (!relationshipTypeExists)
+                        {
+                            _unitOfWork.Dispose();
+                            response.Success = false;
+                            response.MessageCode = 400;
+                            response.Message = lang == "en" ? "Relationship type not found" : "صلة القرابة غير موجودة";
                             return response;
                         }
                     }
@@ -930,6 +969,7 @@ namespace SalamTech.BLL
                     }
                     else
                     {
+                        patientAppointment.RelationshipTypeId = null;
                         patientAppointment.AnotherPatientFullName = null;
                         patientAppointment.AnotherPatientPhone = null;
                     }
@@ -941,9 +981,12 @@ namespace SalamTech.BLL
                         patientAppointment.IsNoShow = false;
 
 
-                        if (patientAppointmentDto.HealthEntity_OffersID.HasValue)
+                        var offer = patientAppointmentDto.HealthEntity_OffersID.HasValue && patientAppointmentDto.HealthEntity_OffersID.Value > 0
+                            ? _healthEntity_OffersRepository.GetById(patientAppointmentDto.HealthEntity_OffersID.Value)
+                            : null;
+                        if (offer != null)
                         {
-                            patientAppointment.Fees = _healthEntity_OffersRepository.GetById(patientAppointmentDto.HealthEntity_OffersID.Value).PriceAfter;
+                            patientAppointment.Fees = offer.PriceAfter;
                             patientAppointment.MedicalExaminationTypeID = 1;
                         }
                         else
@@ -1178,9 +1221,12 @@ namespace SalamTech.BLL
                         det.DoctorName = doctor.FullName.Replace('*', ' ');
                         det.PatientName = patient.FullName.Replace('*', ' ');
                         det.PatientNumber = patient?.User?.Phone ?? string.Empty;
-                        if (patientAppointmentDto.HealthEntity_OffersID.HasValue)
+                        var offerForDetails = patientAppointmentDto.HealthEntity_OffersID.HasValue && patientAppointmentDto.HealthEntity_OffersID.Value > 0
+                            ? _healthEntity_OffersRepository.GetById(patientAppointmentDto.HealthEntity_OffersID.Value)
+                            : null;
+                        if (offerForDetails != null)
                         {
-                            det.Fees = _healthEntity_OffersRepository.GetById(patientAppointmentDto.HealthEntity_OffersID.Value).PriceAfter;
+                            det.Fees = offerForDetails.PriceAfter;
 
                         }
                         else
@@ -1813,9 +1859,12 @@ namespace SalamTech.BLL
                     patientAppointment.IsCompleted = false;
                     patientAppointment.IsNoShow = false;
                     patientAppointment.BookedBy_UserID = UserId;
-                    if (patientAppointmentDto.HealthEntity_OffersID.HasValue)
+                    var offerForAppt = patientAppointmentDto.HealthEntity_OffersID.HasValue && patientAppointmentDto.HealthEntity_OffersID.Value > 0
+                        ? _healthEntity_OffersRepository.GetById(patientAppointmentDto.HealthEntity_OffersID.Value)
+                        : null;
+                    if (offerForAppt != null)
                     {
-                        patientAppointment.Fees = _healthEntity_OffersRepository.GetById(patientAppointmentDto.HealthEntity_OffersID.Value).PriceAfter;
+                        patientAppointment.Fees = offerForAppt.PriceAfter;
                         patientAppointment.MedicalExaminationTypeID = 1;
                     }
                     else

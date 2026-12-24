@@ -27,6 +27,9 @@ namespace SalamTech.BLL.Services
 {
     public class ZohoProductService : IZohoProductService
     {
+        // Shared singleton token cache: per-instance (scoped) tokens minted a new Zoho token on every request → "too many requests".
+        private readonly SalamTech.BLL.Interfaces.IZohoTokenService _sharedZohoTokenService;
+        private string _lastSharedZohoToken;
         private readonly ILogger<ZohoProductService> _logger;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IConfiguration _configuration;
@@ -40,6 +43,7 @@ namespace SalamTech.BLL.Services
         private readonly IRepository<Doctor> _doctorRepository;
         private readonly IRepository<Service> _serviceRepository;
         private readonly IRepository<features> _featuresRepository;
+        private readonly IRepository<HealthEntity_InsuranceCompanies> _insuranceRepository;
         private readonly IRepository<Area> _area;
         private readonly IRepository<City> _city;
         private readonly IRepository<SubArea> _subArea;
@@ -61,6 +65,8 @@ namespace SalamTech.BLL.Services
         private DateTime _lastTokenRefreshTime = DateTime.MinValue;
 
         private const string ProductsEndpoint = "CustomModule6";
+        /// <summary>The "Doctor_Nme" lookup field on CustomModule6 points to doctor records here (doctor registration module), not Contacts.</summary>
+        private const string DoctorLookupModuleApiName = "CustomModule22";
         private readonly string _clinicScheduleModule;
 
         public ZohoProductService(
@@ -77,11 +83,14 @@ namespace SalamTech.BLL.Services
             IRepository<Doctor> doctorRepository,
             IRepository<Service> serviceRepository,
             IRepository<features> featuresRepository,
+            IRepository<HealthEntity_InsuranceCompanies> insuranceRepository,
             IRepository<Area> area,
             IRepository<City> city,
             IRepository<SubArea> subArea,
-            IRepository<Day> day)
+            IRepository<Day> day
+            , SalamTech.BLL.Interfaces.IZohoTokenService sharedZohoTokenService = null)
         {
+            _sharedZohoTokenService = sharedZohoTokenService;
             _logger = logger;
             _httpClientFactory = httpClientFactory;
             _configuration = configuration;
@@ -98,6 +107,7 @@ namespace SalamTech.BLL.Services
             _doctorRepository = doctorRepository;
             _serviceRepository = serviceRepository;
             _featuresRepository = featuresRepository;
+            _insuranceRepository = insuranceRepository;
             _area = area;
             _city = city;
             _subArea = subArea;
@@ -107,6 +117,9 @@ namespace SalamTech.BLL.Services
         // ===================== Authentication =====================
         private async Task<string> GetAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.GetAccessTokenAsync();
+
             // ✅ Quick check without lock - if token is still valid, return immediately
             if (!string.IsNullOrEmpty(_sharedAccessToken) && _sharedTokenExpiryTime > DateTime.UtcNow.AddMinutes(10))
                 return _sharedAccessToken;
@@ -329,7 +342,7 @@ namespace SalamTech.BLL.Services
 
             try
             {
-                var searchCriteria = $"(Product_Name:equals:{productName})";
+                var searchCriteria = $"(Name:equals:{productName})";
                 var url = BuildApiUrl($"{ProductsEndpoint}/search?criteria={Uri.EscapeDataString(searchCriteria)}");
 
                 _logger.LogInformation("Searching product in Zoho. Name: {Name}", productName);
@@ -368,7 +381,7 @@ namespace SalamTech.BLL.Services
 
             try
             {
-                var searchCriteria = $"(Product_Code:equals:{productCode})";
+                var searchCriteria = $"(Code:equals:{productCode})";
                 var url = BuildApiUrl($"{ProductsEndpoint}/search?criteria={Uri.EscapeDataString(searchCriteria)}");
 
                 _logger.LogInformation("Searching product in Zoho. Code: {Code}", productCode);
@@ -471,6 +484,72 @@ namespace SalamTech.BLL.Services
         /// Validate and sanitize product data before sending to Zoho
         /// Truncates fields that exceed Zoho's maximum length limits
         /// </summary>
+        /// <summary>Zoho max length of Land_Line / Land_Line_2 in CustomModule6.</summary>
+        private const int MaxLandLineLength = 10;
+
+        /// <summary>
+        /// Makes a stored clinic number acceptable to a Zoho "phone" field: Arabic-Indic / Persian digits become 0-9,
+        /// spaces, dashes, dots, brackets and any other text are removed (a leading + is kept).
+        /// A value with fewer than 5 digits (e.g. "0", "-", "N/A") is not a phone number: it is logged and dropped,
+        /// because one invalid phone fails the whole upsert with INVALID_DATA.
+        /// </summary>
+        private string NormalizeZohoPhone(string raw, string productCode)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return null;
+
+            var sb = new System.Text.StringBuilder();
+            foreach (var ch in raw.Trim())
+            {
+                if (ch >= '0' && ch <= '9') sb.Append(ch);
+                else if (ch >= '٠' && ch <= '٩') sb.Append((char)('0' + (ch - '٠')));  // Arabic-Indic
+                else if (ch >= '۰' && ch <= '۹') sb.Append((char)('0' + (ch - '۰')));  // Persian
+                else if (ch == '+' && sb.Length == 0) sb.Append(ch);
+            }
+
+            var cleaned = sb.ToString();
+            var digitCount = cleaned.Count(char.IsDigit);
+            if (digitCount < 5)
+            {
+                _logger.LogWarning("⚠️ Product {ProductCode}: '{Phone}' is not a valid phone number — not sent to Zoho", productCode, raw);
+                return null;
+            }
+
+            if (cleaned != raw.Trim())
+                _logger.LogInformation("Product {ProductCode}: phone '{Raw}' sent to Zoho as '{Cleaned}'", productCode, raw, cleaned);
+            return cleaned;
+        }
+
+        /// <summary>Re-assigns the clinic phones so Land_Line / Land_Line_2 only get numbers of ≤ 10 chars
+        /// (landlines) and Phone_1 / Phone_Number_2 get the rest (mobiles). Extra numbers that fit no slot are logged and dropped.</summary>
+        private void DistributeProductPhones(ZohoProductDto product)
+        {
+            var phones = new[] { product.PhoneNumber, product.AnotherPhoneNumber, product.AnotherPhoneNumber2, product.LandLine2 }
+                .Select(p => NormalizeZohoPhone(p, product.ProductCode))
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct()
+                .ToList();
+
+            var landLines = phones.Where(p => p.Length <= MaxLandLineLength).Take(2).ToList();
+            var phoneSlots = phones.Where(p => !landLines.Contains(p)).Take(2).ToList();
+
+            // Not enough long numbers for the Phone slots → fill them from the remaining short ones
+            if (phoneSlots.Count < 2)
+                phoneSlots.AddRange(phones.Where(p => !landLines.Contains(p) && !phoneSlots.Contains(p)).Take(2 - phoneSlots.Count));
+
+            var dropped = phones.Except(landLines).Except(phoneSlots).ToList();
+            if (dropped.Any())
+                _logger.LogWarning("⚠️ Product {ProductCode}: no Zoho phone field left for {Phones} — not sent",
+                    product.ProductCode, string.Join(", ", dropped));
+
+            product.PhoneNumber = phoneSlots.ElementAtOrDefault(0) ?? landLines.ElementAtOrDefault(0);
+            if (product.PhoneNumber != null && phoneSlots.Count == 0)
+                landLines.RemoveAt(0); // the only number(s) are landlines — keep Phone_1 filled first
+            product.AnotherPhoneNumber = phoneSlots.ElementAtOrDefault(1);
+            product.AnotherPhoneNumber2 = landLines.ElementAtOrDefault(0);
+            product.LandLine2 = landLines.ElementAtOrDefault(1);
+        }
+
         private void ValidateAndSanitizeProductData(ZohoProductDto product)
         {
             if (product == null)
@@ -568,6 +647,11 @@ namespace SalamTech.BLL.Services
                     product.ProductCode, maxProductNameLength);
                 product.ProductName = product.ProductName.Substring(0, maxProductNameLength);
             }
+
+            // Phones are mapped by position (1st → Phone_1, 2nd → Phone_Number_2, 3rd → Land_Line), but Zoho caps
+            // Land_Line / Land_Line_2 at 10 chars — an 11-digit mobile there fails the whole upsert (INVALID_DATA).
+            // Put numbers that fit (landlines) in the Land_Line slots and the longer ones (mobiles) in the Phone slots.
+            DistributeProductPhones(product);
 
             // Validate phone numbers
             if (!string.IsNullOrWhiteSpace(product.PhoneNumber) && product.PhoneNumber.Length > maxPhoneLength)
@@ -678,36 +762,68 @@ namespace SalamTech.BLL.Services
             return true;
         }
 
+        /// <summary>Builds the upsert payload for Zoho's "Clinic Registration" module (CustomModule6),
+        /// using that module's real field API names (see the field list documented on ZohoProductDto).</summary>
         private string BuildProductUpsertPayload(ZohoProductDto product, string zohoProductId)
         {
+            var apartmentNumber = int.TryParse(product.ApartmentNumber, out var aptNo) ? (object)aptNo : null;
+
             var productData = new Dictionary<string, object>
             {
                 ["Code"] = product.ProductCode ?? string.Empty,
-                ["Product_Name"] = product.ProductName ?? string.Empty,
-                ["HealthEntity_Name_Arabic"] = product.ProductNameArabic ?? string.Empty,
-                ["Product_Active"] = product.IsActive ?? true,
+                ["Name"] = product.ProductName ?? string.Empty,
                 ["Address"] = product.Address ?? string.Empty,
                 ["Street"] = product.Street ?? string.Empty,
-                ["Building_Number"] = product.BuildingNumber ?? string.Empty,
-                ["Floor_Number"] = product.FloorNumber,
-                ["Appartment_Number"] = product.ApartmentNumber ?? string.Empty,
+                ["Building"] = product.BuildingNumber ?? string.Empty,
+                ["Floor"] = product.FloorNumber?.ToString() ?? string.Empty,
+                ["Appartment_Number"] = apartmentNumber,
                 ["Area"] = product.Area ?? string.Empty,
-                ["SubArea"] = product.SubArea ?? string.Empty,
                 ["City"] = product.City ?? string.Empty,
-                ["E_mail"] = !string.IsNullOrWhiteSpace(product.Email) && IsValidEmail(product.Email) ? product.Email : null,
-                ["Phone_Number"] = product.PhoneNumber ?? string.Empty,
+                ["Email"] = !string.IsNullOrWhiteSpace(product.Email) && IsValidEmail(product.Email) ? product.Email : null,
+                ["Phone_1"] = product.PhoneNumber ?? string.Empty,
                 ["Phone_Number_2"] = product.AnotherPhoneNumber ?? string.Empty,
                 ["Land_Line"] = product.AnotherPhoneNumber2 ?? string.Empty,
+                ["Land_Line_2"] = product.LandLine2 ?? string.Empty,
+                ["Land_Mark"] = product.LandMark ?? string.Empty,
+                ["Secondary_Email"] = !string.IsNullOrWhiteSpace(product.SecondaryEmail) && IsValidEmail(product.SecondaryEmail) ? product.SecondaryEmail : null,
                 ["FixedFee"] = product.FixedFee ?? string.Empty,
-                ["Doctor"] = product.Doctor != null && !string.IsNullOrWhiteSpace(product.Doctor.Id)
-                    ? new { id = product.Doctor.Id }
-                    : null,
-                ["Doctor.National_ID2"] = product.Doctor != null && !string.IsNullOrWhiteSpace(product.Doctor.National_ID2)
-                    ? product.Doctor.National_ID2
-                    : null,
                 ["Service"] = product.Service ?? new List<string>(),
                 ["Feature"] = product.Features ?? new List<string>(),
+                ["Insurance_Companies"] = product.InsuranceCompanies ?? new List<string>(),
+
+                // Arabic-labeled duplicate fields (best-guess mapping — see ZohoProductDto)
+                ["field6"] = product.ClinicNameArabic ?? string.Empty,
+                ["field5"] = product.ServicesArabic ?? new List<string>(),
+                ["field3"] = product.FeaturesArabic ?? new List<string>(),
+                ["field"] = product.InsuranceCompaniesArabic ?? new List<string>(),
+                ["field11"] = product.GovernorateArabic ?? string.Empty,
+                ["field10"] = product.CityArabic ?? string.Empty,
+                ["field8"] = product.StreetArabic ?? string.Empty,
+                ["field9"] = product.FloorArabic ?? string.Empty,
+                ["field4"] = product.ApartmentNumberArabic,
+                ["field2"] = product.ConsultationFeeArabic ?? string.Empty,
             };
+
+            // Lookup/owner fields: only set them when we actually have a value, so we never
+            // send an explicit null that could clear an existing assignment in Zoho.
+            if (product.Doctor != null && !string.IsNullOrWhiteSpace(product.Doctor.Id))
+            {
+                // "Doctor Nme" is the module's real lookup field for the clinic's doctor (not "Doctor").
+                productData["Doctor_Nme"] = new { id = product.Doctor.Id };
+            }
+
+            if (product.Owner != null && !string.IsNullOrWhiteSpace(product.Owner.Id))
+            {
+                productData["Owner"] = new { id = product.Owner.Id };
+            }
+
+            if (product.ConnectedTo != null && product.ConnectedTo.Any(c => !string.IsNullOrWhiteSpace(c?.Id)))
+            {
+                productData["Connected_To__s"] = product.ConnectedTo
+                    .Where(c => !string.IsNullOrWhiteSpace(c?.Id))
+                    .Select(c => new { id = c.Id })
+                    .ToList();
+            }
 
             if (!string.IsNullOrWhiteSpace(zohoProductId))
             {
@@ -717,7 +833,7 @@ namespace SalamTech.BLL.Services
             var payload = new
             {
                 data = new[] { productData },
-                duplicate_check_fields = new[] { "Product_Code" }
+                duplicate_check_fields = new[] { "Code" }
             };
 
             return JsonSerializer.Serialize(payload);
@@ -736,16 +852,20 @@ namespace SalamTech.BLL.Services
             if (!string.IsNullOrWhiteSpace(product?.ProductCode))
             {
                 var existingProduct = await GetProductByCodeAsync(product.ProductCode.Trim());
-                if (!string.IsNullOrWhiteSpace(existingProduct?.Id))
-                {
-                    if (!string.Equals(existingProduct.Id, rejectedZohoId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _logger.LogInformation("Resolved Zoho product id by code for product {ProductCode}. OldId: {OldId}, NewId: {NewId}",
-                            product.ProductCode, rejectedZohoId, existingProduct.Id);
-                    }
+                var foundId = existingProduct?.Id?.Trim();
 
-                    return existingProduct.Id.Trim();
+                // The search can hand back the very id Zoho just rejected (record in the Recycle Bin / stale search index).
+                // Sending it again fails the same way — only use a DIFFERENT id, otherwise upsert without id (matched by Code).
+                if (!string.IsNullOrWhiteSpace(foundId) && !string.Equals(foundId, rejectedZohoId?.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogInformation("Resolved Zoho product id by code for product {ProductCode}. OldId: {OldId}, NewId: {NewId}",
+                        product.ProductCode, rejectedZohoId, foundId);
+                    return foundId;
                 }
+
+                if (!string.IsNullOrWhiteSpace(foundId))
+                    _logger.LogWarning("Search by code for product {ProductCode} returned the rejected id {ZohoId} — ignoring it",
+                        product.ProductCode, foundId);
             }
 
             _logger.LogInformation("No valid Zoho product id found for product {ProductCode}. Retrying without id.", product?.ProductCode);
@@ -1941,6 +2061,9 @@ namespace SalamTech.BLL.Services
 
         public async Task<string> RefreshAccessTokenAsync()
         {
+            if (_sharedZohoTokenService != null)
+                return _lastSharedZohoToken = await _sharedZohoTokenService.RefreshAfterRejectionAsync(_lastSharedZohoToken);
+
             try
             {
                 _sharedAccessToken = null;
@@ -2898,12 +3021,20 @@ namespace SalamTech.BLL.Services
                 {
                     if (!string.Equals(healthEntity.ZohoRecordId, zohoProduct.Id, StringComparison.OrdinalIgnoreCase))
                     {
-                        healthEntity.ZohoRecordId = zohoProduct.Id;
-                        _healthEntityRepository.Update(healthEntity);
-                        _unitOfWork.Commit();
+                        // ⚠️ healthEntity above was loaded with AsNoTracking(). The same DbContext may already be
+                        // tracking a different instance of HealthEntity #healthEntityId elsewhere in this request
+                        // (e.g. the caller's own update just before firing this off), so Attach()-ing this
+                        // AsNoTracking copy would throw "already being tracked". FindAsync resolves to that
+                        // same tracked instance (or loads/tracks a fresh one) instead of introducing a duplicate.
+                        var trackedEntity = await _healthEntityRepository.GetByIdAsync(healthEntityId);
+                        if (trackedEntity != null)
+                        {
+                            trackedEntity.ZohoRecordId = zohoProduct.Id;
+                            _unitOfWork.Commit();
+                        }
                     }
-                    
-                    _logger.LogInformation("✅ Successfully uploaded HealthEntity {HealthEntityId} to Zoho Product {ZohoId}", 
+
+                    _logger.LogInformation("✅ Successfully uploaded HealthEntity {HealthEntityId} to Zoho Product {ZohoId}",
                         healthEntityId, zohoProduct.Id);
                     return zohoProduct.Id;
                 }
@@ -3102,6 +3233,94 @@ namespace SalamTech.BLL.Services
                 return 0;
             }
         }
+        /// <summary>
+        /// Resolves a doctor's Zoho record id inside CustomModule22 (doctor registration) — the module the
+        /// "Doctor_Nme" lookup field on CustomModule6 actually points to (NOT Contacts).
+        /// Priority: doc.ZohoId (verified) → search by National_ID in CustomModule22.
+        /// </summary>
+        private async Task<string> ResolveDoctorZohoIdInCustomModule22Async(Doctor doc)
+        {
+            if (doc == null)
+                return null;
+
+            var nationalId = doc.NationalId?.Trim();
+
+            if (IsLikelyZohoRecordId(doc.ZohoId))
+            {
+                if (await CheckRecordExistsAsync(DoctorLookupModuleApiName, doc.ZohoId.Trim()))
+                    return doc.ZohoId.Trim();
+
+                _logger.LogWarning("⚠️ Doctor {DoctorId} stored ZohoId '{ZohoId}' not found in CustomModule22. Falling back to National_ID search.",
+                    doc.Id, doc.ZohoId);
+            }
+
+            if (string.IsNullOrWhiteSpace(nationalId))
+                return null;
+
+            if (_doctorZohoIdCache.TryGetValue($"cm22:{nationalId}", out var cached))
+                return cached;
+
+            var foundId = await SearchRecordIdByFieldAsync(DoctorLookupModuleApiName, "National_ID", nationalId);
+            _doctorZohoIdCache[$"cm22:{nationalId}"] = foundId;
+
+            if (!string.IsNullOrWhiteSpace(foundId))
+                _logger.LogInformation("✅ Resolved doctor {DoctorId} in CustomModule22 by National_ID → ZohoId {ZohoId}", doc.Id, foundId);
+            else
+                _logger.LogWarning("⚠️ Could not resolve doctor {DoctorId} (NationalId {NationalId}) in CustomModule22", doc.Id, nationalId);
+
+            return foundId;
+        }
+
+        private static bool IsLikelyZohoRecordId(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+
+            var trimmed = value.Trim();
+            return trimmed.Length >= 10 && trimmed.All(char.IsDigit);
+        }
+
+        private async Task<bool> CheckRecordExistsAsync(string moduleApiName, string zohoId)
+        {
+            try
+            {
+                var url = BuildApiUrl($"{moduleApiName}/{Uri.EscapeDataString(zohoId)}");
+                using var client = await GetAuthenticatedHttpClientAsync();
+                var response = await client.GetAsync(url);
+                return response.IsSuccessStatusCode;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private async Task<string> SearchRecordIdByFieldAsync(string moduleApiName, string fieldApiName, string value)
+        {
+            try
+            {
+                var criteria = $"({fieldApiName}:equals:{value})";
+                var url = BuildApiUrl($"{moduleApiName}/search?criteria={Uri.EscapeDataString(criteria)}");
+
+                using var client = await GetAuthenticatedHttpClientAsync();
+                var response = await client.GetAsync(url);
+                var body = await response.Content.ReadAsStringAsync();
+
+                if (!response.IsSuccessStatusCode)
+                    return null;
+
+                using var doc = JsonDocument.Parse(body);
+                if (!doc.RootElement.TryGetProperty("data", out var dataArray) || dataArray.ValueKind != JsonValueKind.Array || dataArray.GetArrayLength() == 0)
+                    return null;
+
+                return dataArray[0].TryGetProperty("id", out var idProp) ? idProp.GetString() : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private async Task<string> SearchZohoContactByNationalIdAsync(string nationalId)
         {
             try
@@ -3266,8 +3485,8 @@ namespace SalamTech.BLL.Services
 
                         var nationalId = doc.NationalId.Trim();
 
-                        // احصل على ZohoId بالبحث عن NationalId
-                        var zohoId = await SearchZohoContactByNationalIdAsync(nationalId);
+                        // "Doctor_Nme" on CustomModule6 is a lookup into CustomModule22 (doctor registration), not Contacts.
+                        var zohoId = await ResolveDoctorZohoIdInCustomModule22Async(doc);
 
                         doctorLookups.Add(new ZohoLookupDto
                         {
@@ -3309,27 +3528,36 @@ namespace SalamTech.BLL.Services
 
                 // Get features safely
                 var features = new List<string>();
+                var featuresArabic = new List<string>();
                 if (healthEntity.HealthEntityFeatures != null)
                 {
-                    features = healthEntity.HealthEntityFeatures
+                    var activeFeatures = healthEntity.HealthEntityFeatures
                         .Where(f => f != null && f.Feature != null)
-                        .Select(f => f.Feature.Name)
-                        .Where(n => !string.IsNullOrWhiteSpace(n))
                         .ToList();
+                    features = activeFeatures.Select(f => f.Feature.Name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+                    featuresArabic = activeFeatures.Select(f => f.Feature.NameAr).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
                 }
+
+                // Get insurance companies (not part of the entity's .Include() graph, so query directly)
+                var insuranceCompanies = (await _insuranceRepository
+                    .Where(i => i.HealthEntityID == healthEntity.Id)
+                    .ToListAsync())
+                    .Select(i => i.InsCompanyID)
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .ToList();
 
                 var product = new ZohoProductDto
                 {
                     // Use existing ZohoRecordId for update, null for create
                     Id = healthEntity.ZohoRecordId,
-                    
+
                     // Basic Info
                     ProductCode = healthEntity.Code.ToString(),
                     ProductName = healthEntity.Name ?? string.Empty,
                     ProductNameArabic = healthEntity.NameAr,
                     Email = SanitizeEmail(healthEntity.Email),
                     IsActive = !healthEntity.Inactive,
-                    
+
                     // Location
                     Address = healthEntity.Address,
                     Street = healthEntity.Street,
@@ -3339,23 +3567,40 @@ namespace SalamTech.BLL.Services
                     Area = healthEntity.Area?.Name,
                     City = healthEntity.City?.Name,
                     SubArea = healthEntity.SubArea?.NameEn,
-                    
+
                     // Financial
                     FixedFee = healthEntity.FixedFee?.ToString(),
-                    
+
                     // Image (will be uploaded separately if needed)
                     RecordImage = healthEntity.Logo,
-                    
+
                     // Phone Numbers
                     PhoneNumber = phones.ElementAtOrDefault(0)?.Phone,
                     AnotherPhoneNumber = phones.ElementAtOrDefault(1)?.Phone,
                     AnotherPhoneNumber2 = phones.ElementAtOrDefault(2)?.Phone,
-                    
+
                     // Relationships
                           Doctor = new ZohoLookupDto { Id = doctorZohoId, National_ID2 = doctorNationalId },
                           ConnectedTo = doctorLookups,
                     Service = services,
-                    Features = features
+                    Features = features,
+                    InsuranceCompanies = insuranceCompanies,
+
+                    // Arabic-labeled duplicate fields (best-guess mapping — see ZohoProductDto)
+                    ClinicNameArabic = healthEntity.NameAr,
+                    ServicesArabic = healthEntity.HealthEntityServices?
+                        .Where(s => s != null && s.ClinicService != null)
+                        .Select(s => s.ClinicService.NameAr)
+                        .Where(n => !string.IsNullOrWhiteSpace(n))
+                        .ToList() ?? new List<string>(),
+                    FeaturesArabic = featuresArabic,
+                    InsuranceCompaniesArabic = insuranceCompanies,
+                    GovernorateArabic = healthEntity.City?.NameAr,
+                    CityArabic = healthEntity.Area?.NameAr,
+                    StreetArabic = healthEntity.Street,
+                    FloorArabic = healthEntity.FloorNo?.ToString(),
+                    ApartmentNumberArabic = int.TryParse(healthEntity.ApartmentNo, out var aptNoAr) ? aptNoAr : (int?)null,
+                    ConsultationFeeArabic = healthEntity.FixedFee?.ToString()
                 };
 
                 _logger.LogDebug("✅ Successfully mapped HealthEntity {HealthEntityId} - Mapped Address={Address}, City={City}, Area={Area}, SubArea={SubArea}", 
